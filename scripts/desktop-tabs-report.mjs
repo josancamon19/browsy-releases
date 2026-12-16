@@ -12,6 +12,7 @@ import {checkResources,maxReadingMs} from './desktop-resources.mjs';
 // A result remains bound to the disk that produced it when the download changes.
 const images=new Map([
   ['0.1.5','5fa71419ea37bba811fa54299bbd42386290c3d17c70a9985f8d3f69d27cd3ac'],
+  ['0.1.6','1945922ac77d9918bca258f362e35b86ec5b6e4aeb3b92320607b027501be527'],
   [desktopRelease.version,desktopRelease.sha256],
 ]);
 const idleMs=30000;
