@@ -20,7 +20,7 @@
     <section class="lead">
       <p class="eyebrow">180 TypeScript edits · Apple silicon</p>
       <h1>@@RELEASE_TITLE@@</h1>
-      <p class="deck">@@RELEASE_DECK@@ Each browser compiled the same set of files and produced identical output.</p>
+      <p class="deck">@@RELEASE_DECK@@ Each browser compiled 36 variants of the same file five times. All three produced identical output.</p>
       <fieldset class="metrics">
         <legend>Median per browser, lower is better</legend>
         <input type="radio" name="metric" id="memory" checked>
@@ -58,7 +58,7 @@
       </details>
     </section>
     <section id="four-tabs">
-      <h2>Four tabs and a 30-second pause</h2>
+      <h2>Four tabs and a 30‑second pause</h2>
       <p>We used generated pages to filter an inbox, switch calendar views, stream chat messages and edit code. After a pause, we checked that all four pages had kept their state and made 144 more edits.</p>
       <table>
         <caption>Median per browser across six fresh Mac sessions</caption>
@@ -67,10 +67,17 @@
       </table>
       <p class="note">Idle RAM is the median memory used during the pause. Idle CPU is a share of one core. Total CPU time includes all 456 actions, opening three more tabs, the pause and the checks.</p>
       <p>Compared with Chrome, Browsy @@TABS_BROWSY@@ used @@TABS_MEMORY_DELTA@@ during the pause and @@TABS_CPU_DELTA@@ across the full task. Compared with Safari, it used @@TABS_SAFARI_MEMORY@@ during the pause and @@TABS_SAFARI_CPU@@ across the full task.</p>
-      <p>During the first 312 actions, Browsy used @@TABS_ACTIVE_CPU@@ than Chrome. @@TABS_IDLE_LEADER@@ used the least CPU during the pause.</p>
+      <p class="note">Memory use can change during a pause. @@TABS_END@@</p>
+      <p>Against Chrome, Browsy used @@TABS_ACTIVE_CPU@@ for the first 312 actions. @@TABS_IDLE_LEADER@@ used the least CPU during the pause.</p>
       <details class="phases">
-        <summary>See CPU time by phase</summary>
-        <table>
+        <summary>Compare memory and CPU time by phase</summary>
+        <table class="footprints">
+          <caption>Memory in MiB before and after the pause</caption>
+          <thead><tr><th scope="col">Browser</th><th scope="col">Work</th><th scope="col">At 30 s</th><th scope="col">Resume</th></tr></thead>
+          <tbody>@@TABS_FOOTPRINTS@@</tbody>
+        </table>
+        <p class="note">Work and Resume show each phase’s median. The middle column uses only the last reading of each pause.</p>
+        <table class="times">
           <caption>Seconds of CPU time in each phase</caption>
           <thead><tr><th scope="col">Round · App</th><th scope="col">Work</th><th scope="col">Pause</th><th scope="col">Resume</th></tr></thead>
           <tbody>@@TABS_TRIALS@@</tbody>
@@ -88,10 +95,30 @@
         <tbody>@@WORK@@</tbody>
       </table>
     </section>
+    <section id="coding">
+      <h2>Five coding sites and an editor</h2>
+      <p>We opened Rust’s Vec documentation, React Learn, a source file on GitHub, Rust Playground and MDN. We kept all five tabs open, paused for one minute and made 144 edits in CodeMirror.</p>
+      <table>
+        <caption>Median of four runs on an M1 Max with Browsy @@MEASURED@@</caption>
+        <thead><tr><th scope="col">Browser</th><th scope="col">Paused</th><th scope="col">Editing</th><th scope="col">Total CPU</th></tr></thead>
+        <tbody>@@PROJECT_ROWS@@</tbody>
+      </table>
+      <p class="note">Paused and Editing show memory use. CPU time covers loading the sites, settling, the pause and editing. Each run also had a local control tab open. ArcCore measures the engine alone.</p>
+      <details class="pages">
+        <summary>Compare each site on its own</summary>
+        <p>@@SITE_COMPARE@@ @@FIRST_PAINT@@ We opened each site in a fresh profile and measured the whole browser for ten seconds.</p>
+        <table>
+          <caption>Median memory in MiB with one site open, four runs per browser</caption>
+          <thead><tr><th scope="col">Site</th><th scope="col">Browsy</th><th scope="col">Chrome 159</th><th scope="col">ArcCore</th></tr></thead>
+          <tbody>@@SITE_ROWS@@</tbody>
+        </table>
+        <p class="note">We checked the page address, response, document size and paint timings. Sites can load different resources between visits. Tracing and network conditions also affect these results. <a href="/trials/">Explore CPU time, first paint and individual runs</a>.</p>
+      </details>
+    </section>
     <section>
       <h2>Try it in Dia or your current browser</h2>
       <p>Open <a href="/benchmark/">the speed test</a> in each browser on the same Mac. The page verifies every edit. Your time stays on your device.</p>
-      <p class="note">We kept the tests signed out. <a href="https://www.diabrowser.com/security">Dia requires an account</a>, so we don’t have a verified Dia result.</p>
+      <p class="note">We tested signed out. <a href="https://resources.arc.net/hc/en-us/articles/44413577819159-Arc-Sunset-Frequently-Asked-Questions">Arc and Dia use accounts during setup</a>, so we have no full-app result for either browser.</p>
     </section>
     <section>
       <h2>Where Chrome was faster</h2>
@@ -104,7 +131,7 @@
     </section>
     <section class="method">
       <h2>How we measured on the M1 Max</h2>
-      <p>For the ArcCore and Speedometer comparisons, we tested one browser at a time on macOS 15.7.3 in December 2026. Each ran in a fresh profile with hardware acceleration and a 1,195 × 859 offscreen page. We rotated the order and used the median of four runs.</p>
+      <p>We ran one browser at a time on macOS 15.7.3 in December 2026 for the tests with ArcCore, public pages and Speedometer. Each used a fresh profile, hardware acceleration and a 1,195 × 859 offscreen page. We rotated the order and used the median of four runs.</p>
       <p>After four warm-up edits, the TypeScript worker converted 36 variants of a 260-function file to JavaScript five times each. It generated source maps and checked the output of every edit. The test excludes project-wide type checking, loading and warm-up.</p>
       <p>Memory is the median physical footprint of the browser and its child processes during the work. CPU time includes user and kernel time. Your results will vary with the hardware, pages and other apps running.</p>
       <p>Browsy @@MEASURED@@ used framework 159.1.101.63. Chrome and ArcCore both ran version 159.0.8154.59. The full data also includes Chrome 144.0.7559.97.</p>

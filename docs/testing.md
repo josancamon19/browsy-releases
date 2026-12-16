@@ -82,7 +82,7 @@ To send a real public Google search for “Rust programming language”, run `no
 node tests/e2e/upgrade.mjs "../previous/.build/Browsy Agent.app"
 ```
 
-The earlier helper creates the temporary session. The current one restores it. The test verifies that the previous bundle is signed as the Browsy background helper before starting it. Use only builds you trust, since a local ad-hoc signature does not establish the publisher's identity.
+The earlier helper creates the temporary session. The current one restores it. Both builds load the same unpacked Manifest V3 extension. Its service worker must read the saved visit count and update the restored tab’s badge from one to two. The test verifies that the previous bundle is signed as the Browsy background helper before starting it. Use only builds you trust, since a local ad-hoc signature does not establish the publisher's identity.
 
 ### Test two published downloads
 

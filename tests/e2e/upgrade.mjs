@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {realpathSync} from 'node:fs';
-import {readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {cp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {join,resolve} from 'node:path';
 import {until} from '../../scripts/cdp.mjs';
@@ -35,7 +35,11 @@ export async function checkUpgrade({executable=binary,previous,beforeQuit,afterQ
   });
   await fixture(server,origin=>withProfile(async({directory,start,stop})=>{
     const settings=home+'settings.html',project=origin+'/project';
-    const before=await start({binary:previous});
+    // Load the same unpacked fixture from its own stable path on each side
+    // of the upgrade. Its worker counts visits in chrome.storage.local.
+    const extension=join(directory,'local-fixture');
+    await cp(new URL('../extension/',import.meta.url),extension,{recursive:true});
+    const before=await start({binary:previous,extension});
     const tab=await before.page();
     await visit(tab,settings,'document.querySelector("#trackers")?.disabled===false');
     await focus(tab);
@@ -47,6 +51,10 @@ export async function checkUpgrade({executable=binary,previous,beforeQuit,afterQ
     await tab.evaluate('chrome.tabs.create({active:true,url:'+JSON.stringify(project)+'}).then(t=>t.id)');
     const editor=await before.page(t=>t.url===project);
     await until(()=>editor.evaluate('document.title==="Test project"'),'project page');
+    // The content script only reports a count once the worker has checked
+    // the live tab and read back the matching badge.
+    const visits=page=>until(()=>page.evaluate('document.documentElement.dataset.fixture'),'extension visit count and badge');
+    assert.equal(await visits(editor),'1');
     await editor.evaluate('localStorage.project="alpha"; sessionStorage.draft="unsaved"');
     await beforeQuit?.(editor);
     editor.close();
@@ -72,9 +80,11 @@ export async function checkUpgrade({executable=binary,previous,beforeQuit,afterQ
     }
     await afterQuit?.(beforeTools.version);
     upgraded=true;
-    const after=await start({binary:executable});
+    const after=await start({binary:executable,extension});
     const restored=await after.page(t=>t.url===project);
     await until(()=>restored.evaluate('document.title==="Test project"'),'restored project');
+    assert.equal(await visits(restored),'2');
+    log('An independent MV3 worker read its saved count and set the restored tab’s badge to 2');
     assert.ok(returnedCookie,'The server did not receive the persistent test cookie after restart');
     if(earlier)assert.equal(await restored.evaluate('Notification.permission'),'denied');
     assert.deepEqual(await restored.evaluate('[localStorage.project, sessionStorage.draft]'),['alpha','unsaved']);

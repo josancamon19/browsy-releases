@@ -23,11 +23,12 @@ assert.ok(app.startsWith(realpathSync(env.RUNNER_TEMP)+'/') && app.endsWith('/Ap
 
 // No browser scripting or simulated input. Only terminate a previously
 // verified PID whose bundle path still matches the temporary copy.
+const lookup="$.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.browsy.desktop')";
 function running(quit) {
   const script=[
     "ObjC.import('AppKit')",
     "function run(args) {",
-    "  const list=$.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.browsy.desktop');",
+    "  const list="+lookup+";",
     "  const found=[];",
     "  for (let i=0;i<list.count;i++) {",
     "    const app=list.objectAtIndex(i);",
@@ -60,7 +61,11 @@ async function quit() {
   const copy=running();
   if(!copy) return;
   running(copy);
-  assert.ok(await waitFor(()=>!running(),15000),'Browsy did not quit normally');
+  // AppKit may clear bundleURL before removing the exiting application.
+  // Keep the PID and path checks above, then wait for the list to empty.
+  // No path lookup or further termination request belongs in this poll.
+  const empty=()=>run('osascript',['-l','JavaScript','-e',"ObjC.import('AppKit'); "+lookup+".count"])==='0';
+  assert.ok(await waitFor(empty,15000),'Browsy did not quit normally');
   await sleep(2000);
 }
 

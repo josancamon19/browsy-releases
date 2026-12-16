@@ -10,6 +10,8 @@ The Rust core owns launch configuration, saved pages, window state and bookmark 
 
 [Download Browsy](https://getbrowsy.web.app) for Apple silicon on macOS 15 or later. Open the disk image, drag Browsy to Applications, then launch it from there. Check the release status on the page first. The initial test build has a local signature and may be blocked by macOS. See [Apple’s guidance](https://support.apple.com/en-us/102445).
 
+[Compare memory, CPU time and speed](https://getbrowsy.web.app/performance.html) on the desktop and [explore the M1 Max results](docs/comparison-results.md) for five coding sites, an editor, mail, calendar and chat.
+
 ## Build on this Mac
 
 Use an arm64 shell on macOS 15 or newer with Xcode command line tools, Rust and Cargo 1.86 or newer, Python 3 and Node 24. The tested setup is macOS 15.7.3, Xcode 26.3, Rust 1.86.0 and Node 24.4.1. No npm install is required.

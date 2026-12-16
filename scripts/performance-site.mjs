@@ -42,6 +42,28 @@ export function performanceCopy(report) {
   const runs=typescript.metrics.find(m=>m.key==='medianMiB').series;
   assert.ok(runs[0].max<runs[2].min && runs[0].max<runs[3].min);
   const names=['Browsy','Chrome 144','Chrome 159','ArcCore'];
+  const projects=jobs.filter(j=>j.mode==='project');
+  const sites=jobs.filter(j=>j.mode==='sites');
+  assert.deepEqual(projects.map(j=>j.name),['Open project']);
+  assert.deepEqual(sites.map(j=>j.name),['Rust Vec','React Learn','GitHub source','Rust Playground','MDN Array.map']);
+  const project=projects[0];
+  const projectRows=[0,2,3].map(i=>{
+    const reading=key=>value(project,key,i);
+    return '<tr><th scope="row">'+names[i]+'</th><td>'+mib(reading('idleMiB'))+
+      '</td><td>'+mib(reading('editMiB'))+'</td><td>'+sec(reading('wholeCpuMs'))+'</td></tr>';
+  });
+  const pageRows=sites.map(job=>{
+    const readings=[0,2,3].map(i=>'<td>'+value(job,'medianMiB',i).toFixed(1)+'</td>');
+    return '<tr><th scope="row">'+job.name+'</th>'+readings.join('')+'</tr>';
+  });
+  const faster=(metric,a,b)=>sites.filter(job=>value(job,metric,a)<value(job,metric,b)).length;
+  const coverage=n=>n===sites.length?'all five pages':['none','one','two','three','four'][n]+' of five pages';
+  const count=faster('medianMiB',0,2);
+  const coding=count?'Browsy used less memory than Chrome 159 on '+coverage(count)+'.':
+    'Chrome 159 matched or beat Browsy’s memory use on all five pages.';
+  const b=faster('paintMs',0,2),c=faster('paintMs',2,0);
+  const paint=b===c?'Browsy and Chrome 159 each reached first contentful paint sooner on the same number of pages.':
+    (b>c?'Browsy':'Chrome 159')+' reached first contentful paint sooner on '+coverage(Math.max(b,c))+'.';
   const rows=(job,last)=>[0,3,2].map(i=>{
     const read=key=>value(job,key,i);
     const result=last==='score'?read(last).toFixed(2):sec(read(last));
@@ -56,6 +78,7 @@ export function performanceCopy(report) {
   return {
     MEASURED:measured,LOCAL_DELTA:Math.round(saved),ARC_SAVING:Math.round(arc),
     WORK:rows(typescript,'ms'),SPEED:rows(speedometer,'score'),
+    PROJECT_ROWS:projectRows.join('\n'),SITE_ROWS:pageRows.join('\n'),SITE_COMPARE:coding,FIRST_PAINT:paint,
   };
 }
 
@@ -95,7 +118,8 @@ export function tabMeasurements({active,idle,resumed}) {
   // Add the three phases before finding the median. Only the pause has all
   // four pages loaded for its entire duration without scripted activity.
   return {
-    memory:memory(idle),activeMemory:memory(active),resumedMemory:memory(resumed),
+    memory:memory(idle),endMemory:idle.resources.samples.at(-1)[2]/1048576,
+    activeMemory:memory(active),resumedMemory:memory(resumed),
     activeCPU,idleCPU,resumedCPU,cpu:activeCPU+idleCPU+resumedCPU,idleCore:100*idleCPU/idle.resources.samples.at(-1)[0],
   };
 }
@@ -115,12 +139,17 @@ export function desktopTabsCopy(report) {
   const rows=medians.map(row=>
     '<tr><th scope="row">'+row.name+'</th><td>'+mib(row.memory)+'</td><td>'+
     row.idleCore.toFixed(2)+'%</td><td>'+sec(row.cpu)+'</td></tr>');
+  const footprints=medians.map(row=>
+    '<tr><th scope="row">'+row.name+'</th><td>'+row.activeMemory.toFixed(1)+'</td><td>'+
+    row.endMemory.toFixed(1)+'</td><td>'+row.resumedMemory.toFixed(1)+'</td></tr>');
+  const end=medians.map(row=>mib(row.endMemory));
   const trials=data.flatMap((round,i)=>Object.entries(round).map(([name,row])=>
     '<tr><th scope="row">'+(i+1)+' · '+name+'</th><td>'+(row.activeCPU/1000).toFixed(2)+
     '</td><td>'+(row.idleCPU/1000).toFixed(2)+'</td><td>'+(row.resumedCPU/1000).toFixed(2)+'</td></tr>'));
   return {
     TABS_BROWSY:versions.Browsy,TABS_MAC:macOS,TABS_CHROME:versions.Chrome,TABS_SAFARI:versions.Safari,
-    TABS_ROWS:rows.join('\n'),TABS_TRIALS:trials.join('\n'),
+    TABS_ROWS:rows.join('\n'),TABS_TRIALS:trials.join('\n'),TABS_FOOTPRINTS:footprints.join('\n'),
+    TABS_END:'At 30 seconds, median memory was '+end[0]+' for Browsy, '+end[1]+' for Chrome and '+end[2]+' for Safari.',
     TABS_MEMORY_DELTA:relative(chrome.memory,'memory'),TABS_CPU_DELTA:relative(chrome.cpu,'CPU time'),
     TABS_SAFARI_MEMORY:relative(safari.memory,'memory'),TABS_SAFARI_CPU:relative(safari.cpu,'CPU time'),
     TABS_ACTIVE_CPU:relative(chrome.activeCPU,'CPU time'),

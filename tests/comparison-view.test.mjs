@@ -51,6 +51,11 @@ test('only the measured source and engine combination carries the release label'
   const online=(await hostedViewer(data))['index.html'];
   assert.match(online,/<a class="back" href="\/performance\.html"><b><img src="\/browsy\.png"/);
   assert.match(online,/Browsy 0\.1\.2/);
+  data.revision='36e2043c1afca40717e5bf8ef9a01661f5294eb6';
+  assert.equal(prepare(data).engines[0].name,'Browsy 0.1.6');
+  data.browsers[0].version='159.1.101.64';
+  assert.equal(prepare(data).engines[0].name,'Browsy');
+  data.browsers[0].version='159.1.101.63';
   data.revision='b'.repeat(40);
   assert.equal(prepare(data).engines[0].name,'Browsy');
 });

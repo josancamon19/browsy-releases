@@ -8,9 +8,12 @@ import {median} from '../tests/compare/results.mjs';
 
 // A comparison identifies the source that ran it. The current website
 // can point at a newer release without changing those labels.
-export const measuredRelease=Object.freeze({
-  version:'0.1.2',revision:'312d6bdde0637852b6c837cbe751366e4bcc611e',engine:'159.1.101.63',
-});
+const releases=[
+  {version:'0.1.2',revision:'312d6bdde0637852b6c837cbe751366e4bcc611e',engine:'159.1.101.63'},
+  {version:'0.1.6',revision:'36e2043c1afca40717e5bf8ef9a01661f5294eb6',engine:'159.1.101.63'},
+];
+// Publishing a newer app does not relabel existing measurements.
+export const measuredRelease=Object.freeze(releases[0]);
 
 const names={
   Browsy:'Browsy',Chrome:'Chrome (installed)','Chrome additional':'Chrome (additional)',
@@ -27,7 +30,7 @@ const labels={
   editCpuMs:'Editing CPU',editMs:'Editing duration',editMiB:'Editing memory',wholeCpuMs:'Total CPU',
   ms:'Elapsed time',cpuMs:'CPU time',medianMiB:'Memory',compileMs:'Time per compilation',
   p95FrameMs:'Frame interval (p95)',score:'Speedometer score',editorMs:'CodeMirror time',
-  largestMs:'Largest contentful paint',bytes:'HTML size',requests:'Request count',
+  largestMs:'LCP candidate within 10 s',bytes:'HTML size',requests:'Request count',
 };
 const defaults={tabs:'activeMiB',project:'editMiB',compiler:'cpuMs',speedometer:'score',sites:'medianMiB'};
 
@@ -52,8 +55,8 @@ export function prepare({revision,chip,macOS,browsers,rounds,tests}) {
   });
   const newerChrome=ids[2]==='Chrome additional' &&
     parseInt(engines[2].version,10)>parseInt(engines[1].version,10);
-  if(revision===measuredRelease.revision && browsers[0].version===measuredRelease.engine)
-    engines[0].name+=' '+measuredRelease.version;
+  const source=releases.find(r=>revision===r.revision && browsers[0].version===r.engine);
+  if(source)engines[0].name+=' '+source.version;
   const chrome=engines.filter(engine=>engine.name.startsWith('Chrome '));
   if(chrome.length===2 && parseInt(chrome[0].version,10)!==parseInt(chrome[1].version,10)) {
     for(const engine of chrome)engine.name='Chrome '+parseInt(engine.version,10);

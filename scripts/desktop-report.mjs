@@ -13,6 +13,7 @@ const workerSha256=createHash('sha256').update(readFileSync(new URL('../tests/co
 const images=new Map([
   ['0.1.2','6d052cee714b54a1ba52dc64bd5fd9555db0a1549bf7c6878e20dba1e2f7a43e'],
   ['0.1.4','9cfa974c30c338385c8ce93c03dfc7fd6b411c35efa7d754cd02205af4fa0664'],
+  ['0.1.5','5fa71419ea37bba811fa54299bbd42386290c3d17c70a9985f8d3f69d27cd3ac'],
   [desktopRelease.version,desktopRelease.sha256],
 ]);
 const blockSha256='ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae';

@@ -1,5 +1,7 @@
 # Comparing Browsy with Chrome and ArcCore
 
+[Review the M1 Max results](comparison-results.md) for all 160 trials with two versions of Chrome and ArcCore. See the [desktop results](#foreground-comparison-with-safari) for the Mac download, Chrome and Safari.
+
 ## Run on an Apple silicon Mac
 
 Close heavy applications if convenient. The test only starts one browser at a time, uses a fresh temporary home and profile for each trial, and leaves everyday windows alone. Allow about a minute per browser per round for the default run and about 5 minutes 20 seconds for the restart example below. All configurations use offscreen windows, an ephemeral loopback debugging port with no client attached, and GPU rendering. The harness checks the Google app signature and stops on elevated memory pressure.
@@ -121,6 +123,8 @@ We repeated the [four-tab task](comparison-tabs.json) with the published 0.1.5 i
 | Safari 27.2 | 396.9 MiB | 509.1 MiB | 0.48% | 512.2 MiB | 12.12 s |
 
 Relative to Chrome, Browsy used less memory during the pause in every round and less total CPU time in five of six. The median paired differences were 30% less memory during the pause and 10% less CPU time overall. The result depended on the phase. Browsy used 7% more CPU time for the initial 312 actions and 54% less during the pause.
+
+The last sample shows how much the gap can change. At 30 seconds the median footprint was 351.4 MiB for Browsy, 375.0 MiB for Chrome and 508.6 MiB for Safari. The pause median covers the entire interval. The last sample uses one reading per round.
 
 Relative to Safari, Browsy used 31% less memory during the pause and 29% less total CPU time, winning both measures in all six rounds. Safari used the least CPU during the pause in every round. During the initial work, Safari and Browsy used similar amounts of memory.
 

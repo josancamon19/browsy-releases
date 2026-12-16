@@ -9,6 +9,11 @@ import {continuedEditor,desktopViewport,tasks} from '../tests/compare/fixture.mj
 import {desktopRelease,rounds} from './desktop-benchmark.mjs';
 import {checkResources,maxReadingMs} from './desktop-resources.mjs';
 
+// A result remains bound to the disk that produced it when the download changes.
+const images=new Map([
+  ['0.1.5','5fa71419ea37bba811fa54299bbd42386290c3d17c70a9985f8d3f69d27cd3ac'],
+  [desktopRelease.version,desktopRelease.sha256],
+]);
 const idleMs=30000;
 
 function step({app,hash,steps:count,period},{viewport,windowViewport,elapsedMs,p95Ms}) {
@@ -57,13 +62,15 @@ function verifyTrial(name,trial,cores) {
 
 export function desktopTabsReport(inputs) {
   assert.ok(Array.isArray(inputs) && inputs.length===rounds.length,'Expected six desktop rounds');
-  const {macOS,machine:{cores,memoryBytes},versions:{framework,Chrome,Safari}}=inputs[0];
+  const {macOS,machine:{cores,memoryBytes},versions:{Browsy,framework,Chrome,Safari}}=inputs[0];
+  const browsyDmgSha256=images.get(Browsy);
+  assert.ok(browsyDmgSha256,'Unrecognized Browsy release');
   assert.match(macOS,/^15\.\d{1,3}(?:\.\d{1,3})?$/);
   for(const version of [framework,Chrome,Safari]) assert.match(version,/^\d{1,8}(?:\.\d{1,8}){1,5}$/);
   assert.ok(Number.isSafeInteger(cores) && cores>0 && cores<=16 && Number.isSafeInteger(memoryBytes) &&
     memoryBytes>=2**30 && memoryBytes<=2**40,'Invalid runner CPU or memory');
   const common={macOS,arch:'arm64',machine:{cores,memoryBytes},freshDesktop:true,
-    versions:{Browsy:desktopRelease.version,framework,Chrome,Safari},browsyDmgSha256:desktopRelease.sha256,
+    versions:{Browsy,framework,Chrome,Safari},browsyDmgSha256,
     windowSettleMs:3000,settleMs:20000,idleMs};
   const verified=rounds.map((names,i)=>{
     const trials=names.map((name,j)=>verifyTrial(name,inputs[i].trials[j],cores));

@@ -188,9 +188,10 @@ async function checkMetrics(page) {
     const rows=[...first.tBodies[0].rows];
     return [rows.length,rows.every(row=>row.cells.length===4 &&
       row.cells[1].innerText.endsWith(' MiB') && row.cells[2].innerText.endsWith('%') && row.cells[3].innerText.endsWith(' s')),
-      section.querySelectorAll('details[open] tbody tr').length,
+      section.querySelectorAll('details[open] .footprints tbody tr').length,
+      section.querySelectorAll('details[open] .times tbody tr').length,
       section.querySelector('details[open] a')?.href];
-  })()`),[3,true,18,repository+'/blob/main/docs/comparison-tabs.json']);
+  })()`),[3,true,3,18,repository+'/blob/main/docs/comparison-tabs.json']);
   await selected('memory');
   await screenshot(page,'performance-phases-320');
   await click(page,'.phases summary');
@@ -199,6 +200,22 @@ async function checkMetrics(page) {
     await selected('memory');
     await screenshot(page,'performance-tabs-'+width,'#four-tabs');
   }
+  await click(page,'.pages summary');
+  assert.deepEqual(await page.evaluate(`(()=>{
+    const coding=document.querySelector('#coding');
+    const totals=coding.querySelector('table').tBodies[0].rows;
+    const sites=coding.querySelector('details[open] tbody').rows;
+    return [[...totals].map(r=>r.cells[0].innerText),[...sites].map(r=>r.cells[0].textContent),
+        [...sites].every(r=>r.cells.length===4 && [...r.cells].slice(1).every(c=>Number(c.textContent)>0))];
+  })()`),[['Browsy','Chrome 159','ArcCore'],
+    ['Rust Vec','React Learn','GitHub source','Rust Playground','MDN Array.map'],true]);
+  for(const width of [320,800]) {
+    await resize(page,width,850,'light');
+    await selected('memory');
+    await screenshot(page,'performance-sites-'+width,'#coding');
+  }
+  await click(page,'.pages summary');
+  console.log('✓ Coding project and five independent site comparisons with individual readings');
   console.log('✓ Memory, CPU time and elapsed charts with a pointer and arrow keys, plus both 18-row tables at 320px');
 }
 
@@ -216,7 +233,9 @@ async function comparisons(page,base,version) {
   await follow(page,'a.performance-data',base+'/trials/');
   await checkIcon();
   const jobs=await page.evaluate('Array.from(document.querySelector("#job").options,o=>o.text)');
-  assert.ok(jobs.some(job=>job.includes('TypeScript')) && jobs.some(job=>job.includes('Speedometer')));
+  for(const name of ['TypeScript','Speedometer','Open project','Rust Vec','React Learn','GitHub source',
+    'Rust Playground','MDN Array.map','Four tabs · Fresh','Four tabs · Restart'])
+    assert.ok(jobs.some(job=>job.includes(name)),'Missing benchmark '+name);
   assert.equal(await page.evaluate('document.querySelector("#toggle").getAttribute("aria-expanded")'),'false');
   await click(page,'#toggle');
   assert.equal(await page.evaluate('document.querySelector("#toggle").getAttribute("aria-expanded")'),'true');

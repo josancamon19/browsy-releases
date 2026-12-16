@@ -62,6 +62,7 @@ test('the four-tab comparison distinguishes the pause from the complete task',as
   assert.deepEqual(medians.map(r=>[r.name,r.memory.toFixed(1),r.idleCore.toFixed(2),(r.cpu/1000).toFixed(2)]),[
     ['Browsy','353.4','2.40','8.11'],['Chrome 159','508.4','4.88','9.10'],['Safari 27.2','509.1','0.48','12.12'],
   ]);
+  assert.deepEqual(medians.map(r=>r.endMemory.toFixed(1)),['351.4','375.0','508.6']);
   assert.deepEqual(chrome.memory,{wins:6,percent:30});
   assert.deepEqual(chrome.cpu,{wins:5,percent:10});
   assert.deepEqual(chrome.activeCPU,{wins:2,percent:-7});
@@ -74,6 +75,8 @@ test('the four-tab comparison distinguishes the pause from the complete task',as
   assert.equal(copy.TABS_SAFARI_MEMORY,'31% less memory');
   assert.equal(copy.TABS_SAFARI_CPU,'29% less CPU time');
   assert.equal(copy.TABS_ACTIVE_CPU,'7% more CPU time');
+  assert.match(copy.TABS_END,/351\.4 MiB for Browsy, 375\.0 MiB for Chrome and 508\.6 MiB for Safari/);
+  assert.match(copy.TABS_FOOTPRINTS,/Chrome 159<\/th><td>480\.0<\/td><td>375\.0<\/td><td>415\.0<\/td>/);
   assert.equal(copy.TABS_TRIALS.split('\n').length,18);
   assert.equal(copy.TABS_ROWS.split('\n').length,3);
   assert.throws(()=>desktopTabsCopy({...report,rounds:report.rounds.slice(0,5)}));
@@ -95,6 +98,42 @@ test('the M1 Max measurements name the older build and stay off the homepage',()
   assert.match(copy.WORK,/4\.16 s|4\.17 s/);
   assert.match(copy.WORK,/4\.15 s/);
   assert.doesNotMatch(JSON.stringify(copy),/Chrome additional|\bfastest\b|<script|style="/);
+});
+
+test('each public coding page and the editor with reference tabs open have independent medians',()=>{
+  const copy=performanceCopy(release);
+  assert.equal(copy.PROJECT_ROWS.split('\n').length,3);
+  assert.equal(copy.SITE_ROWS.split('\n').length,5);
+  for(const site of ['Rust Vec','React Learn','GitHub source','Rust Playground','MDN Array.map'])
+    assert.match(copy.SITE_ROWS,new RegExp(site));
+  assert.match(copy.SITE_ROWS,/299\.4<\/td><td>369\.0<\/td><td>327\.2/);
+  assert.match(copy.SITE_ROWS,/249\.8<\/td><td>309\.4<\/td><td>279\.2/);
+  assert.equal(copy.SITE_COMPARE,'Browsy used less memory than Chrome 159 on all five pages.');
+  assert.equal(copy.FIRST_PAINT,'Chrome 159 reached first contentful paint sooner on four of five pages.');
+  const project=release.tests.find(j=>j.mode==='project');
+  const readings=project.measurements['Open project'];
+  for(const [i,app] of ['Browsy','Chrome additional','ArcCore (engine only)'].entries()) {
+    const row=copy.PROJECT_ROWS.split('\n')[i];
+    for(const key of ['idleMiB','editMiB','wholeCpuMs']) {
+      const values=readings.filter(r=>r[0]===app).map(r=>r[project.columns.indexOf(key)]).sort((a,b)=>a-b);
+      const value=(values[1]+values[2])/2;
+      assert.ok(row.includes(key==='wholeCpuMs'?(value/1000).toFixed(2)+' s':value.toFixed(1)+' MiB'));
+    }
+  }
+  for(const drop of ['sites','project']) {
+    const partial={...release,tests:release.tests.filter(t=>t.mode!==drop)};
+    assert.throws(()=>performanceCopy(partial));
+  }
+  const altered=structuredClone(release);
+  const pages=altered.tests.find(job=>job.mode==='sites');
+  for(const row of pages.measurements['React Learn'])
+    if(row[0]==='Browsy')row[pages.columns.indexOf('medianMiB')]=800;
+  assert.equal(performanceCopy(altered).SITE_COMPARE,'Browsy used less memory than Chrome 159 on four of five pages.');
+  for(const rows of Object.values(pages.measurements))
+    for(const row of rows)row[pages.columns.indexOf('paintMs')]=row[0]==='Browsy'?100:200;
+  assert.equal(performanceCopy(altered).FIRST_PAINT,'Browsy reached first contentful paint sooner on all five pages.');
+  delete pages.measurements['MDN Array.map'];
+  assert.throws(()=>performanceCopy(altered));
 });
 
 test('an incomplete, unrelated or inconsistent comparison cannot supply comparison figures',()=>{
