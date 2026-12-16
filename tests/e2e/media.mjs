@@ -224,6 +224,19 @@ const radioGroup='('+function walk(root) {
   }
 }.toString()+')(document)';
 
+// Video discovery can finish after the buttons become interactive. The
+// picker then moves the permission buttons down by one row. Wait for the
+// actual named test input in Settings before aiming at either button.
+function hasTestCamera(root=document) {
+  const picker=root.getElementById('mediaPicker');
+  if(picker?.checkVisibility() && picker.selectedIndex>=0 &&
+     [...picker.options].some(item=>/fake_device_\d+/.test(item.label)))return true;
+  for(const node of root.querySelectorAll('*')) {
+    if(node.shadowRoot && hasTestCamera(node.shadowRoot))return true;
+  }
+  return false;
+}
+
 async function chooseDefault(app,tab,name,choice) {
   await visit(tab,home+'settings.html','!!document.getElementById("'+name+'")?.onclick');
   await focus(tab);
@@ -237,6 +250,8 @@ async function chooseDefault(app,tab,name,choice) {
   try {
     await focus(page);
     await until(()=>page.evaluate('!!document.querySelector("settings-ui")'),'open '+name);
+    if(name==='camera')
+      await until(()=>page.evaluate('('+hasTestCamera+')()'),'synthetic video input in the camera picker');
     assert.equal(await page.evaluate('location.pathname'),path);
     const option=id=>radioGroup+'?.getElementById("'+id+'RadioOption")';
     const selected=id=>page.evaluate(option(id)+'?.checked===true');
@@ -279,6 +294,7 @@ await fixture(site(),origin=>withProfile(async({start,directory})=>{
   await check('block');
   await check('ask');
   await check();
+  log('Camera settings listed the synthetic camera before and after blocking.');
   log('Camera and microphone controls changed independently. Block and Ask both survived restart.');
 }));
 
