@@ -6,12 +6,19 @@ on:
       tag:
         type: string
         required: true
+      live_site:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       tag:
         description: Existing release tag to check (vX.Y.Z)
         type: string
         required: true
+      live_site:
+        description: Also follow the live download button (current website version only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,7 +26,7 @@ permissions:
 jobs:
   check:
     runs-on: macos-15
-    timeout-minutes: 12
+    timeout-minutes: 18
     env:
       TAG: ${{ inputs.tag }}
     steps:
@@ -60,4 +67,6 @@ jobs:
           curl -fsSL --proto '=https' --retry 3 --max-filesize 2000000000 -o "$file" "$url"
           "$GITHUB_WORKSPACE/scripts/verify-release.sh" "--$BROWSY_RELEASE_CHANNEL" "$file"
       - name: Copy, eject and test the unmodified app on a clean Mac
+        env:
+          BROWSY_CHECK_LIVE_SITE: ${{ inputs.live_site }}
         run: node tests/package-install.mjs
