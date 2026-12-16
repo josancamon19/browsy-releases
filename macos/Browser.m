@@ -10,7 +10,7 @@ static BOOL isAgent, quitting, hasVisibleRail, immediate;
 static NSMapTable<NSWindow *, BrowsyRail *> *rails;
 static NSMapTable<BrowsyRail *, NSArray *> *snapshots;
 static NSArray *lastWindows;
-static char railKey;
+static char railKey, shortcutWindowKey;
 static void updateSelection(id<BrowsyWindow> win);
 #ifdef BROWSY_TEST_BUILD
 NSUInteger BrowsyTabCheckCount, BrowsyFrameChecks, BrowsyTabReads;
@@ -326,7 +326,7 @@ static NSDictionary *readTabs(id<BrowsyWindow> win, BrowsyRail *rail, NSArray<id
     for (NSUInteger i=0;i<live.count;++i) {
         id<BrowsyTab> tab=live[i];
         long long identifier=tab.uniqueID.longLongValue;
-        NSString *name=tab.title ?: @"", *url=tab.URL ?: @"";
+        NSString *name=rail ? tab.title ?: @"" : @"", *url=tab.URL ?: @"";
         BOOL selected=active==i+1,loading=tab.loading.boolValue;
         if (sameCount) {
             NSDictionary *row=previous[i];
@@ -342,11 +342,14 @@ static NSDictionary *readTabs(id<BrowsyWindow> win, BrowsyRail *rail, NSArray<id
         [rail updateWindows:lastWindows];
         return nil;
     }
-    NSDictionary *response = BrowsyRequest(@{@"op":@"view",@"window":rail.windowID ?: numberID(win.uniqueID),@"tabs":edits,
-                                         @"revision":rail.revision ?: @0});
+    if (!rail) {
+        return BrowsyRequest(@{@"op":@"shortcuts",@"window":numberID(win.uniqueID),@"tabs":edits});
+    }
+    NSDictionary *response = BrowsyRequest(@{@"op":@"view",@"window":rail.windowID,@"tabs":edits,
+                                              @"revision":rail.revision ?: @0});
     if (response[@"error"]) {
         rail.hidden = YES;
-    } else if (rail) {
+    } else {
         [snapshots setObject:edits forKey:rail];
         [rail update:response windows:lastWindows];
     }
@@ -382,10 +385,18 @@ BOOL BrowsyHandleNumberKey(NSEvent *event) {
     for (id<BrowsyWindow> win in browserWindows()) {
         if (win.nativeHandle!=native || ![win.mode isEqual:@"normal"]) continue;
         BrowsyRail *rail=[rails objectForKey:native];
-        if (rail.hidden) rail=nil;
+        if (!rail || rail.hidden || rail.superview!=native.contentView) {
+            // Hidden shortcuts can rebind a tab even if its final URL and
+            // selection match the last paint. Reconcile once on expansion.
+            if (rail) [snapshots removeObjectForKey:rail];
+            else if (!objc_getAssociatedObject(native,&shortcutWindowKey)) {
+                // Restored windows can close before their first expansion.
+                objc_setAssociatedObject(native,&shortcutWindowKey,numberID(win.uniqueID),
+                                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            rail=nil;
+        }
         NSArray *live=win.tabs;
-        // A collapsed sidebar may never have created a single button.
-        // Resolve the latest bindings by ID even in that case.
         NSDictionary *view=readTabs(win,rail,live) ?: rail.view;
         return BrowsySelectNumber(win,live,view,digit);
     }
@@ -604,9 +615,11 @@ void BrowsyInstall(void *sidebar, BOOL agent) {
     }];
     [events addObserverForName:NSWindowWillCloseNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         BrowsyRail *rail = [rails objectForKey:note.object];
-        if (rail && !quitting) {
-            BrowsyRequest(@{@"op":@"forget",@"window":rail.windowID});
-            [snapshots removeObjectForKey:rail];
+        NSNumber *windowID=rail.windowID ?: objc_getAssociatedObject(note.object,&shortcutWindowKey);
+        if (windowID && !quitting) {
+            BrowsyRequest(@{@"op":@"forget",@"window":windowID});
+            objc_setAssociatedObject(note.object,&shortcutWindowKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (rail) [snapshots removeObjectForKey:rail];
             [rails removeObjectForKey:note.object];
             schedule(30);
         }

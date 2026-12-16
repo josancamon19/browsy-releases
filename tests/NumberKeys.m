@@ -105,6 +105,28 @@ static NSString *checkRestoredNumbers(void) {
     return @"PASS";
 }
 
+// Read through Rust with the visible sidebar's revision. A cached button can
+// still look selected even when the next scroll would fail to load its rows.
+static NSString *checkNotes(id<BrowsyWindow> win,BrowsyRail *rail) {
+    id<BrowsyTab> tab=win.activeTab;
+    if(![tab.uniqueID isEqual:lastLive] || ![tab.URL hasSuffix:@"/notes"] ||
+       tab.loading.boolValue || ![tab.title isEqual:@"Shortcut test"])
+        return @"Expected the original loaded Notes tab";
+    NSNumber *selected=@(tab.uniqueID.longLongValue);
+    if(![rail.windowID isEqual:primary] || !rail.revision.unsignedLongLongValue ||
+       ![rail.view[@"selection"] isEqual:selected] || ![rail.view[@"selected_saved"] isEqual:@0])
+        return @"The sidebar lost the saved Notes selection";
+    NSDictionary *reply=BrowsyRequest(@{@"op":@"rows",@"window":rail.windowID,
+        @"revision":rail.revision,@"start":@0,@"count":@1});
+    if(reply[@"error"])
+        return [NSString stringWithFormat:@"Could not read Notes at revision %@ (%@)",rail.revision,reply[@"error"]];
+    NSDictionary *row=[reply[@"rows"] firstObject];
+    if(![row[@"name"] isEqual:@"Notes"] || ![row[@"url"] isEqual:tab.URL] ||
+       ![row[@"tab"] isEqual:selected] || ![row[@"active"] boolValue] || [row[@"loading"] boolValue])
+        return @"The saved Notes row did not match its active tab";
+    return nil;
+}
+
 static NSString *checkNumbers(void) {
     if(!step) {
         id<BrowsyWindow> win=opened(@"/editor"),second=opened(@"/other"),privateWin=opened(@"/private");
@@ -172,6 +194,20 @@ static NSString *checkNumbers(void) {
             ![press(win,3) isEqual:betaID] || ![win.activeTab.URL hasSuffix:@"/Beta"] ||
             ![press(win,4) isEqual:firstLive] || ![press(win,9) isEqual:lastLive])
             return @"Reordered favorites or ordinary tabs did not keep their identities";
+        NSString *error=checkNotes(win,railFor(win));
+        if(error) return [error stringByAppendingString:@" before collapsing the sidebar"];
+        BrowsyToggleSidebar(primary);
+        step++;
+        return nil;
+    }
+    if(step==6) return railFor(win)?nil:@"PASS";
+    if(step==5) {
+        // The hidden sequence returns to Notes with the original live tabs.
+        BrowsyRail *rail=railFor(win);
+        if(!rail) return nil;
+        NSString *error=checkNotes(win,rail);
+        if(error) return [error stringByAppendingString:@" after expanding the sidebar"];
+        // Restore the collapsed window for the independent restart checks.
         BrowsyToggleSidebar(primary);
         step++;
         return nil;
@@ -181,7 +217,9 @@ static NSString *checkNumbers(void) {
         ![press(win,9) isEqual:lastLive] || railFor(win) || win.tabs.count!=8 ||
         second.tabs.count!=2 || ![second.activeTab.URL hasSuffix:@"/Alpha"])
         return @"Collapsed shortcuts changed the sidebar, tab count or second window";
-    return @"PASS";
+    BrowsyToggleSidebar(primary);
+    step++;
+    return nil;
 }
 
 void BrowsyRunNativeTests(int count,const char **args) {

@@ -31,6 +31,7 @@ function checkRetry(release,digest,channel) {
 
 export async function checkRelease(tag,digest,channel,request=fetch,token) {
   const candidate=version(tag);
+  let previous='',latest;
   if(!/^[0-9a-f]{64}$/.test(digest) || !['local','notarized'].includes(channel))throw Error('Invalid release inputs');
   // /latest excludes test builds. The list is ordered by date. Keep the
   // destination fixed and never follow a response URL with the job token.
@@ -51,13 +52,22 @@ export async function checkRelease(tag,digest,channel,request=fetch,token) {
       if(index<0)checkRetry(release,digest,channel);
       else if(published[index]>candidate[index])
         throw Error('Refusing to replace '+release.tag_name+' with older release '+tag);
+      else {
+        // Publication order can differ from version order. During a retry
+        // the candidate itself may already be listed.
+        const delta=latest && published.findIndex((part,i)=>part!==latest[i]);
+        if(!latest || (delta>=0 && published[delta]>latest[delta])) {
+          latest=published;
+          previous=release.tag_name;
+        }
+      }
     }
-    if(entries.length<100)return;
+    if(entries.length<100)return previous;
   }
 }
 
 if(process.argv[1] && realpathSync(process.argv[1])===import.meta.filename) {
   if(process.argv.length!==5)throw Error('Usage: check-release.mjs TAG SHA256 CHANNEL');
   const [tag,digest,channel]=process.argv.slice(2);
-  await checkRelease(tag,digest,channel,fetch,process.env.BROWSY_RELEASE_READ_TOKEN);
+  console.log(await checkRelease(tag,digest,channel,fetch,process.env.BROWSY_RELEASE_READ_TOKEN));
 }

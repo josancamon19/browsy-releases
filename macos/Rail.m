@@ -160,6 +160,7 @@ typedef NS_ENUM(NSInteger,BrowsyDropMark) {BrowsyDropNone,BrowsyDropBefore,Brows
 @property(nonatomic) BOOL over;
 @property(nonatomic) BOOL overClose;
 @property(nonatomic) NSUInteger shortcut;
+@property(nonatomic) NSUInteger tabIndex;
 @end
 
 @implementation BrowsyRow
@@ -501,6 +502,27 @@ BOOL BrowsySelectNumber(id<BrowsyWindow> win, NSArray<id<BrowsyTab>> *live, NSDi
     return YES;
 }
 
+static void configureRow(BrowsyRow *button,NSString *kind,NSString *name,NSString *icon,NSDictionary *item) {
+    if (![button.title isEqual:name]) {
+        button.title=name;
+        button.toolTip=name;
+        button.accessibilityLabel=name;
+    }
+    if (![button.kind isEqual:kind] || (button.item!=item && ![button.item isEqual:item]) || button.icon!=icon) {
+        // Only shorten an exact localhost:port label. Compute it once per
+        // binding so a live resize keeps the full tooltip without reparsing.
+        button.compactTitle=nil;
+        if ([name hasPrefix:@"localhost:"] && [item[@"url"] length]) {
+            NSURL *url=[NSURL URLWithString:item[@"url"]];
+            if (url.port && [url.host isEqual:@"localhost"] &&
+                [name isEqual:[NSString stringWithFormat:@"localhost:%@",url.port]])
+                button.compactTitle=[name substringFromIndex:@"localhost".length];
+        }
+        button.kind=kind;button.item=item;button.icon=icon;
+        button.needsDisplay=YES;
+    }
+}
+
 @implementation BrowsyRail
 - (BOOL)isFlipped {return YES;}
 - (BOOL)isOpaque {return YES;}
@@ -558,24 +580,7 @@ BOOL BrowsySelectNumber(id<BrowsyWindow> win, NSArray<id<BrowsyTab>> *live, NSDi
         button.rail=self;button.target=self;button.action=@selector(selectRow:);
     }
     if (button.superview!=parent) [parent addSubview:button];
-    if (![button.title isEqual:name]) {
-        button.title=name;
-        button.toolTip=name;
-        button.accessibilityLabel=name;
-    }
-    if (![button.kind isEqual:kind] || (button.item!=item && ![button.item isEqual:item]) || button.icon!=icon) {
-        // Only shorten an exact localhost:port label. Compute it once per
-        // binding so a live resize keeps the full tooltip without reparsing.
-        button.compactTitle=nil;
-        if ([name hasPrefix:@"localhost:"] && [item[@"url"] length]) {
-            NSURL *url=[NSURL URLWithString:item[@"url"]];
-            if (url.port && [url.host isEqual:@"localhost"] &&
-                [name isEqual:[NSString stringWithFormat:@"localhost:%@",url.port]])
-                button.compactTitle=[name substringFromIndex:@"localhost".length];
-        }
-        button.kind=kind;button.item=item;button.icon=icon;
-        button.needsDisplay=YES;
-    }
+    configureRow(button,kind,name,icon,item);
     [(footer ? _footer : _buttons) addObject:button];
     return button;
 }
@@ -608,6 +613,22 @@ BOOL BrowsySelectNumber(id<BrowsyWindow> win, NSArray<id<BrowsyTab>> *live, NSDi
     }
     return NO;
 }
+// Page titles and loading indicators do not affect row geometry. Keep
+// live tab indices only while their order and bindings are unchanged.
+- (BOOL)canRefreshTabLabels:(NSDictionary *)view {
+    if (_layingOut || _dragSource || ![_view[@"selection"] isEqual:view[@"selection"]] ||
+        ![_view[@"selected_item"] isEqual:view[@"selected_item"]] ||
+        ![_view[@"selected_saved"] isEqual:view[@"selected_saved"]] ||
+        ![_view[@"saved_count"] isEqual:view[@"saved_count"]] ||
+        ![_view[@"favorites"] isEqual:view[@"favorites"]]) return NO;
+    NSArray *from=_view[@"tabs"], *to=view[@"tabs"];
+    if (from.count!=to.count) return NO;
+    for (NSUInteger i=0;i<to.count;i++) {
+        NSDictionary *a=from[i], *b=to[i];
+        if (![a[@"tab"] isEqual:b[@"tab"]] || ![a[@"url"] isEqual:b[@"url"]]) return NO;
+    }
+    return YES;
+}
 - (void)update:(NSDictionary *)view windows:(NSArray<NSDictionary *> *)windows {
     // Only a library edit or a change to the open/loading/selected state
     // of a saved row invalidates the current slice of the tree.
@@ -619,6 +640,17 @@ BOOL BrowsySelectNumber(id<BrowsyWindow> win, NSArray<id<BrowsyTab>> *live, NSDi
     if (changed) _savedRows=nil;
     else if ([_view isEqual:next]) {
         [self updateWindows:windows];
+        return;
+    } else if ([self canRefreshTabLabels:next]) {
+        _view=next;
+        [self updateWindows:windows];
+        for (BrowsyRow *button in _buttons) {
+            if (![button.kind isEqual:@"tab"]) continue;
+            NSDictionary *item=next[@"tabs"][button.tabIndex];
+            if (![button.title isEqual:item[@"name"]] ||
+                ![button.item[@"loading"] isEqual:item[@"loading"]])
+                configureRow(button,@"tab",item[@"name"],nil,item);
+        }
         return;
     }
     // The same tab can navigate into or away from a saved link or favorite.
@@ -774,8 +806,9 @@ BOOL BrowsySelectNumber(id<BrowsyWindow> win, NSArray<id<BrowsyTab>> *live, NSDi
         NSInteger offset=live ? 0 : _savedStart;
         for (NSInteger i=start;i<end && i-offset<(NSInteger)rows.count;++i) {
             NSDictionary *item=rows[i-offset];
-            [self button:live ? @"tab":@"saved" title:item[@"name"] icon:nil
-                   frame:NSMakeRect(9,y+34*i,w-18,34) item:item footer:NO];
+            BrowsyRow *row=[self button:live ? @"tab":@"saved" title:item[@"name"] icon:nil
+                                    frame:NSMakeRect(9,y+34*i,w-18,34) item:item footer:NO];
+            if (live) row.tabIndex=i;
         }
         y+=34*count;
     }

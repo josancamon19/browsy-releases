@@ -4,6 +4,20 @@
 #endif
 #import "Browser.h"
 
+// Instrument only the generated sidebar. The two real tabs use BrowsyRail.
+@interface BrowsyRail (BenchLayout)
+- (void)rebuild;
+@end
+@interface MeasuredRail : BrowsyRail
+@property(nonatomic) NSUInteger rebuilds;
+@end
+@implementation MeasuredRail
+- (void)rebuild {
+    _rebuilds++;
+    [super rebuild];
+}
+@end
+
 static NSString *output;
 static NSMutableDictionary<NSString *,NSMutableArray *> *samples;
 static int presses;
@@ -20,6 +34,86 @@ static NSDictionary *request(NSDictionary *command) {
     return reply;
 }
 
+static NSDictionary *tabView(BrowsyRail *rail,NSString *title,BOOL loading) {
+    NSArray *tabs=@[
+        @{@"tab":@101,@"url":@"http://localhost:49123/",@"name":title,@"loading":@(loading),@"active":@NO},
+        @{@"tab":@102,@"url":@"https://editor.invalid/",@"name":@"Editor",@"loading":@NO,@"active":@YES}
+    ];
+    return request(@{@"op":@"view",@"window":rail.windowID,@"revision":rail.revision,@"tabs":tabs});
+}
+
+static void checkTabView(BrowsyRail *rail,NSDictionary *expected,CGFloat offset,BOOL visible) {
+    NSScrollView *scroll=[rail valueForKey:@"scroll"];
+    NSCAssert(NSMinY(scroll.documentVisibleRect)==offset,@"Tab update moved the saved list");
+    NSCAssert([rail.view[@"selection"] isEqual:@102] && [rail.view[@"tabs"] isEqual:expected[@"tabs"]],
+              @"A background update changed selection or left stale tab data");
+    NSButton *target=nil,*editor=nil;
+    for (NSButton *button in [rail valueForKey:@"buttons"]) {
+        if (![[button valueForKey:@"kind"] isEqual:@"tab"]) continue;
+        NSNumber *tab=[button valueForKey:@"item"][@"tab"];
+        if ([tab isEqual:@101]) target=button;
+        if ([tab isEqual:@102]) editor=button;
+    }
+    if (!visible) {
+        NSCAssert(!target && !editor,@"An offscreen tab still has a button");
+        return;
+    }
+    NSDictionary *row=expected[@"tabs"][0];
+    NSString *title=row[@"name"],*compact=[target valueForKey:@"compactTitle"];
+    NSCAssert(target && editor && NSContainsRect(scroll.documentVisibleRect,target.frame) &&
+              NSContainsRect(scroll.documentVisibleRect,editor.frame),@"Live rows outside viewport");
+    NSCAssert([[target valueForKey:@"item"] isEqual:row] &&
+              [[editor valueForKey:@"item"] isEqual:expected[@"tabs"][1]],@"Stale loading or active state");
+    NSCAssert([target.title isEqual:title] && [target.toolTip isEqual:title] &&
+              [target.accessibilityLabel isEqual:title],@"Stale tab title or accessibility text");
+    NSCAssert([title isEqual:@"localhost:49123"] ? [compact isEqual:@":49123"] : !compact,
+              @"Incorrect compact localhost title");
+}
+
+static void tabUpdates(MeasuredRail *rail,NSArray *windows,CGFloat savedOffset) {
+    NSScrollView *scroll=[rail valueForKey:@"scroll"];
+    NSString *title=@"Build log";
+    BOOL loading=NO;
+    NSDictionary *view=tabView(rail,title,loading);
+    [rail update:view windows:windows];
+    [rail layoutSubtreeIfNeeded];
+    CGFloat bottom=NSHeight(scroll.documentView.frame)-NSHeight(scroll.contentView.bounds);
+    NSCAssert(bottom>savedOffset && [view[@"saved_count"] integerValue]>=5000,@"Expected a long expanded folder");
+
+    for (NSNumber *visible in @[@YES,@NO]) {
+        CGFloat offset=visible.boolValue ? bottom : savedOffset;
+        [scroll.documentView scrollPoint:NSMakePoint(0,offset)];
+        [rail layoutSubtreeIfNeeded];
+        checkTabView(rail,view,offset,visible.boolValue);
+        for (NSString *field in @[@"Title",@"Loading"]) {
+            NSString *metric=[(visible.boolValue ? @"visible" : @"offscreen") stringByAppendingString:field];
+            NSString *counts=[metric stringByAppendingString:@"Rebuilds"];
+            for (int i=0;i<=40;i++) @autoreleasepool {
+                if ([field isEqual:@"Title"]) {
+                    title=[title isEqual:@"localhost:49123"] ? [NSString stringWithFormat:@"Build %d",i] : @"localhost:49123";
+                } else loading=!loading;
+                // Generate a real model reply, but time only its AppKit update.
+                view=tabView(rail,title,loading);
+                NSCAssert([view[@"revision"] isEqual:rail.revision],@"Saved rows changed during tab update");
+                NSUInteger before=rail.rebuilds;
+                double begin=now();
+                [rail update:view windows:windows];
+                double duration=now()-begin;
+                [rail layoutSubtreeIfNeeded];
+                if (i) {
+                    record(metric,duration);
+                    record(counts,rail.rebuilds-before);
+                }
+                checkTabView(rail,view,offset,visible.boolValue);
+            }
+        }
+    }
+    // Scrolling back must materialize the last title and loading state.
+    [scroll.documentView scrollPoint:NSMakePoint(0,bottom)];
+    [rail layoutSubtreeIfNeeded];
+    checkTabView(rail,view,bottom,YES);
+}
+
 // Drive an independent rail with generated data so the only two Chromium
 // tabs in this process remain the local Start Page and Settings.
 static void libraryBench(void) {
@@ -29,7 +123,7 @@ static void libraryBench(void) {
     }
     NSDictionary *added=request(@{@"op":@"import_arc",@"markdown":md,@"preview":@NO});
     NSCAssert([added[@"pages"] integerValue]==5000,@"Unexpected import size");
-    BrowsyRail *rail=[[BrowsyRail alloc] initWithFrame:NSMakeRect(0,0,241,810)];
+    MeasuredRail *rail=[[MeasuredRail alloc] initWithFrame:NSMakeRect(0,0,241,810)];
     rail.windowID=@0;
     NSArray *windows=@[@{@"window":rail.windowID,@"name":@"Benchmark"}];
     NSDictionary *command=@{@"op":@"view",@"window":rail.windowID,@"tabs":@[]};
@@ -80,6 +174,7 @@ static void libraryBench(void) {
                       NSMaxY(scroll.frame)==size.height-47,@"Sidebar lost its place during resize");
         }
     }
+    tabUpdates(rail,windows,offset);
     NSData *data=[NSJSONSerialization dataWithJSONObject:samples options:0 error:nil];
     NSCAssert([data writeToFile:output atomically:YES],@"Could not save measurements");
 }

@@ -18,9 +18,10 @@ const server=createServer((req,res)=>{
   res.end('<!doctype html><title>Shortcut test</title><link rel="icon" href="data:">Local page');
 });
 await fixture(server,origin=>withProfile(async({directory,start,stop})=>{
-  const entries=['Alpha','Beta','Gamma'].map((name,i)=>({id:i+2,parent:1,name,url:origin+'/'+name}));
+  const favorites=['Alpha','Beta','Gamma'].map((name,i)=>({id:i+2,parent:1,name,url:origin+'/'+name}));
+  const entries=[...favorites,{id:5,parent:0,name:'Notes',url:origin+'/notes'}];
   const file=join(directory,'Sidebar.json');
-  await writeFile(file,JSON.stringify({next:5,entries}),{flag:'wx',mode:0o600});
+  await writeFile(file,JSON.stringify({next:6,entries}),{flag:'wx',mode:0o600});
   const binary=join(contents,'MacOS/Browsy');
   async function checkNumbers(app,output) {
     const result=await Promise.race([
@@ -39,8 +40,10 @@ await fixture(server,origin=>withProfile(async({directory,start,stop})=>{
     const {browserContextId}=await client.send('Target.createBrowserContext',{disposeOnDetach:true});
     await open('private',browserContextId);
     await checkNumbers(app,'number-result');
-    assert.deepEqual(JSON.parse(await readFile(file,'utf8')).entries.map(f=>f.name),['Gamma','Alpha','Beta']);
-    assert.deepEqual(entries.map(f=>requests.get('/'+f.name)),[2,1,1],'A favorite loaded twice in the same window');
+    assert.deepEqual(JSON.parse(await readFile(file,'utf8')).entries.map(f=>f.name),['Gamma','Alpha','Beta','Notes']);
+    assert.deepEqual(favorites.map(f=>requests.get('/'+f.name)),[2,1,1],'A favorite loaded twice in the same window');
+    assert.equal(requests.get('/notes'),1,'Switching away from Notes and back should reuse the loaded page');
+    console.log('✓ Reopened the sidebar with the saved Notes row active after switching tabs while collapsed');
     console.log('✓ Command-1…9, keypad, reordered favorites, live tabs, collapsed sidebar and private window');
     // Keep the private context connected through Browser.close.
     await stop();
@@ -60,6 +63,6 @@ await fixture(server,origin=>withProfile(async({directory,start,stop})=>{
   },'only the original regular pages after restart');
   await stop();
   assert.equal(requests.has('/private'),false,'The private page reopened on restart');
-  assert.deepEqual(entries.map(f=>requests.get('/'+f.name)),[2,1,1],'A restored favorite loaded twice in one window');
+  assert.deepEqual(favorites.map(f=>requests.get('/'+f.name)),[2,1,1],'A restored favorite loaded twice in one window');
   console.log('✓ After restart Command-1…9 reused the reordered favorites and live tabs in two regular windows');
 }));

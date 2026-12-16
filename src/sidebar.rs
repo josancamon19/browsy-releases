@@ -273,7 +273,7 @@ impl Window {
     ) -> Value {
         let full = revision == 0 || revision != self.revision;
         let previous = std::mem::take(&mut self.activity);
-        let (favorites, open) = self.refresh(entries, outline, tabs);
+        let (favorites, open) = self.refresh(entries, outline, tabs, true);
         // An ordinary tab switch can reuse the native viewport, even when
         // the selected tab or a page title changed.
         if self.revision == 0 || previous != self.activity {
@@ -308,11 +308,30 @@ impl Window {
         reply
     }
 
+    // A hidden window still needs sticky, per-window tab bindings. The
+    // saved rows and revision belong to the last rendered viewport.
+    fn shortcuts(&mut self, entries: &[Item], outline: &Outline, tabs: &[Tab]) -> Value {
+        let (favorites, open) = self.refresh(entries, outline, tabs, false);
+        // Only send data used by number keys. The app can resume an
+        // unclaimed local project by URL without drawing any buttons.
+        let pins: Vec<_> = favorites
+            .iter()
+            .take(9)
+            .map(|r| json!({"id":r.id, "tab":r.tab, "url":r.url}))
+            .collect();
+        let pages: Vec<_> = open
+            .iter()
+            .map(|r| json!({"tab":r.tab, "url":r.url}))
+            .collect();
+        json!({"favorites":pins,"tabs":pages})
+    }
+
     fn refresh<'a>(
         &mut self,
         entries: &'a [Item],
         outline: &Outline,
         tabs: &'a [Tab],
+        update_rows: bool,
     ) -> (Vec<Row<'a>>, Vec<Row<'a>>) {
         let live: HashMap<_, _> = tabs.iter().map(|tab| (tab.tab, tab)).collect();
         // Never leave an unrelated site under a trusted favorite's name. A
@@ -359,16 +378,18 @@ impl Window {
                 claimed.insert(t.tab);
             }
         }
-        for (id, tab) in &self.bound {
-            let Some(index) = outline.locations[id].saved else {
-                continue;
-            };
-            let page = live[tab];
-            if entries[outline.saved[index].entry].id == *id {
-                self.activity
-                    .insert(index, (*tab, page.active, page.loading));
-            } else if page.active {
-                self.activity.insert(index, (0, true, false));
+        if update_rows {
+            for (id, tab) in &self.bound {
+                let Some(index) = outline.locations[id].saved else {
+                    continue;
+                };
+                let page = live[tab];
+                if entries[outline.saved[index].entry].id == *id {
+                    self.activity
+                        .insert(index, (*tab, page.active, page.loading));
+                } else if page.active {
+                    self.activity.insert(index, (0, true, false));
+                }
             }
         }
         let mut favorites: Vec<_> = outline
@@ -452,6 +473,10 @@ pub enum Command {
         tabs: Vec<Tab>,
         #[serde(default)]
         revision: u64,
+    },
+    Shortcuts {
+        window: Id,
+        tabs: Vec<Tab>,
     },
     Rows {
         window: Id,
@@ -541,6 +566,16 @@ impl Sidebar {
                     &tabs,
                     revision,
                     self.stamp,
+                ));
+            }
+            Command::Shortcuts { window, tabs } => {
+                let outline = self
+                    .outline
+                    .get_or_insert_with(|| Outline::new(&self.library));
+                return Ok(self.windows.entry(window).or_default().shortcuts(
+                    self.library.entries(),
+                    outline,
+                    &tabs,
                 ));
             }
             Command::Rows {
@@ -676,7 +711,7 @@ mod tests {
         fn view<'a>(&mut self, lib: &'a Library, tabs: &'a [Tab]) -> View<'a> {
             let outline = Outline::new(lib);
             self.activity.clear();
-            let (favorites, tabs) = self.refresh(lib.entries(), &outline, tabs);
+            let (favorites, tabs) = self.refresh(lib.entries(), &outline, tabs, true);
             let saved = self.rows(lib.entries(), &outline, 0, outline.saved.len());
             View {
                 favorites,
@@ -1307,6 +1342,88 @@ mod tests {
         model.run(Command::Forget { window: 1 }).unwrap();
         assert!(rows(&mut model, 1, &stale, 0, 1).is_err());
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn collapsed_shortcuts_preserve_the_painted_rows_until_expansion() {
+        let path = std::env::temp_dir().join(format!("browsy-keys-{}.json", std::process::id()));
+        let mut model = Sidebar::open(path.clone()).unwrap();
+        let snapshot = |url: &str| vec![page(1, url), page(2, "https://mail.google.com/mail/u/1/")];
+        let project = "https://github.com/example/repo";
+        let view = |revision| Command::View {
+            window: 4,
+            tabs: snapshot(project),
+            revision,
+        };
+        let before = model.run(view(0)).unwrap();
+        let revision = before["revision"].as_u64().unwrap();
+        let original = rows(&mut model, 4, &before, 1, 1).unwrap();
+        let id = original[0]["id"].as_u64().unwrap();
+        assert_eq!(original[0]["name"], "GitHub");
+        assert_eq!(original[0]["tab"], 0);
+        // With the sidebar closed we briefly visit the exact saved
+        // address. Returning to the project must keep this new binding.
+        let shortcuts = |url: &str| {
+            serde_json::from_value(json!({
+                "op":"shortcuts","window":4,"tabs":[
+                    {"tab":1,"url":url,"active":true,"name":""},
+                    {"tab":2,"url":"https://mail.google.com/mail/u/1/","active":false,"name":""}
+                ]
+            }))
+            .unwrap()
+        };
+        let initial = model.run(shortcuts(project)).unwrap();
+        assert_eq!(initial["tabs"], json!([{"tab":1,"url":project}]));
+        for url in ["https://github.com/", project] {
+            let keys = model.run(shortcuts(url)).unwrap();
+            assert_eq!(keys.as_object().unwrap().len(), 2);
+            assert_eq!(keys["favorites"][0]["tab"], 2);
+            assert_eq!(keys["tabs"], json!([]));
+            assert_eq!(
+                model.run(Command::BoundTab { window: 4, id }).unwrap()["tab"],
+                1
+            );
+            assert_eq!(rows(&mut model, 4, &before, 1, 1).unwrap(), original);
+        }
+        let expanded = model.run(view(revision)).unwrap();
+        assert_ne!(expanded["revision"], revision);
+        assert!(expanded.get("folders").is_none());
+        assert_eq!(expanded["selected_saved"], 1);
+        assert_eq!(rows(&mut model, 4, &expanded, 1, 1).unwrap()[0]["tab"], 1);
+        model.run(Command::Forget { window: 4 }).unwrap();
+        assert_eq!(
+            model.run(Command::BoundTab { window: 4, id }).unwrap()["tab"],
+            0
+        );
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn collapsed_shortcuts_omit_folders_and_limit_the_reply_to_the_number_keys() {
+        let path =
+            std::env::temp_dir().join(format!("browsy-shortcuts-{}.json", std::process::id()));
+        let mut model = Sidebar::open(path).unwrap();
+        for n in 0..100 {
+            model.library.add(0, &format!("Folder {n}"), None).unwrap();
+            model
+                .library
+                .add(FAVORITES, "Pin", Some(&format!("https://test.invalid/{n}")))
+                .unwrap();
+        }
+        let command = serde_json::from_value(json!({
+            "op":"shortcuts","window":8,"tabs":[
+                {"tab":5,"active":true,"url":"https://test.invalid/4","name":""}
+            ]
+        }))
+        .unwrap();
+        let result = model.run(command).unwrap();
+        assert_eq!(result["favorites"].as_array().unwrap().len(), 9);
+        assert_eq!(result["favorites"][8]["tab"], 5);
+        assert_eq!(result["favorites"][8]["url"], "https://test.invalid/4");
+        assert_eq!(result["tabs"], json!([]));
+        assert!(result.to_string().len() < 1024);
+        model.run(Command::Forget { window: 8 }).unwrap();
+        assert!(!model.windows.contains_key(&8));
     }
 
     #[test]

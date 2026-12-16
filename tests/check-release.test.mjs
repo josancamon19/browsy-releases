@@ -33,6 +33,22 @@ test('the first release and numeric upgrades can publish',async()=>{
   await check('v1.10.0',[release('v1.9.99')]);
 });
 
+test('the upgrade starts from the newest older public release, including pre-releases and retries',async()=>{
+  assert.equal(await check('v0.1.0',[]),'');
+  assert.equal(await check('v0.1.0',[release('v0.1.0')]),'');
+  const entries=[
+    {...release('v5.0.0'),draft:true},release('v0.4.10'),release('v0.4.11'),
+    {...release('v0.4.9'),prerelease:false},release('v0.3.101'),
+  ];
+  assert.equal(await check('v0.4.11',entries),'v0.4.10');
+  assert.equal(await check('v0.4.12',entries.reverse()),'v0.4.11');
+  let calls=0;
+  assert.equal(await checkRelease('v1.1.0',digest,'local',async()=>page(
+    ++calls===1?Array.from({length:100},()=>release('v0.9.0')):[release('v1.0.8')]
+  )),'v1.0.8');
+  assert.equal(calls,2);
+});
+
 test('only an explicit CI token is sent to the fixed, non-redirecting release endpoint',async()=>{
   let called=0;
   await checkRelease('v0.1.4',digest,'local',async(url,options)=>{

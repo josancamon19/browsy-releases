@@ -5,7 +5,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static NSString *result, *url;
-static NSNumber *first, *second, *savedTab;
+static NSNumber *first, *second, *savedTab, *homeID;
 static NSMutableString *logText;
 static __weak NSButton *originalCode;
 static BrowsyRail *closingRail;
@@ -1517,6 +1517,7 @@ static void runStep(void) {
             for (NSDictionary *page in live)
                 if (![page[@"url"] hasSuffix:@"-project"] || [page[@"loading"] boolValue]) ready=NO;
             if (!ready) break;
+            homeID=[local valueForKey:@"item"][@"id"];
             clickRow(local,NO);
             advance(@"Open the shortcut with two different projects on the same server");
             break;
@@ -1672,7 +1673,48 @@ static void runStep(void) {
         case 48: {
             if (!button(rail,@"Research") || win.activeTab.uniqueID.longLongValue!=
                 [[rail valueForKey:@"view"][@"selection"] longLongValue]) break;
+            if (!homeID || [rail.view[@"favorites"] count]>=9 ||
+                !pressTabToggle(win.nativeHandle.contentView,@"Minimize Tabs")) {
+                finish(@"Could not set up the last regular tab shortcut");return;
+            }
+            // Leave just the saved home. Closing the last tab avoids a
+            // multi-tab confirmation sheet in the background application.
+            for (id<BrowsyTab> tab in win.tabs)
+                if (tab.uniqueID.longLongValue!=savedTab.longLongValue)
+                    BrowsyClose(first,@(tab.uniqueID.longLongValue));
             advance(@"Attach the restored sidebar on first expansion");
+            break;
+        }
+        case 49: {
+            if (rail || win.tabs.count!=1 || ![win.activeTab.URL isEqual:url]) break;
+            // Recreate a window restored collapsed that has never rendered.
+            extern BOOL BrowsyDetachCollapsedRail(NSWindow *window);
+            if (!BrowsyDetachCollapsedRail(win.nativeHandle)) {
+                finish(@"The collapsed window still has a sidebar");return;
+            }
+            BrowsyRequest(@{@"op":@"forget",@"window":first});
+            NSEvent *key=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+                modifierFlags:NSEventModifierFlagCommand timestamp:NSProcessInfo.processInfo.systemUptime
+                windowNumber:win.nativeHandle.windowNumber context:nil characters:@"9"
+                charactersIgnoringModifiers:@"9" isARepeat:NO keyCode:0x19];
+            if (key.window!=win.nativeHandle || !BrowsyHandleNumberKey(key) || railFor(win) ||
+                ![BrowsyRequest(@{@"op":@"bound_tab",@"id":homeID,@"window":first})[@"tab"] longLongValue]) {
+                finish(@"The shortcut did not resolve saved tabs in a window without a sidebar");return;
+            }
+            BrowsyClose(first,savedTab);
+            advance(@"Resolve ⌘9 before a restored window's first expansion");
+            break;
+        }
+        case 50: {
+            if (win || wins.count!=1) {
+                if (tries==90) [logText appendFormat:@"After closing the last tab, %tu windows, %tu remaining tabs\n",
+                                wins.count,win.tabs.count];
+                break;
+            }
+            if (![BrowsyRequest(@{@"op":@"bound_tab",@"id":homeID,@"window":first})[@"tab"] isEqual:@0]) {
+                finish(@"A closed window retained the bindings created by a shortcut");return;
+            }
+            advance(@"Release saved tab bindings when a window closes without expanding");
             finish(@"PASS");return;
         }
     }

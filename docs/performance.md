@@ -42,6 +42,21 @@ Run `make bench` to [measure the current build](build.md#reading-the-benchmarks)
 
 A window restored with its sidebar collapsed has no sidebar view yet. Resizing that window could still trigger full scans. The same 60-step test with a collapsed window and a second, expanded window recorded 182 geometry checks and 427 tab reads before the fix. After the fix it recorded 60 checks and no tab reads. The test then expands the first sidebar and checks its saved pages and selected tab. Counts can vary with independent window events.
 
+## Tab title and loading changes
+
+A background build log or a mail counter can change a tab title without moving any tabs. Browsy now updates those labels and loading indicators in place when the saved rows, pins, selection, order and addresses stay the same. A change to a row outside the current viewport updates the model. The new label appears when it scrolls into view.
+
+On December 16, 2026, one GitHub-hosted Apple silicon Mac ran the two versions in the order before, after, after, before. Each cell gives the median milliseconds from each run, with 40 changes per run and one warm-up. All four groups used the same 5,000 saved links and the same two live tab IDs. The editor stayed selected. The number of full sidebar layouts across the 320 measured changes per version fell from 320 to zero.
+
+| AppKit update | Before, ms | After, ms |
+| --- | ---: | ---: |
+| Visible tab title | 0.0788, 0.0770 | 0.0174, 0.0169 |
+| Visible loading indicator | 0.0777, 0.0747 | 0.0157, 0.0154 |
+| Offscreen tab title | 0.0792, 0.0786 | 0.0110, 0.0108 |
+| Offscreen loading indicator | 0.0782, 0.0787 | 0.0107, 0.0106 |
+
+The timer covers the AppKit update after Rust has produced a tab snapshot. Browser navigation, snapshot generation and painting to the display are outside this measurement. To compare locally, run `make bench` in a disposable checkout of 0.1.6 with its own `macos/Rail.m` and with that file from 0.1.5. The rest of the harness should stay the same.
+
 ## Reclaiming memory after activity
 
 Two changes target rapid bursts of work in several tabs. Browsy keeps Chromium’s smaller cache of empty allocation spans by disabling `PartitionAllocAdjustSizeWhenInForeground` and `PartitionAllocLargeEmptySlotSpanRing` on macOS. It also sets V8’s `--gc-memory-reducer-start-delay-ms=12000`. This lets V8 consider reclaiming memory earlier. V8 still checks whether the page is busy and can make its usual second pass.

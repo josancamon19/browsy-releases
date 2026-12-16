@@ -14,7 +14,11 @@ const labels={
   scroll4:['Scroll the saved list 4 rows and lay out controls',30],
   scroll30:['Scroll the saved list 30 rows and lay out controls',30],
   height:['Lay out the sidebar during window height changes',60],
-  width:['Lay out the sidebar during divider width changes',60]
+  width:['Lay out the sidebar during divider width changes',60],
+  visibleTitle:['Visible tab title change',40,true],
+  visibleLoading:['Visible tab loading change',40,true],
+  offscreenTitle:['Offscreen tab title change',40,true],
+  offscreenLoading:['Offscreen tab loading change',40,true]
 };
 
 await withProfile(async({directory,start})=>{
@@ -24,9 +28,17 @@ await withProfile(async({directory,start})=>{
     app.exit.then(()=>{throw Error('Sidebar benchmark stopped early. '+app.diagnostics());})
   ]);
   const data=JSON.parse(samples);
-  for (const [key,[label,count]] of Object.entries(labels)) {
+  for (const [key,[label,count,trackRebuilds]] of Object.entries(labels)) {
     assert.equal(data[key]?.length,count,label);
     assert.ok(data[key].every(value=>value>0 && Number.isFinite(value)),label);
-    summary(label,data[key],2);
+    if (trackRebuilds) {
+      // Keep the same measurements useful on either side of a layout change.
+      const rebuilds=data[key+'Rebuilds'];
+      assert.equal(rebuilds?.length,count,label+' rebuild count');
+      assert.ok(rebuilds.every(n=>Number.isSafeInteger(n) && n>=0),label+' invalid rebuild count');
+      const layouts=rebuilds.reduce((a,b)=>a+b,0);
+      summary(label+' · '+layouts+' full rebuilds',data[key],4);
+      if(process.env.BROWSY_CHECK_TAB_LAYOUT==='1') assert.equal(layouts,0,label+' triggered a layout');
+    } else summary(label,data[key],2);
   }
 });
