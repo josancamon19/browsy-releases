@@ -219,7 +219,7 @@ NSString *BrowsyBuildID(void) {
     NSDictionary *options=@{NSAboutPanelOptionApplicationName:@"Browsy",
           NSAboutPanelOptionApplicationVersion:version,
           NSAboutPanelOptionVersion:build ? [@"Apple silicon · Build " stringByAppendingString:build] : @"Apple silicon",
-          @"Copyright":@"Powered by Chromium and the Brave Browser Framework."};
+          @"Copyright":@"Open source · Powered by Chromium"};
     [NSApp orderFrontStandardAboutPanelWithOptions:options];
 }
 - (void)folder:(id)sender { BrowsyNewFolder(@0); }

@@ -1,0 +1,81 @@
+body {
+  --space: clamp(1.6rem, 4.5vw, 2.5rem);
+  grid-template-columns: minmax(0, 1fr);
+  text-align: left;
+}
+main, footer { width: min(100% - clamp(2rem, 10vw, 5rem), 42rem); margin-inline: auto }
+main { padding: clamp(1rem, 3vw, 1.75rem) 0 0 }
+header, .home, .run-test, .performance-data { display: flex; align-items: center; gap: .5rem }
+header { justify-content: space-between; margin-bottom: clamp(2.2rem, 6vw, 4rem) }
+header a, .performance-data { text-decoration: none; min-height: 42px; font-weight: 560 }
+.home { font-size: 1.16rem; letter-spacing: -.035em; font-weight: 640; margin-left: -4px }
+.run-test {
+  background: var(--ink);
+  color: var(--paper);
+  padding: .55rem 1.05rem;
+  border-radius: 2rem;
+  font-size: .91rem;
+}
+.run-test:hover { background: var(--hover) }
+main span { margin: 0 }
+
+section { padding-bottom: var(--space) }
+section + section { padding-top: var(--space); border-top: 1px solid var(--line) }
+h1, h2 { text-wrap: balance }
+h1 { max-width: 17ch; margin: .7rem 0 1rem; font-size: clamp(2.05rem, 1.28rem + 4vw, 3.55rem) }
+h2 {
+  margin: 0 0 .75rem;
+  font-size: clamp(1.32rem, 1.05rem + 1vw, 1.64rem);
+  line-height: 1.18;
+  letter-spacing: -.033em;
+  font-weight: 620;
+}
+p { color: var(--description); font-size: clamp(.97rem, .92rem + .24vw, 1.06rem); line-height: 1.55; text-wrap: pretty }
+p + p, .note { margin-top: 1rem }
+.eyebrow, .note, caption { color: var(--subtle); font-size: clamp(.84rem, .8rem + .2vw, .93rem) }
+.eyebrow { font-weight: 520; letter-spacing: -.01em }
+.deck { font-size: clamp(1.06rem, .94rem + .55vw, 1.25rem); letter-spacing: -.016em; line-height: 1.46 }
+p a:hover, .performance-data { color: var(--ink) }
+
+figure { margin: var(--space) 0 1.35rem }
+figcaption, summary { font-weight: 540; font-size: .92rem }
+.bars, table { font-size: clamp(.815rem, .71rem + .52vw, .965rem); font-variant-numeric: tabular-nums }
+.bars {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  gap: .78rem clamp(.6rem, 3vw, 1.5rem);
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+/* Each plot has the same origin and scale. The SVG supplies the data widths. */
+.bars li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; margin: 0; color: var(--description) }
+.bars b { text-align: right; font-weight: 510 }
+.bars svg { display: block; width: 100%; height: .68rem; background: color-mix(in srgb, var(--ink) 7%, transparent); fill: var(--subtle) }
+.bars li:first-child, .bars li:first-child b { color: var(--ink); font-weight: 620 }
+.bars li:first-child svg { fill: currentColor }
+
+details { margin-top: .45rem }
+summary { padding: .65rem 0; color: var(--ink) }
+summary:hover, .performance-data:hover { text-decoration: underline; text-underline-offset: .2em }
+table { border-collapse: collapse; width: 100%; margin-top: 1.5rem }
+details table { margin-top: .6rem }
+caption { text-align: left; padding-bottom: .48rem }
+th, td { text-align: right; padding: .65rem 0 .65rem clamp(.4rem, 2vw, 1.25rem) }
+th { font-weight: 550 }
+thead th { color: var(--description); font-size: .92em }
+tr > :first-child { padding-left: 0; text-align: left }
+tbody tr { border-top: 1px solid var(--line) }
+td { white-space: nowrap }
+.performance-data { width: fit-content; margin: .9rem 0 .3rem }
+.method p:last-child { font-size: .87rem }
+footer { border-top: 1px solid var(--line); padding: 1.25rem 0 max(2rem, env(safe-area-inset-bottom)); font-size: .84rem }
+
+@media (max-width: 380px) {
+  th, td { letter-spacing: -.015em; padding-block: .55rem }
+  .method p:last-child, footer { font-size: .8rem }
+}
+@media (forced-colors: active) {
+  .run-test { border: 1px solid }
+  .bars svg { fill: CanvasText }
+}

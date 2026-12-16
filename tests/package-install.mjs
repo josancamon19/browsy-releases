@@ -48,6 +48,9 @@ try {
   mounted=false;
   run('codesign',['--verify','--strict','--deep','-R=identifier "com.browsy.desktop"',target]);
   console.log('✓ Copied the public app, ejected the image and verified the installed signature');
+  // Use the real Launch Services URL path before starting the independent
+  // debug profile. Both checks run on this disposable hosted desktop only.
+  execFileSync(process.execPath,['tests/launch-services.mjs',target],{stdio:'inherit',timeout:300000});
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   const url='http://127.0.0.1:'+server.address().port+testPath;

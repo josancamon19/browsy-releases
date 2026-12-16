@@ -28,6 +28,7 @@
 @interface BrowsyRail : NSView
 @property(nonatomic) NSNumber *windowID;
 @property(nonatomic,readonly) NSNumber *revision;
+@property(nonatomic,readonly) NSDictionary *view;
 @property(nonatomic) BOOL agent;
 - (void)fitFrame:(NSRect)frame pageWidth:(CGFloat)width;
 - (void)updateWindows:(NSArray<NSDictionary *> *)windows;
@@ -44,6 +45,8 @@ NSNumber *BrowsyResolveTab(id<BrowsyWindow> window, BrowsyRail *rail, NSDictiona
 id<BrowsyTab> BrowsyOpen(NSNumber *windowID, NSString *address);
 void BrowsyShowPage(NSNumber *windowID, NSString *address);
 void BrowsySelectTab(id<BrowsyWindow> window, id<BrowsyTab> tab);
+BOOL BrowsyHandleNumberKey(NSEvent *event);
+BOOL BrowsySelectNumber(id<BrowsyWindow> win, NSArray<id<BrowsyTab>> *live, NSDictionary *view, NSUInteger digit);
 void BrowsyClose(NSNumber *windowID, NSNumber *tabID);
 BOOL BrowsyMoveTab(NSNumber *windowID, NSNumber *tabID, NSNumber *targetID, BOOL after);
 void BrowsyShowWindow(NSNumber *windowID);

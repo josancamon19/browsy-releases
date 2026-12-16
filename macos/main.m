@@ -1,5 +1,6 @@
 #import "Browser.h"
 #import <Cocoa/Cocoa.h>
+#import <objc/runtime.h>
 #include <stdbool.h>
 
 extern int ChromeMain(int argc, const char **argv);
@@ -46,16 +47,72 @@ __attribute__((constructor)) static void checkAllocator(void) {
     AperitifCheckInitialized();
 }
 
+#ifndef BROWSY_BACKGROUND
+static void onceAtLaunch(NSString *name, dispatch_block_t action) {
+    __block id token=nil;
+    token=[NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil
+        usingBlock:^(NSNotification *note) {
+            [NSNotificationCenter.defaultCenter removeObserver:token];
+            token=nil;
+            action();
+        }];
+}
+
+// A URL sent by Launch Services arrives between the two launch notifications.
+// Chromium opens it, then its restored selection hides the new tab. Buffer
+// just these initial web requests until the engine has finished restoring.
+// Chromium still handles validation, profiles, ordering and navigation.
+typedef void (*OpenURLs)(id, SEL, NSApplication *, NSArray<NSURL *> *);
+static void deferLaunchLinks(void) {
+    onceAtLaunch(NSApplicationWillFinishLaunchingNotification, ^{
+        id delegate=NSApp.delegate;
+        SEL selector=@selector(application:openURLs:);
+        Method method=class_getInstanceMethod(object_getClass(delegate),selector);
+        if (!method) return;
+
+        OpenURLs original=(OpenURLs)method_getImplementation(method);
+        __block NSMutableArray<NSArray<NSURL *> *> *batches=[NSMutableArray array];
+        IMP pending=imp_implementationWithBlock(^(id target, NSApplication *app, NSArray<NSURL *> *urls) {
+            BOOL web=target==delegate && app==NSApp && batches && urls.count;
+            for (NSURL *url in urls) {
+                NSString *scheme=url.scheme.lowercaseString;
+                if (![scheme isEqual:@"https"] && ![scheme isEqual:@"http"]) { web=NO; break; }
+            }
+            if (web) [batches addObject:urls.copy];
+            else original(target,selector,app,urls);
+        });
+        method_setImplementation(method,pending);
+        onceAtLaunch(NSApplicationDidFinishLaunchingNotification, ^{
+            NSArray *links=batches.copy;
+            batches=nil;
+            if (method_getImplementation(method)==pending) {
+                method_setImplementation(method,(IMP)original);
+                imp_removeBlock(pending);
+            }
+            if (!links.count) return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                for (NSArray *urls in links) original(delegate,selector,NSApp,urls);
+            });
+        });
+    });
+}
+#endif
+
 // First run must process Chromium Initial Preferences. Ask the engine to defer
 // its window, then create a regular one without the upstream onboarding tab.
-static void openInitialWindow(int count,const char **args) {
+static void openInitialWindow(int count,const char **args,BOOL agent) {
     BOOL first=NO;
     NSMutableArray *addresses=[NSMutableArray array];
     for (int i=1;i<count;i++) {
         if (!strcmp(args[i],"--no-startup-window")) first=YES;
         else if (args[i][0]!='-') [addresses addObject:@(args[i])];
     }
-    if (!first) return;
+    if (!first) {
+#ifndef BROWSY_BACKGROUND
+        if (!agent) deferLaunchLinks();
+#endif
+        return;
+    }
     [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidFinishLaunchingNotification
         object:nil queue:nil usingBlock:^(NSNotification *note) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -91,7 +148,7 @@ static int enterBrowser(int count, const char **args, void *sidebar, bool agent)
     testArgs[count]=NULL;
     args=testArgs;
 #endif
-    @autoreleasepool { BrowsyInstall(sidebar,agent); openInitialWindow(count,args); }
+    @autoreleasepool { BrowsyInstall(sidebar,agent); openInitialWindow(count,args,agent); }
 #ifdef BROWSY_TEST_BUILD
     extern void BrowsyRunNativeTests(int, const char **);
     if (!agent) return 1;

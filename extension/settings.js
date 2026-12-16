@@ -13,7 +13,8 @@ const paused=list.map(rule=>({
 }));
 const pauseIDs=async()=> (await rules.getDynamicRules()).filter(r=>r.id>=1000 && r.id<2000).map(r=>r.id);
 for (const [button,url] of Object.entries({
-  passwords:'chrome://password-manager/settings', extensions:'chrome://extensions/',
+  passwords:'chrome://password-manager/settings', notifications:'chrome://settings/content/notifications',
+  extensions:'chrome://extensions/',
   advanced:'chrome://settings/'
 })) {
   byId(button).onclick=()=>chrome.tabs.create({url});

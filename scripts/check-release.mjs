@@ -20,15 +20,16 @@ function checkRetry(release,digest,channel) {
   }
 }
 
-export async function checkRelease(tag,digest,channel,request=fetch) {
+export async function checkRelease(tag,digest,channel,request=fetch,token) {
   const candidate=version(tag);
   if(!/^[0-9a-f]{64}$/.test(digest) || !['local','notarized'].includes(channel))throw Error('Invalid release inputs');
-  // /latest excludes test builds. Read every page anonymously and never follow
-  // a URL from a response. The release list is ordered by date, not version.
+  // /latest excludes test builds. The list is ordered by date. Keep the
+  // destination fixed and never follow a response URL with the job token.
+  const headers={Accept:'application/vnd.github+json','User-Agent':'Browsy-release-check'};
+  if(token)headers.Authorization='Bearer '+token;
   for(let page=1;;page++) {
     const response=await request(releases+'?per_page=100&page='+page,{
-      headers:{Accept:'application/vnd.github+json','User-Agent':'Browsy-release-check'},
-      credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)
+      headers,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)
     });
     if(!response.ok)throw Error('Cannot check public Browsy releases. GitHub returned HTTP '+response.status);
     const entries=await response.json();
@@ -46,5 +47,8 @@ export async function checkRelease(tag,digest,channel,request=fetch) {
   }
 }
 
-if(process.argv[1] && realpathSync(process.argv[1])===import.meta.filename)
-  await checkRelease(...process.argv.slice(2));
+if(process.argv[1] && realpathSync(process.argv[1])===import.meta.filename) {
+  if(process.argv.length!==5)throw Error('Usage: check-release.mjs TAG SHA256 CHANNEL');
+  const [tag,digest,channel]=process.argv.slice(2);
+  await checkRelease(tag,digest,channel,fetch,process.env.BROWSY_RELEASE_READ_TOKEN);
+}

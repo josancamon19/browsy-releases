@@ -21,12 +21,13 @@
         <span>Extra tracker blocking</span>
         <input disabled type="checkbox" id="trackers" role="switch" aria-describedby="description">
       </label>
-      <p id="description">Block common third-party trackers from the first page load. The shield in the address bar controls site protection separately.</p>
+      <p id="description">Block common third-party trackers from the first page load. For protection on one site, click the site controls to the left of its address.</p>
       <p id="error" role="alert"></p>
     </section>
     <nav aria-label="Settings">
       <a href="import.html">Import browser data</a>
       <button id="passwords">Passwords</button>
+      <button id="notifications">Site notifications</button>
       <button id="extensions">Chrome extensions</button>
       <button id="advanced">Advanced browser settings</button>
     </nav>
@@ -35,6 +36,7 @@
       <dl>
         <div><dt>Search Google or enter an address</dt><dd>⌘ L</dd></div>
         <div><dt>New tab</dt><dd>⌘ T</dd></div>
+        <div><dt>Pinned sites, then other open tabs</dt><dd>⌘ 1–9</dd></div>
         <div><dt>Reopen closed tab</dt><dd>⇧ ⌘ T</dd></div>
         <div><dt>New window</dt><dd>⌘ N</dd></div>
         <div><dt>Toggle sidebar</dt><dd>⇧ ⌘ L</dd></div>
@@ -42,6 +44,7 @@
         <div><dt>Developer Tools</dt><dd>⌥ ⌘ I</dd></div>
         <div><dt>JavaScript console</dt><dd>⌥ ⌘ J</dd></div>
       </dl>
+      <p>Number keys follow your pins from left to right, then the other tabs in this window. With fewer than nine pins, ⌘9 selects the last other tab.</p>
       <p>Drag a tab onto a folder to save it. Close the tab to free its resources. Its shortcut stays in the folder.</p>
     </details>
     <footer>

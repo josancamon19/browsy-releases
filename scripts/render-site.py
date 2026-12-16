@@ -14,7 +14,7 @@ def check(condition, message):
 
 
 def notices(engine):
-    # Include the framework customization script alongside the upstream URLs
+    # Include the framework customization sources alongside the upstream URLs
     # so the changes remain available with every set of notices.
     parts = [
         "Browsy for Mac — third-party notices",
@@ -23,7 +23,9 @@ def notices(engine):
         "https://github.com/brave/brave-core/tree/" + engine + "\n"
         "See chrome://credits in Browsy for Chromium license information.",
         "Source of modifications to the above framework (MPL 2.0)\n\n"
-        + Path("scripts/branding.py").read_text(encoding="utf-8"),
+        + "\n\n".join(name + "\n\n" + Path(name).read_text(encoding="utf-8") for name in (
+            "scripts/branding.py", "scripts/product-ui.py", "scripts/icon.m",
+            "extension/mark.svg", "Resources/mark16.svg", "scripts/build.sh")),
         "Rust dependencies",
     ]
     data = subprocess.check_output(["cargo", "metadata", "--locked", "--offline", "--format-version", "1"])
@@ -70,14 +72,15 @@ def stage(out, image, version, mode):
         "STATUS": "Test build, not notarized by Apple." if local else "Notarized by Apple.",
         "GUIDANCE": guidance,
     }
+    values.update(json.loads(subprocess.check_output(["node", "scripts/performance-site.mjs", version])))
     (out / "licenses.txt").write_text(notices(engine), encoding="utf-8")
-    for filename in ("index.html", "credits.html"):
+    for filename in ("index.html", "credits.html", "performance.html"):
         body = (Path("web") / filename).read_text(encoding="utf-8")
         for name, value in values.items():
-            body = body.replace(f"@@{name}@@", value)
+            body = body.replace(f"@@{name}@@", str(value))
         check("@@" not in body, "Unknown template field")
         (out / filename).write_text(body, encoding="utf-8")
-    for file in (image, checksum, Path("web/style.css")):
+    for file in (image, checksum, Path("web/style.css"), Path("web/performance.css")):
         shutil.copyfile(file, out / file.name)
 
 

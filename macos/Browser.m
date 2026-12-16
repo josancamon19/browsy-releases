@@ -1,4 +1,5 @@
 #import "Browser.h"
+#import <Carbon/Carbon.h>
 #import <objc/runtime.h>
 
 extern char *browsy_request(void *sidebar, const void *bytes, size_t size);
@@ -312,9 +313,8 @@ NSNumber *BrowsyCurrentWindowID(void) {
     return nil;
 }
 
-static BOOL refreshTabs(id<BrowsyWindow> win, BrowsyRail *rail) {
-    NSArray<NSDictionary *> *previous=[snapshots objectForKey:rail];
-    NSArray<id<BrowsyTab>> *live=win.tabs;
+static NSDictionary *readTabs(id<BrowsyWindow> win, BrowsyRail *rail, NSArray<id<BrowsyTab>> *live) {
+    NSArray<NSDictionary *> *previous=rail ? [snapshots objectForKey:rail] : nil;
 #ifdef BROWSY_TEST_BUILD
     BrowsyTabReads+=live.count;
 #endif
@@ -340,17 +340,56 @@ static BOOL refreshTabs(id<BrowsyWindow> win, BrowsyRail *rail) {
     }
     if (!edits) {
         [rail updateWindows:lastWindows];
-        return NO;
+        return nil;
     }
-    NSDictionary *response = BrowsyRequest(@{@"op":@"view",@"window":rail.windowID,@"tabs":edits,
+    NSDictionary *response = BrowsyRequest(@{@"op":@"view",@"window":rail.windowID ?: numberID(win.uniqueID),@"tabs":edits,
                                          @"revision":rail.revision ?: @0});
     if (response[@"error"]) {
         rail.hidden = YES;
-    } else {
+    } else if (rail) {
         [snapshots setObject:edits forKey:rail];
         [rail update:response windows:lastWindows];
     }
-    return YES;
+    return response;
+}
+
+static BOOL refreshTabs(id<BrowsyWindow> win, BrowsyRail *rail) {
+    return readTabs(win,rail,win.tabs)!=nil;
+}
+
+// Match the same top row and keypad positions as Chromium. Keep zoom reset,
+// modified shortcuts, private windows and panels on their native paths.
+BOOL BrowsyHandleNumberKey(NSEvent *event) {
+    const NSEventModifierFlags mask=NSEventModifierFlagCommand|NSEventModifierFlagControl|
+        NSEventModifierFlagShift|NSEventModifierFlagOption|NSEventModifierFlagFunction;
+    if (!model || quitting || event.type!=NSEventTypeKeyDown ||
+        (event.modifierFlags & mask)!=NSEventModifierFlagCommand) return NO;
+    NSUInteger digit;
+    switch (event.keyCode) {
+        case kVK_ANSI_1: case kVK_ANSI_Keypad1: digit=1; break;
+        case kVK_ANSI_2: case kVK_ANSI_Keypad2: digit=2; break;
+        case kVK_ANSI_3: case kVK_ANSI_Keypad3: digit=3; break;
+        case kVK_ANSI_4: case kVK_ANSI_Keypad4: digit=4; break;
+        case kVK_ANSI_5: case kVK_ANSI_Keypad5: digit=5; break;
+        case kVK_ANSI_6: case kVK_ANSI_Keypad6: digit=6; break;
+        case kVK_ANSI_7: case kVK_ANSI_Keypad7: digit=7; break;
+        case kVK_ANSI_8: case kVK_ANSI_Keypad8: digit=8; break;
+        case kVK_ANSI_9: case kVK_ANSI_Keypad9: digit=9; break;
+        default: return NO;
+    }
+    NSWindow *native=event.window ?: NSApp.keyWindow;
+    if (!native || native.attachedSheet || NSApp.modalWindow) return NO;
+    for (id<BrowsyWindow> win in browserWindows()) {
+        if (win.nativeHandle!=native || ![win.mode isEqual:@"normal"]) continue;
+        BrowsyRail *rail=[rails objectForKey:native];
+        if (rail.hidden) rail=nil;
+        NSArray *live=win.tabs;
+        // A collapsed sidebar may never have created a single button.
+        // Resolve the latest bindings by ID even in that case.
+        NSDictionary *view=readTabs(win,rail,live) ?: rail.view;
+        return BrowsySelectNumber(win,live,view,digit);
+    }
+    return NO;
 }
 
 NSNumber *BrowsyResolveTab(id<BrowsyWindow> win, BrowsyRail *rail, NSDictionary *row) {
@@ -550,6 +589,14 @@ void BrowsyInstall(void *sidebar, BOOL agent) {
     snapshots = [NSMapTable weakToStrongObjectsMapTable];
     if (model) watchTabChanges();
     NSNotificationCenter *events = NSNotificationCenter.defaultCenter;
+    // Chromium creates its NSApplication subclass during startup. Install
+    // the app-local monitor only once that process has finished.
+    if (model) [events addObserverForName:NSApplicationDidFinishLaunchingNotification object:nil queue:nil
+        usingBlock:^(NSNotification *note) {
+            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+                return BrowsyHandleNumberKey(event) ? nil : event;
+            }];
+        }];
     [events addObserverForName:NSApplicationWillTerminateNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         quitting = YES;
         for (BrowsyRail *rail in rails.objectEnumerator) [rail removeFromSuperview];

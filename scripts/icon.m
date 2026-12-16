@@ -37,6 +37,36 @@ static BOOL render(NSImage *mark, NSImage *tiny, NSInteger px, NSString *file) {
     return [[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:file atomically:YES];
 }
 
+// Chromium uses different canvases for its compact and large titles, and
+// even between light and dark modes. Match each resource's native pixels.
+static BOOL renderTitle(NSString *file, NSInteger width, NSInteger height, BOOL dark) {
+    NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+        pixelsWide:width pixelsHigh:height bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+        isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+    if (!ctx) return NO;
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = ctx;
+    [[NSColor clearColor] setFill];
+    NSRectFillUsingOperation(NSMakeRect(0,0,width,height), NSCompositingOperationCopy);
+    NSString *name=@"Browsy";
+    CGFloat size=height * .8;
+    NSDictionary *attributes=nil;
+    NSSize bounds;
+    for (;;) {
+        attributes=@{NSFontAttributeName:[NSFont systemFontOfSize:size weight:NSFontWeightBold],
+                     NSForegroundColorAttributeName:[NSColor colorWithWhite:dark ? .97 : .09 alpha:1],
+                     NSKernAttributeName:@(-.035 * size)};
+        bounds=[name sizeWithAttributes:attributes];
+        if ((bounds.width<=width-2 && bounds.height<=height) || size<2) break;
+        size-=.25;
+    }
+    [name drawAtPoint:NSMakePoint(floor((width-bounds.width)/2.),floor((height-bounds.height)/2.))
+       withAttributes:attributes];
+    [NSGraphicsContext restoreGraphicsState];
+    return [[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:file atomically:YES];
+}
+
 int main(int argc,const char **argv) {
     @autoreleasepool {
         if (argc!=3) return 1;
@@ -53,6 +83,16 @@ int main(int argc,const char **argv) {
         for (NSNumber *n in @[@16,@48,@128]) {
             NSString *name=[NSString stringWithFormat:@"icon%@.png",n];
             if (!render(mark,tiny,n.integerValue,[@(argv[2]) stringByAppendingPathComponent:name])) return 4;
+        }
+        NSDictionary *titles=@{@"light":@[@70,@22], @"dark":@[@70,@22],
+                               @"light@2x":@[@142,@44], @"dark@2x":@[@126,@39],
+                               @"large-light":@[@154,@48], @"large-dark":@[@184,@58],
+                               @"large-light@2x":@[@309,@96], @"large-dark@2x":@[@368,@114]};
+        for (NSString *variant in titles) {
+            NSString *file=[NSString stringWithFormat:@"Browsy-%@.png",variant];
+            NSArray<NSNumber *> *dims=titles[variant];
+            if (!renderTitle([dir.stringByDeletingLastPathComponent stringByAppendingPathComponent:file],
+                             dims[0].integerValue,dims[1].integerValue,[variant containsString:@"dark"])) return 5;
         }
     }
     return 0;

@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {Script} from 'node:vm';
-import {prepare,viewer} from '../scripts/comparison-view.mjs';
+import {prepare,viewer,hostedViewer} from '../scripts/comparison-view.mjs';
 
 function fixture(rounds=4) {
   const browsers=['Browsy','Chrome','Chrome additional','ArcCore (engine only)']
@@ -60,6 +60,25 @@ test('embeds only the report fields, allows one hashed script, and needs no exte
   assert.doesNotMatch(html,/\.innerHTML|\/private\/fixture|\b(?:src|href)=|https?:\/\/|@@(?:REPORT|HASH)@@/);
   const json=html.match(/<script type="application\/json" id="report">([\s\S]+?)<\/script>/)[1];
   assert.deepEqual(JSON.parse(json),prepare(fixture()));
+});
+
+test('the public viewer uses the same results with external scripts and styles on the same origin',async()=>{
+  const data=fixture();
+  data.browsers[1].version='144.0.1';
+  const files=await hostedViewer(data);
+  assert.deepEqual(Object.keys(files).sort(),['comparison.css','comparison.js','index.html']);
+  const html=files['index.html'];
+  assert.match(html,/href="\/performance\.html"/);
+  assert.match(html,/src="\/trials\/comparison\.js"/);
+  assert.match(html,/href="\/trials\/comparison\.css"/);
+  assert.doesNotMatch(html,/<style>|<script>|unsafe-inline|@@|https?:\/\/|\/private\/fixture/);
+  const report=JSON.parse(html.match(/<script type="application\/json" id="report">([\s\S]+?)<\/script>/)[1]);
+  assert.deepEqual(report.jobs,prepare(data).jobs);
+  assert.equal(report.engines[2].name,'Chrome 159');
+  assert.equal(report.engines[1].name,'Chrome 144');
+  assert.equal(files['comparison.js'],(await viewer(data)).match(/<script>([\s\S]+?)<\/script>/)[1]);
+  assert.match(files['comparison.css'],/prefers-color-scheme:dark/);
+  await assert.rejects(hostedViewer({...data,rounds:1}));
 });
 
 test('rejects duplicates, incomplete and invalid measurements and unexpected labels',async()=>{

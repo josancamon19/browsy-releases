@@ -64,6 +64,14 @@ try {
     const previous=join(profile,'../JBrowse');
     let inode;
     if(layout==='restored') {
+      // A pre-upgrade profile has never recorded the new default.
+      await unlink(join(profile,'.browsy-notifications-v1'));
+      const installed=join(profile,'Browsy Tools/manifest.json');
+      const tools=JSON.parse(await readFile(installed,'utf8'));
+      await writeFile(installed,JSON.stringify({...tools,version:'0.1.3'}));
+      const preferences=await file('Preferences');
+      delete preferences.profile.default_content_setting_values.notifications;
+      await writeFile(join(profile,'Default','Preferences'),JSON.stringify(preferences));
       inode=(await stat(profile)).ino;
       await rename(join(profile,'Browsy Tools'),join(profile,'JBrowse Tools'));
       await rename(profile,previous);
@@ -93,6 +101,7 @@ try {
     assert.equal(state.brave?.stats?.reporting_enabled,false);
     assert.equal(state.brave?.p3a?.enabled,false);
     assert.equal(preferences.search?.suggest_enabled,false);
+    assert.equal(preferences.profile?.default_content_setting_values?.notifications,2);
     const normal=secure.default_search_provider_data?.template_url_data;
     const privateEngine=preferences.brave?.default_private_search_provider_data;
     assert.equal(normal?.short_name,'Google');

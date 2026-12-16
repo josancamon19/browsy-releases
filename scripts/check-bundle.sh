@@ -28,6 +28,10 @@ check_bundle() {
         fail "Unexpected vendor updater in $1."
     [[ -x "$bundle/MacOS/Browsy" ]] || fail "Missing executable in $1."
     [[ -s "$bundle/Resources/Browsy.icns" ]] || fail "Missing app icon in $1."
+    cmp "$bundle/Resources/Browsy.icns" "$bundle/Resources/app.icns"
+    for helper in Alerts "Aperitif Alerts"; do
+        cmp "$bundle/Resources/Browsy.icns" "$engine/Helpers/Brave Browser Helper ($helper).app/Contents/Resources/app.icns"
+    done
     check_value "$tools/manifest.json" name Browsy
     local strings="$bundle/Resources/en.lproj/InfoPlist.strings"
     [[ "$(plutil -extract NSCameraUsageDescription raw "$strings")" == *Browsy* ]] ||

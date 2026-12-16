@@ -1,4 +1,4 @@
-//! Only seed missing files. Chromium owns profile state once the browser starts.
+//! Seed missing files and apply versioned upgrades before the engine starts.
 use serde_json::json;
 use std::{
     ffi::OsString,
@@ -13,6 +13,8 @@ pub const EXTENSION_ID: &str = "jnhchmlbkdhkogiogllhdbfhndmpjked";
 const DISABLED: &str = concat!(
     "AIChat,BraveVPN,BraveRewards,BraveWallet,BraveNews,BraveAds,",
     "BraveSearchBackupResults,BraveSearchNTP,BraveSearchOmniboxBanner,",
+    // No one-time feature tip over the address bar.
+    "IPH_BraveShieldsInPageInfo,",
     // A field trial can launch a hidden renderer to measure fingerprints
     // even when usage reporting is off. Skip the metrics helpers themselves.
     "FingerprintInputMetrics,CaptchaMetricsCollection,SerpMetricsFeature,",
@@ -32,7 +34,7 @@ pub fn directory(path: &Path) -> io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(path)
 }
 
-fn seed(path: &Path, contents: serde_json::Value) -> io::Result<()> {
+pub(crate) fn seed(path: &Path, contents: serde_json::Value) -> io::Result<()> {
     if path.try_exists()? {
         return Ok(());
     }
@@ -79,57 +81,58 @@ fn prepare(profile: &Path, first_run: bool, agent: bool) -> io::Result<()> {
     if !agent && !first_run {
         return Ok(());
     }
-    let google = json!({
-        "short_name":"Google",
-        "keyword":"google.com",
-        "url":"https://www.google.com/search?q={searchTerms}",
-        "prepopulate_id":1,
-        "synced_guid":GOOGLE_GUID,
-        "safe_for_autoreplace":true
-    });
-    // The default Mac profile enforces protected search and session settings.
-    // Let Chromium initialize them through its supported initial-preferences
-    // path. Only a disposable, non-default agent profile needs a direct seed.
-    let file = if first_run {
-        profile.join(INITIAL)
-    } else {
-        user.join("Preferences")
-    };
-    seed(
-        &file,
-        json!({
-            "import_autofill_form_data":false, "import_bookmarks":false,
-            "import_history":false, "import_home_page":false,
-            "import_saved_passwords":false, "import_search_engine":false,
-            "session": {"restore_on_startup":1},
-            "browser": {"check_default_browser":false},
-            "profile": {"cookie_controls_mode":1},
-            "default_search_provider_data":{"template_url_data":google},
-            "search": {"suggest_enabled":false},
-            "translate":{"enabled":false},
-            "brave":{
-                "default_private_search_provider_guid":GOOGLE_GUID,
-                "tabs":{
-                    "vertical_tabs_enabled":true, "vertical_tabs_expanded_width":244,
-                    "vertical_tabs_expanded_state_per_window":true,
-                    "vertical_tabs_on_right":false, "vertical_tabs_collapsed":false,
-                    "vertical_tabs_floating_enabled":false, "hover_mode":0
-                },
-                "ai_chat":{"autocomplete_provider_enabled":false,"show_toolbar_button":false},
-                "show_side_panel_button":false, "location_bar_is_wide":true,
-                "tabs_search_show":false,"show_bookmarks_button":false,
-                "shields":{"stats_badge_visible":false},
-                "brave_vpn":{"show_button":false},
-                "rewards":{"show_brave_rewards_button_in_location_bar":false},
-                "wallet":{"show_wallet_icon_on_toolbar":false},
-                "today":{"should_show_toolbar_button":false},
-                "new_tab_page":{
-                    "show_background_image":false, "show_branded_background_image":false,
-                    "hide_all_widgets":true,"show_sponsored_sites":false
-                }
+    let mut defaults = json!({
+        "import_autofill_form_data":false, "import_bookmarks":false,
+        "import_history":false, "import_home_page":false,
+        "import_saved_passwords":false, "import_search_engine":false,
+        "session": {"restore_on_startup":1},
+        "browser": {"check_default_browser":false},
+        // CONTENT_SETTING_BLOCK suppresses both site requests and
+        // notifications. Chromium still owns the per-origin exceptions.
+        "profile": {"cookie_controls_mode":1,
+            "default_content_setting_values":{"notifications":2}},
+        "search": {"suggest_enabled":false},
+        "translate":{"enabled":false},
+        "brave":{
+            "default_private_search_provider_guid":GOOGLE_GUID,
+            "tabs":{
+                "vertical_tabs_enabled":true, "vertical_tabs_expanded_width":244,
+                "vertical_tabs_expanded_state_per_window":true,
+                "vertical_tabs_on_right":false, "vertical_tabs_collapsed":false,
+                "vertical_tabs_floating_enabled":false, "hover_mode":0
+            },
+            "ai_chat":{"autocomplete_provider_enabled":false,"show_toolbar_button":false},
+            "show_side_panel_button":false, "location_bar_is_wide":true,
+            "tabs_search_show":false,"show_bookmarks_button":false,
+            "shields":{"stats_badge_visible":false},
+            "brave_vpn":{"show_button":false},
+            "rewards":{"show_brave_rewards_button_in_location_bar":false},
+            "wallet":{"show_wallet_icon_on_toolbar":false},
+            "today":{"should_show_toolbar_button":false},
+            "new_tab_page":{
+                "show_background_image":false, "show_branded_background_image":false,
+                "hide_all_widgets":true,"show_sponsored_sites":false
             }
-        }),
-    )
+        }
+    });
+    if first_run {
+        // Only Chromium's normal first run can initialize the protected
+        // search engine entry. A direct write to an agent's Preferences
+        // triggers a reset warning that blocks the Settings controls.
+        defaults["default_search_provider_data"] = json!({
+            "template_url_data":{
+                "short_name":"Google",
+                "keyword":"google.com",
+                "url":"https://www.google.com/search?q={searchTerms}",
+                "prepopulate_id":1,
+                "synced_guid":GOOGLE_GUID,
+                "safe_for_autoreplace":true
+            }
+        });
+        seed(&profile.join(INITIAL), defaults)
+    } else {
+        seed(&user.join("Preferences"), defaults)
+    }
 }
 
 // Loading an unpacked declarativeNetRequest extension makes Chromium write
@@ -145,6 +148,7 @@ fn provision_component(source: &Path, root: &Path) -> io::Result<()> {
     if !root.symlink_metadata()?.is_dir() {
         return Err(io::Error::other("Expected a local Browsy Tools directory"));
     }
+    crate::upgrade::notification_default(root)?;
     for entry in fs::read_dir(source)? {
         let entry = entry?;
         if !entry.file_type()?.is_file() || entry.file_name().to_string_lossy().starts_with('.') {
@@ -264,6 +268,9 @@ impl Launch {
             .into(),
             "--no-default-browser-check".into(),
             format!("--disable-features={DISABLED}").into(),
+            // Keep site protection and its controls in Page Info instead
+            // of placing a second, branded button beside the address.
+            "--enable-features=ShowBraveShieldsInPageInfo".into(),
             // Let V8 consider reclaiming memory earlier after a burst. Leave
             // heap limits, the idle checks and the number of GC passes alone.
             "--js-flags=--gc-memory-reducer-start-delay-ms=12000".into(),
@@ -347,6 +354,45 @@ mod tests {
         fs::write(old.join("Sidebar.json"), "folders").unwrap();
         fs::write(old.join("Local State"), "browser").unwrap();
         (exe, old, support.join("Browsy"))
+    }
+
+    #[test]
+    fn notification_upgrade_retries_after_unlock_and_survives_a_downgrade() {
+        use std::os::unix::fs::symlink;
+        let home = scratch();
+        let (_, profile, _) = previous_install(&home);
+        let source = home.join("Test.app/Contents/Resources/Browsy");
+        let tools = profile.join(BUILTIN);
+        fs::rename(profile.join("JBrowse Tools"), &tools).unwrap();
+        let current = fs::read(source.join("manifest.json")).unwrap();
+        let installed = tools.join("manifest.json");
+        let mut old: serde_json::Value = serde_json::from_slice(&current).unwrap();
+        old["version"] = "0.1.3".into();
+        let file = profile.join("Default/Preferences");
+        let lock = profile.join("SingletonLock");
+        let run = || provision_component(&source, &tools).unwrap();
+        fs::write(&installed, old.to_string()).unwrap();
+        fs::write(&file, "{}").unwrap();
+        symlink("localhost-1234", &lock).unwrap();
+        run();
+        run();
+        assert_eq!(fs::read(&installed).unwrap(), current);
+        assert_eq!(fs::read(&file).unwrap(), b"{}");
+        fs::remove_file(lock).unwrap();
+        run();
+        let prefs: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(
+            prefs["profile"]["default_content_setting_values"]["notifications"],
+            2
+        );
+
+        // Ask clears the default. A previous app copy can overwrite the
+        // manifest but must never make us reapply the default to this profile.
+        fs::write(&file, "{}").unwrap();
+        fs::write(installed, old.to_string()).unwrap();
+        run();
+        assert_eq!(fs::read(file).unwrap(), b"{}");
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
@@ -483,6 +529,10 @@ mod tests {
             GOOGLE_GUID
         );
         assert_eq!(prefs["session"]["restore_on_startup"], 1);
+        assert_eq!(
+            prefs["profile"]["default_content_setting_values"]["notifications"],
+            2
+        );
         assert_eq!(prefs["import_saved_passwords"], false);
         let file = daily.profile.join("Default/Preferences");
         assert!(!file.exists());
@@ -499,10 +549,15 @@ mod tests {
         prepare(&p, false, true).unwrap();
         let file = p.join("Default/Preferences");
         let prefs: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
-        assert_eq!(prefs["brave"]["tabs"]["vertical_tabs_enabled"], true);
         assert_eq!(
-            prefs["default_search_provider_data"]["template_url_data"]["short_name"],
-            "Google"
+            prefs["profile"]["default_content_setting_values"]["notifications"],
+            2
+        );
+        assert_eq!(prefs["brave"]["tabs"]["vertical_tabs_enabled"], true);
+        assert!(prefs.get("default_search_provider_data").is_none());
+        assert_eq!(
+            prefs["brave"]["default_private_search_provider_guid"],
+            GOOGLE_GUID
         );
         assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
         fs::write(&file, b"already configured").unwrap();
@@ -558,6 +613,7 @@ mod tests {
             let features: Vec<_> = disabled[0].split(',').collect();
             for name in [
                 "brave-web-view-rounded-corners",
+                "IPH_BraveShieldsInPageInfo",
                 "AIChat",
                 "FingerprintInputMetrics",
                 "CaptchaMetricsCollection",
@@ -569,6 +625,12 @@ mod tests {
             ] {
                 assert!(features.contains(&name), "Missing opt-out for {name}");
             }
+            let enabled: Vec<_> = launch
+                .args
+                .iter()
+                .filter_map(|arg| arg.to_str()?.strip_prefix("--enable-features="))
+                .collect();
+            assert_eq!(enabled, ["ShowBraveShieldsInPageInfo"]);
             let v8: Vec<_> = launch
                 .args
                 .iter()

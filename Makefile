@@ -23,6 +23,7 @@ smoke: build
 
 ui-test: build
 	./scripts/ui-test.sh
+	./scripts/number-keys.sh
 
 startup-test: build
 	./scripts/startup-test.sh
@@ -35,6 +36,7 @@ e2e: smoke ui-test startup-test
 	node tests/e2e/resume.mjs
 	node tests/e2e/editor.mjs
 	node tests/e2e/privacy.mjs
+	node tests/e2e/notifications.mjs
 	node tests/e2e/cookies.mjs
 	node tests/e2e/chrome-history.mjs
 	./scripts/migration-test.sh
@@ -49,6 +51,8 @@ e2e-store: build
 	node tests/e2e/store.mjs --interactive
 
 verify: test e2e
+	python3 -I -B tests/branding.test.py
+	python3 -I -B tests/product-ui.test.py
 	./scripts/check-bundle.sh
 	./tests/install.sh
 

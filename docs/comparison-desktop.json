@@ -1,0 +1,210 @@
+{
+  "macOS": "15.8.3",
+  "arch": "arm64",
+  "versions": {
+    "Browsy": "0.1.2",
+    "framework": "159.1.101.63",
+    "Chrome": "159.0.8154.108",
+    "Safari": "27.2",
+    "TypeScript": "5.9.3"
+  },
+  "browsyDmgSha256": "6d052cee714b54a1ba52dc64bd5fd9555db0a1549bf7c6878e20dba1e2f7a43e",
+  "workerSha256": "1b18a6f6e3e9ff05b239948aee499e1b685e5be35081d6b893ea6dfdeafe6b4e",
+  "windowSettleMs": 3000,
+  "settleMs": 20000,
+  "warmups": 4,
+  "rounds": [
+    [
+      {
+        "name": "Browsy",
+        "elapsedMs": 5242.399999999994,
+        "medianTranspileMs": 27.5,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 314,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      },
+      {
+        "name": "Chrome",
+        "elapsedMs": 4362.5,
+        "medianTranspileMs": 23.800000000017462,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 261,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      },
+      {
+        "name": "Safari",
+        "elapsedMs": 5469,
+        "medianTranspileMs": 29,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 328,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      }
+    ],
+    [
+      {
+        "name": "Chrome",
+        "elapsedMs": 4496.800000000047,
+        "medianTranspileMs": 24.5,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 269,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      },
+      {
+        "name": "Safari",
+        "elapsedMs": 5481,
+        "medianTranspileMs": 30,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 329,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      },
+      {
+        "name": "Browsy",
+        "elapsedMs": 4502.5,
+        "medianTranspileMs": 24.45000000001164,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 270,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      }
+    ],
+    [
+      {
+        "name": "Safari",
+        "elapsedMs": 4969,
+        "medianTranspileMs": 27,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 298,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      },
+      {
+        "name": "Browsy",
+        "elapsedMs": 4437.800000000047,
+        "medianTranspileMs": 23.79999999998836,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 265,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      },
+      {
+        "name": "Chrome",
+        "elapsedMs": 4235.400000000023,
+        "medianTranspileMs": 23.399999999965075,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 253,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      }
+    ],
+    [
+      {
+        "name": "Safari",
+        "elapsedMs": 5437,
+        "medianTranspileMs": 29,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 324,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      },
+      {
+        "name": "Chrome",
+        "elapsedMs": 4509.5,
+        "medianTranspileMs": 24.79999999998836,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 270,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      },
+      {
+        "name": "Browsy",
+        "elapsedMs": 4601.800000000047,
+        "medianTranspileMs": 25.099999999976717,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 275,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      }
+    ],
+    [
+      {
+        "name": "Browsy",
+        "elapsedMs": 4444.900000000023,
+        "medianTranspileMs": 24.349999999976717,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 266,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      },
+      {
+        "name": "Safari",
+        "elapsedMs": 5572,
+        "medianTranspileMs": 30,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 334,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      },
+      {
+        "name": "Chrome",
+        "elapsedMs": 4682.900000000023,
+        "medianTranspileMs": 25.599999999976717,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 280,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      }
+    ],
+    [
+      {
+        "name": "Chrome",
+        "elapsedMs": 4667.300000000047,
+        "medianTranspileMs": 25.04999999998836,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 278,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      },
+      {
+        "name": "Browsy",
+        "elapsedMs": 4437,
+        "medianTranspileMs": 24.349999999976717,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 266,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      },
+      {
+        "name": "Safari",
+        "elapsedMs": 5257,
+        "medianTranspileMs": 28,
+        "transpiles": 180,
+        "updates": 30,
+        "frameIntervals": 314,
+        "blocks": 5,
+        "blockSha256": "ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae"
+      }
+    ]
+  ]
+}

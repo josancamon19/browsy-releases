@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Browser speed test — Browsy</title>
+  <link rel="icon" href="/browsy.png" type="image/png">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/benchmark/benchmark.css">
+  <script type="module" src="/benchmark/benchmark.js"></script>
+</head>
+<body>
+  <main>
+    <a href="/" aria-label="Browsy for Mac"><img class="icon" src="/browsy.png" width="80" height="80" alt=""></a>
+    <h1>Browser speed test</h1>
+    <p class="intro">Time 180 TypeScript edits in this browser. One worker uses your CPU. Your result stays on this device.</p>
+    <button type="button" class="download" id="run" disabled>Run test</button>
+    <div class="reading">
+      <div id="activity" hidden>
+        <progress id="progress" value="0" max="180" aria-label="Edits completed"></progress>
+        <span id="count" aria-hidden="true"></span>
+      </div>
+      <div role="status" aria-atomic="true">
+        <strong id="result"></strong>
+        <p id="status">Keep this tab visible until the test finishes.</p>
+      </div>
+      <noscript>Enable JavaScript to run the test.</noscript>
+    </div>
+    <details>
+      <summary>How it works</summary>
+      <div class="help">
+        <p>TypeScript 5.9.3 compiles a generated file with 260 functions. After four warm-up edits, the timer runs from the start of 180 edits until the worker returns the last result. It includes generating source maps and hashing the output.</p>
+        <p>The page checks all 180 outputs before showing a time. Lower times mean this task finished sooner. To compare browsers, repeat the test on the same device under similar conditions.</p>
+      </div>
+    </details>
+    <a class="back" href="/performance.html">See Browsy’s results</a>
+  </main>
+  <footer>TypeScript <a href="/benchmark/LICENSE.txt">license</a> <span>·</span> <a href="/benchmark/ThirdPartyNoticeText.txt">Third-party notices</a></footer>
+</body>
+</html>

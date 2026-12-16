@@ -125,7 +125,7 @@ typedef NS_ENUM(NSInteger,BrowsyDropMark) {BrowsyDropNone,BrowsyDropBefore,Brows
 @interface BrowsyRail ()
 @property(nonatomic,readwrite) NSNumber *revision;
 @property(nonatomic) NSArray<NSDictionary *> *windows;
-@property(nonatomic) NSDictionary *view;
+@property(nonatomic,readwrite) NSDictionary *view;
 @property(nonatomic) NSArray<NSDictionary *> *savedRows;
 @property(nonatomic) NSInteger savedStart;
 @property(nonatomic) NSScrollView *scroll;
@@ -159,6 +159,7 @@ typedef NS_ENUM(NSInteger,BrowsyDropMark) {BrowsyDropNone,BrowsyDropBefore,Brows
 @property(nonatomic) NSDictionary *item;
 @property(nonatomic) BOOL over;
 @property(nonatomic) BOOL overClose;
+@property(nonatomic) NSUInteger shortcut;
 @end
 
 @implementation BrowsyRow
@@ -428,6 +429,78 @@ static BOOL isWebAddress(NSString *address) {
     return [address hasPrefix:@"http://"] || [address hasPrefix:@"https://"];
 }
 
+// Chromium restores the editor or repository path, not the home URL that
+// opened it. Keep ordinary tabs visible until the user selects the shortcut.
+// A saved subpage or an ambiguous set of projects must keep its own identity.
+static id<BrowsyTab> projectForHome(NSString *home, id<BrowsyWindow> win, NSArray *pages) {
+    if (![home isEqual:@"https://github.com/"]) {
+        NSURL *server=[NSURL URLWithString:home];
+        if (![@[@"localhost",@"127.0.0.1",@"::1"] containsObject:server.host] ||
+            ![server.path isEqual:@"/"] || server.query || server.fragment) return nil;
+    }
+    NSNumber *candidate=nil;
+    // Only unclaimed live tabs from this window are eligible. Saved
+    // addresses are normalized with a slash after the entire host and port.
+    for (NSDictionary *page in pages) {
+        if (![page[@"url"] hasPrefix:home]) continue;
+        if (candidate) return nil;
+        candidate=page[@"tab"];
+    }
+    id<BrowsyTab> tab=candidate ? BrowsyFindTab(win,candidate) : nil;
+    return [tab.URL hasPrefix:home] ? tab : nil;
+}
+
+// Use the same navigation, duplicate handling and saved binding for the
+// keyboard and mouse, whether or not a native button is currently visible.
+static void openRow(id<BrowsyWindow> win, NSDictionary *row, NSNumber *boundTab, NSArray *pages, BOOL background) {
+    NSNumber *windowID=@(win.uniqueID.longLongValue);
+    id<BrowsyTab> existing=BrowsyFindTab(win,boundTab);
+    if (existing && !background) {BrowsySelectTab(win,existing);return;}
+    if (![row[@"id"] longLongValue] || ![row[@"url"] length]) return;
+    id<BrowsyTab> previous=background ? win.activeTab : nil;
+    // Imported browser controls are actions. They must never hide an
+    // unrelated live tab under a collapsed bookmark folder.
+    if ([row[@"url"] isEqual:@"chrome://newtab/"] || [row[@"url"] isEqual:@"chrome://history/"]) {
+        if ([row[@"url"] isEqual:@"chrome://newtab/"]) BrowsyOpen(windowID,nil);
+        else if (background) BrowsyOpen(windowID,@"chrome://history/");
+        else BrowsyShowPage(windowID,@"chrome://history/");
+        if (previous) win.activeTab=previous;
+        return;
+    }
+    id<BrowsyTab> tab=background ? nil : projectForHome(row[@"url"],win,pages);
+    if (tab) win.activeTab=tab;
+    else tab=BrowsyOpen(windowID,row[@"url"]);
+    if (previous) win.activeTab=previous;
+    // Bind before the next click, but always resolve that binding against
+    // Chromium. This tab may leave the site before the first redraw.
+    if (existing || !tab.uniqueID) return;
+    NSNumber *tabID=@(tab.uniqueID.longLongValue);
+    BrowsyEdit(@{@"op":@"bind",@"window":windowID,@"id":row[@"id"],@"tab":tabID});
+}
+
+BOOL BrowsySelectNumber(id<BrowsyWindow> win, NSArray<id<BrowsyTab>> *live, NSDictionary *view, NSUInteger digit) {
+    NSArray *pins=view[@"favorites"];
+    if (!pins.count || digit<1 || digit>9) return NO;
+    if (digit<=pins.count) {
+        NSDictionary *row=pins[digit-1];
+        openRow(win,row,row[@"tab"],view[@"tabs"],NO);
+        return YES;
+    }
+    // Pinned tabs have already used one slot. Keep the other live tabs in
+    // Chromium order, even if their saved link is inside a closed folder.
+    NSUInteger remaining=digit-pins.count;
+    NSMutableSet *pinned=[NSMutableSet setWithCapacity:pins.count];
+    for (NSDictionary *pin in pins) [pinned addObject:pin[@"tab"]];
+    id<BrowsyTab> target=nil;
+    for (id<BrowsyTab> tab in live) {
+        if ([pinned containsObject:@(tab.uniqueID.longLongValue)]) continue;
+        if (digit==9) target=tab;
+        else if (!--remaining) { target=tab; break; }
+    }
+    if (target) BrowsySelectTab(win,target);
+    return YES;
+}
+
 @implementation BrowsyRail
 - (BOOL)isFlipped {return YES;}
 - (BOOL)isOpaque {return YES;}
@@ -528,6 +601,13 @@ static BOOL isWebAddress(NSString *address) {
         break;
     }
 }
+- (BOOL)selectionInView {
+    for (BrowsyRow *row in _buttons) {
+        if ([row.item[@"active"] boolValue])
+            return row.superview==self || NSContainsRect(_scroll.documentVisibleRect,row.frame);
+    }
+    return NO;
+}
 - (void)update:(NSDictionary *)view windows:(NSArray<NSDictionary *> *)windows {
     // Only a library edit or a change to the open/loading/selected state
     // of a saved row invalidates the current slice of the tree.
@@ -543,7 +623,10 @@ static BOOL isWebAddress(NSString *address) {
     }
     // The same tab can navigate into or away from a saved link or favorite.
     // Reveal it once at its new location, without following title changes.
-    if (![_view[@"selected_item"] isEqual:next[@"selected_item"]]) _lastActive=nil;
+    // Restoring earlier tabs can also move a live row without changing
+    // its ID. Follow only a selection the user hasn't scrolled away from.
+    if (![_view[@"selected_item"] isEqual:next[@"selected_item"]] ||
+        ([_view[@"tabs"] count]!=[next[@"tabs"] count] && [self selectionInView])) _lastActive=nil;
     _view=next; _windows=windows;
     [self rebuild];
 }
@@ -567,14 +650,7 @@ static BOOL isWebAddress(NSString *address) {
 - (void)setFrameSize:(NSSize)size {
     // Keep a visible selection in reach if the list shrinks or the tiles
     // wrap. Leave a user who scrolled away at their current reading position.
-    if (_view && !NSEqualSizes(self.bounds.size,size)) {
-        for (BrowsyRow *row in _buttons) {
-            if (![row.item[@"active"] boolValue]) continue;
-            if (row.superview==self || NSContainsRect(_scroll.documentVisibleRect,row.frame))
-                _lastActive=nil;
-            break;
-        }
-    }
+    if (_view && !NSEqualSizes(self.bounds.size,size) && [self selectionInView]) _lastActive=nil;
     [super setFrameSize:size];
     if (!_scroll) return;
     if (_view) [self rebuild];
@@ -670,8 +746,13 @@ static BOOL isWebAddress(NSString *address) {
         CGFloat tileY=y+49*(i/cols);
         if (!_headerHeight && tileY>NSMaxY(_coverage)) break;
         NSDictionary *tile=tiles[i];
-        [self button:@"favorite" title:tile[@"name"] icon:nil
+        BrowsyRow *pin=[self button:@"favorite" title:tile[@"name"] icon:nil
                frame:NSMakeRect(round(10+(tileW+6)*(i%cols)),tileY,round(tileW),44) item:tile footer:NO];
+        NSUInteger shortcut=i<9 ? i+1 : 0;
+        if (pin && (pin.shortcut!=shortcut || (shortcut && [pin.toolTip isEqual:pin.title]))) {
+            pin.shortcut=shortcut;
+            pin.toolTip=shortcut ? [NSString stringWithFormat:@"%@  ⌘%lu",pin.title,shortcut] : pin.title;
+        }
     }
     y+=[self tileHeight]+5;
     [self button:@"window" title:[self windowTitle] icon:_agent ? @"terminal.fill":@"rectangle.stack"
@@ -751,51 +832,11 @@ static BOOL isWebAddress(NSString *address) {
     }
     [self openPage:button inBackground:NO];
 }
-// Chromium restores the editor or repository path, not the home URL that
-// opened it. Keep ordinary tabs visible until the user selects the shortcut.
-// A saved subpage or an ambiguous set of projects must keep its own identity.
-- (id<BrowsyTab>)projectForHome:(NSString *)home window:(id<BrowsyWindow>)win {
-    if (![home isEqual:@"https://github.com/"]) {
-        NSURL *server=[NSURL URLWithString:home];
-        if (![@[@"localhost",@"127.0.0.1",@"::1"] containsObject:server.host] ||
-            ![server.path isEqual:@"/"] || server.query || server.fragment) return nil;
-    }
-    NSNumber *candidate=nil;
-    // Only unclaimed live tabs from this window are eligible. Saved
-    // addresses are normalized with a slash after the entire host and port.
-    for (NSDictionary *page in _view[@"tabs"]) {
-        if (![page[@"url"] hasPrefix:home]) continue;
-        if (candidate) return nil;
-        candidate=page[@"tab"];
-    }
-    id<BrowsyTab> tab=candidate ? BrowsyFindTab(win,candidate) : nil;
-    return [tab.URL hasPrefix:home] ? tab : nil;
-}
 - (void)openPage:(BrowsyRow *)button inBackground:(BOOL)background {
     NSDictionary *row=button.item;
     id<BrowsyWindow> win=BrowsyFindWindow(_windowID);
-    id<BrowsyTab> existing=BrowsyFindTab(win,[button tabInWindow:win]);
-    if (existing && !background) {BrowsySelectTab(win,existing);return;}
-    if (![row[@"id"] longLongValue] || ![row[@"url"] length]) return;
-    id<BrowsyTab> previous=background ? win.activeTab : nil;
-    // Imported browser controls are actions. They must never hide an
-    // unrelated live tab under a collapsed bookmark folder.
-    if ([row[@"url"] isEqual:@"chrome://newtab/"] || [row[@"url"] isEqual:@"chrome://history/"]) {
-        if ([row[@"url"] isEqual:@"chrome://newtab/"]) BrowsyOpen(_windowID,nil);
-        else if (background) BrowsyOpen(_windowID,@"chrome://history/");
-        else BrowsyShowPage(_windowID,@"chrome://history/");
-        if (previous) win.activeTab=previous;
-        return;
-    }
-    id<BrowsyTab> tab=background ? nil : [self projectForHome:row[@"url"] window:win];
-    if (tab) win.activeTab=tab;
-    else tab=BrowsyOpen(_windowID,row[@"url"]);
-    if (previous) win.activeTab=previous;
-    // Bind before the next click, but always resolve that binding against
-    // Chromium. This tab may leave the site before the first redraw.
-    if (existing || !tab.uniqueID) return;
-    NSNumber *tabID=@(tab.uniqueID.longLongValue);
-    BrowsyEdit(@{@"op":@"bind",@"window":_windowID,@"id":row[@"id"],@"tab":tabID});
+    NSNumber *tab=[button tabInWindow:win];
+    if (win) openRow(win,row,tab,_view[@"tabs"],background);
 }
 - (void)more:(BrowsyRow *)sender {
     NSMenu *menu=[NSMenu new];

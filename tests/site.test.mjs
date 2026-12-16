@@ -34,6 +34,19 @@ test('the landing page has a single direct download and shows the actual release
     assert.ok(credits.includes('href="'+repository+'"'));
     assert.ok(credits.includes('href="'+repository+'/blob/main/LICENSE"'));
     assert.ok(credits.includes('href="'+repository+'/blob/main/NOTICE.md"'));
+    const performance=await readFile(join(out,'performance.html'),'utf8');
+    assert.equal(performance.split('/browsy.png?v=1.2.3"').length,3);
+    assert.match(html,/href="\/performance\.html"/);
+    assert.match(html,/Browsy 0\.1\.2 used <strong>14% less memory<\/strong> than Chrome 159 in our TypeScript test/);
+    assert.match(performance,/href="\/benchmark\/"/);
+    assert.match(performance,/href="\/trials\/"/);
+    assert.match(performance,/14% less memory than Chrome 159/);
+    assert.match(performance,/39\.95/);
+    assert.match(performance,/43\.89/);
+    for(const page of [html,credits,performance]) {
+      assert.match(page,/script-src 'none'; worker-src 'none'/);
+      assert.doesNotMatch(page,/<script|@@|style="/i);
+    }
     const url='https://github.com/josancamon19/browsy-releases/releases/download/v1.2.3/Browsy-arm64.dmg';
     assert.equal(html.split('href="'+url+'"').length,2);
     assert.match(html,/href="\/Browsy-arm64\.dmg\.sha256"/);
@@ -51,11 +64,14 @@ test('the landing page has a single direct download and shows the actual release
     assert.doesNotMatch(html,/<script|@@|https?:\/\/(?:www\.)?(?:gstatic|googleapis|googletagmanager)\./i);
     assert.equal((await readFile(join(out,'Browsy-arm64.dmg.sha256'),'utf8')),checksum);
     assert.deepEqual(await readFile(join(out,'Browsy-arm64.dmg')),file);
-    assert.deepEqual((await readdir(out)).sort(),['Browsy-arm64.dmg','Browsy-arm64.dmg.sha256','credits.html','index.html','licenses.txt','style.css']);
+    assert.deepEqual((await readdir(out)).sort(),['Browsy-arm64.dmg','Browsy-arm64.dmg.sha256',
+      'credits.html','index.html','licenses.txt','performance.css','performance.html','style.css']);
     const notice=await readFile(join(out,'licenses.txt'),'utf8');
     assert.match(notice,/Mozilla Public License/);
     assert.match(notice,/brave\/brave-core\/tree\/v\d+\./);
     assert.match(notice,/html5gum/);
+    for(const name of ['scripts/branding.py','scripts/product-ui.py','scripts/icon.m','extension/mark.svg',
+      'Resources/mark16.svg','scripts/build.sh'])assert.ok(notice.includes(await readFile(name,'utf8')),name);
     assert.doesNotMatch(notice,/\/Users\/|\.env\b/);
   }
   const out=join(tmp,'bad');await mkdir(out);
@@ -71,6 +87,8 @@ test('Firebase serves only staged files with a revalidating download and strict 
   assert.equal(hosting.public,'.build/hosting');
   const rules=source=>Object.fromEntries(hosting.headers.find(r=>r.source===source).headers.map(h=>[h.key,h.value]));
   assert.match(rules('**')['Content-Security-Policy'],/default-src 'none'/);
+  assert.match(rules('**')['Content-Security-Policy'],/script-src 'self'; worker-src 'self'; connect-src 'none'/);
+  assert.doesNotMatch(rules('**')['Content-Security-Policy'],/unsafe-|https?:/);
   assert.equal(rules('**')['Referrer-Policy'],'no-referrer');
   assert.match(rules('**')['Cache-Control'],/no-cache/);
   assert.ok(hosting.ignore.includes('**/*.dmg'));

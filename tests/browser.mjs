@@ -164,6 +164,7 @@ try {
   manager.close();
   log('Local file preview, no default cookie access, explicit site selection and password manager handoff');
   await navigate(first,home+'settings.html#shortcuts','document.querySelector("#trackers")?.disabled===false');
+  const release=await first.evaluate('chrome.runtime.getManifest().version');
   assert.deepEqual(await first.evaluate('[document.querySelector("#trackers").checked,document.querySelector("details").open]'),[true,true]);
   assert.deepEqual(await first.evaluate(`(() => {
     const link=document.querySelector('footer a');
@@ -269,6 +270,7 @@ try {
   log('Same-site cookie control allowed and cross-site cookie access blocked');
 
   await navigate(first,'chrome://settings/search','!!chrome.settingsPrivate');
+  assert.doesNotMatch(await first.evaluate('document.title'),/\bBrave\b/i);
   const defaults=await first.evaluate(`(async()=>{
     const {sendWithPromise}=await import('chrome://resources/js/cr.js');
     const engines=await sendWithPromise("getSearchEnginesList");
@@ -284,9 +286,39 @@ try {
   })()`);
   assert.deepEqual(defaults,{search:'Google',privateSearch:'Google',restore:1,memory:2,vertical:true,cookies:1,ai:false});
   log('Google in regular and private windows, session restore, Memory Saver, left tabs and cookie controls');
+  await until(()=>first.evaluate('window.loadTimeData?.valueExists("isShowBraveShieldsInPageInfoEnabled")'),
+    'Settings to load the Page Info feature flag');
+  assert.equal(await first.evaluate('window.loadTimeData.getBoolean("isShowBraveShieldsInPageInfoEnabled")'),true);
+  await navigate(first,'chrome://settings/help','document.title.includes("Browsy")');
+  const about=await until(async()=>{
+    const tree=await first.send('Accessibility.getFullAXTree');
+    const links=tree.nodes.filter(n=>n.role.value==='link').map(n=>[
+      n.name?.value,n.properties?.find(p=>p.name==='url')?.value.value]);
+    return links.some(([text,url])=>text==='Browsy '+release && url==='https://getbrowsy.web.app/') && links;
+  },'About link with the current Browsy release');
+  assert.equal(about.filter(([,url])=>url==='https://getbrowsy.web.app/').length,1);
+  assert.ok(about.some(([text,url])=>text==='Browsy source code' && url==='https://github.com/josancamon19/browsy-releases'));
+  assert.ok(await first.evaluate(`(()=>{
+    function credits(root) {
+      const details=root.getElementById('engineCredits');
+      if(details)return details;
+      for(const node of root.querySelectorAll('*')) {
+        const result=node.shadowRoot && credits(node.shadowRoot);
+        if(result)return result;
+      }
+    }
+    const details=credits(document);
+    if(!details || details.open)return false;
+    details.querySelector('summary').click();
+    return details.open && details.textContent.includes('Brave') &&
+      !!details.querySelector('a[href^="chrome://credits"]');
+  })()`));
+  log('Protection in Page Info and the correct Browsy release and download link in About');
   await navigate(first,'chrome://extensions/','!!document.querySelector("extensions-manager")');
+  assert.doesNotMatch(await first.evaluate('document.title'),/\bBrave\b/i);
   log('Built-in extension manager');
   await navigate(first,'chrome://password-manager/settings','!!document.querySelector("password-manager-app")');
+  assert.doesNotMatch(await first.evaluate('document.title'),/\bBrave\b/i);
   log('Native password settings and CSV import page');
   await navigate(first,home+'settings.html','document.querySelector("#trackers")?.disabled===false');
   await toggleProtection(first,false);

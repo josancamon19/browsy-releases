@@ -2,7 +2,7 @@
 // background build can also populate the profile for an actual upgrade.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {readFile,readdir,writeFile} from 'node:fs/promises';
+import {readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {join,resolve} from 'node:path';
 import {executable} from '../../scripts/agent.mjs';
@@ -48,15 +48,29 @@ await fixture(server,origin=>withProfile(async({directory,start,stop})=>{
   tab.close();
   await stop();
   const tools=join(directory,'Browsy Tools');
+  const prefs=join(directory,'Default','Preferences');
+  const beforePrefs=JSON.parse(await readFile(prefs,'utf8'));
+  const manifest=join(tools,'manifest.json');
+  const beforeTools=JSON.parse(await readFile(manifest,'utf8'));
+  const earlier=previous===executable || /^0\.1\.[0-3]$/.test(beforeTools.version);
   if (previous===executable) {
+    // Simulate a version that predates the migration marker.
+    await rm(join(directory,'.browsy-notifications-v1'),{force:true});
     await writeFile(join(tools,'import.html'),'<title>Previous import page</title>');
     await writeFile(join(tools,'import.js'),'// Previous import script');
+    await writeFile(manifest,JSON.stringify({...beforeTools,version:'0.1.3'}));
+    delete beforePrefs.profile.default_content_setting_values.notifications;
+    // A prior site-specific decision should survive a change of the fallback.
+    const exceptions=beforePrefs.profile.content_settings.exceptions;
+    exceptions.notifications={'https://calendar.example.invalid:443,*':{setting:1}};
+    await writeFile(prefs,JSON.stringify(beforePrefs));
   }
   upgraded=true;
   const after=await start({binary:executable});
   const restored=await after.page(t=>t.url===project);
   await until(()=>restored.evaluate('document.title==="Test project"'),'restored project');
   assert.ok(returnedCookie,'The server did not receive the persistent test cookie after restart');
+  if(earlier)assert.equal(await restored.evaluate('Notification.permission'),'denied');
   assert.deepEqual(await restored.evaluate('[localStorage.project, sessionStorage.draft]'),['alpha','unsaved']);
   assert.deepEqual((await after.pages()).map(t=>t.url).sort(),[settings,project].sort());
   log('Updated a disposable session with both tabs, a draft, site storage and an HTTP-only cookie intact');
@@ -74,4 +88,20 @@ await fixture(server,origin=>withProfile(async({directory,start,stop})=>{
   await visit(options,home+'import.html','!!document.querySelector("#filter") && !!document.querySelector("#choose")?.onclick');
   log('Refreshed the bundled tools, loaded the current import page and preserved the protection and permission choices');
   options.close();
+  if(previous===executable) {
+    await stop();
+    const current=JSON.parse(await readFile(prefs,'utf8'));
+    assert.equal(current.profile.default_content_setting_values.notifications,2);
+    assert.equal(current.profile.content_settings.exceptions.notifications['https://calendar.example.invalid:443,*'].setting,1);
+    // Choosing Ask normally clears the key. A later startup must respect it.
+    delete current.profile.default_content_setting_values.notifications;
+    await writeFile(prefs,JSON.stringify(current));
+    await writeFile(manifest,JSON.stringify({...beforeTools,version:'0.1.3'}));
+    const restarted=await start();
+    const again=await restarted.page();
+    await visit(again,origin+'/ask');
+    assert.equal(await again.evaluate('Notification.permission'),'default');
+    again.close();
+    log('Applied the default once, kept a site exception and respected Ask after reopening an older copy.');
+  }
 }));

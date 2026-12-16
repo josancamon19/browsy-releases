@@ -39,7 +39,8 @@ iconutil --convert icns --output "$bundle/Resources/Browsy.icns" "$stage/Browsy.
 plutil -replace CFBundleIconFile -string Browsy.icns "$plist"
 fm="$bundle/Frameworks/Brave Browser Framework.framework"
 # Only the staged copy changes. Sign nested code before the outer bundle.
-python3 scripts/branding.py "$fm"
+python3 -I -B scripts/branding.py "$fm"
+python3 -I -B scripts/product-ui.py "$bundle" "$stage/Browsy.iconset"
 # Browsy releases have their own distribution channel. The vendor updaters
 # are unused, contain the only Intel slices, and must not ship in Browsy.
 for updater in Helpers/BraveUpdater.app Frameworks/Sparkle.framework; do

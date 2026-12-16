@@ -15,6 +15,7 @@ temp=$(mktemp -d "$PWD/.build/site.XXXXXXXX")
 trap 'rm -r "$temp"' EXIT
 mkdir "$temp/hosting"
 python3 -I scripts/render-site.py "$temp/hosting" "$1" "$BROWSY_VERSION" "$BROWSY_RELEASE_CHANNEL"
+node scripts/prepare-benchmark.mjs "$temp/hosting"
 iconutil -c iconset -o "$temp/Browsy.iconset" dist/Browsy.app/Contents/Resources/Browsy.icns
 cp "$temp/Browsy.iconset/icon_256x256.png" "$temp/hosting/browsy.png"
 (cd "$temp/hosting" && shasum -a 256 -c Browsy-arm64.dmg.sha256)

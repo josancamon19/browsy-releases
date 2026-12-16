@@ -21,6 +21,18 @@ test('the first release and numeric upgrades can publish',async()=>{
   await check('v1.10.0',[release('v1.9.99')]);
 });
 
+test('only an explicit CI token is sent to the fixed, non-redirecting release endpoint',async()=>{
+  let called=0;
+  await checkRelease('v0.1.4',digest,'local',async(url,options)=>{
+    assert.equal(url,'https://api.github.com/repos/josancamon19/browsy-releases/releases?per_page=100&page='+(++called));
+    assert.equal(options.credentials,'omit');
+    assert.equal(options.redirect,'error');
+    assert.equal(new Headers(options.headers).get('authorization'),'Bearer test-only');
+    return page(called===1?Array.from({length:100},()=>release('v0.1.1')):[]);
+  },'test-only');
+  assert.equal(called,2);
+});
+
 test('an older draft cannot replace a newer release, including a prerelease on a later page',async()=>{
   let calls=0;
   await assert.rejects(checkRelease('v0.1.9',digest,'local',async(url,options)=>{

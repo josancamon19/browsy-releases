@@ -255,10 +255,11 @@ await withProfile(async({start})=>{
   await saved(true);
   assert.ok(await tab.evaluate(`window.wasBusy && document.activeElement.matches('a[href="import.html"]')`));
   log('Tracker blocking responded to mouse and repeated Space presses and left focus where the user moved it');
-  for(const [id,host,selector] of [['passwords','password-manager','password-manager-app'],['extensions','extensions','extensions-manager'],['advanced','settings','settings-ui']]) {
+  for(const [id,host,selector] of [['passwords','password-manager','password-manager-app'],['notifications','settings','settings-ui'],['extensions','extensions','extensions-manager'],['advanced','settings','settings-ui']]) {
     await click(tab,'#'+id);
     const manager=await session.page(t=>new URL(t.url).hostname===host);
     await until(()=>manager.evaluate('!!document.querySelector("'+selector+'")'),'open '+host);
+    if(id==='notifications')assert.equal(await manager.evaluate('location.pathname'),'/content/notifications');
     await manager.send('Page.close');
     manager.close();
     await focus(tab);

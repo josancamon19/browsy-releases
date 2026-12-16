@@ -14,16 +14,24 @@ const config=JSON.parse(await readFile('firebase.json','utf8')).hosting;
 const staged=config.public;
 const filename='Browsy-arm64.dmg';
 const address='https://getbrowsy.web.app';
+const repository='https://github.com/josancamon19/browsy-releases';
 const proof=publicSite?await (await fetch(address+'/'+filename+'.sha256',{redirect:'error'})).text():
   await readFile(join(staged,filename+'.sha256'),'utf8');
 assert.match(proof,/^[0-9a-f]{64}  Browsy-arm64\.dmg\n$/);
 const checksum=proof.split(' ')[0];
 const size=publicSite?null:(await stat(join(staged,filename))).size;
 const preview=process.env.BROWSY_UI_IMAGES;
+const screens=[[1280,820,'light'],[1440,900,'dark'],[390,844,'light'],[320,570,'dark']];
 const types=new Map([['index.html','text/html'],['credits.html','text/html'],['browsy.png','image/png'],
+  ['performance.html','text/html'],['performance.css','text/css'],['benchmark/index.html','text/html'],['benchmark/benchmark.css','text/css'],
+  ['benchmark/benchmark.js','text/javascript'],['benchmark/worker.js','text/javascript'],
+  ['benchmark/typescript.js','text/javascript'],['benchmark/LICENSE.txt','text/plain'],
+  ['benchmark/ThirdPartyNoticeText.txt','text/plain'],['licenses.txt','text/plain'],
+  ['trials/index.html','text/html'],['trials/comparison.js','text/javascript'],['trials/comparison.css','text/css'],
   ['style.css','text/css'],[filename,'application/x-apple-diskimage'],[filename+'.sha256','text/plain']]);
 const server=createServer(async(req,res)=>{
-  const key=req.url.slice(1).split('?')[0]||'index.html';
+  const pathName=req.url.split('?')[0];
+  const key=pathName.slice(1)+(pathName.endsWith('/')?'index.html':'');
   if(!types.has(key))return res.writeHead(404).end();
   const path=join(staged,key);
   for(const rule of config.headers) if(['**',req.url].includes(rule.source))
@@ -33,6 +41,132 @@ const server=createServer(async(req,res)=>{
   res.setHeader('Content-Length',(await stat(path)).size);
   createReadStream(path).on('error',()=>res.destroy()).pipe(res);
 });
+
+// Keep the live source link a link check only. Allow the real public download
+// only after returning to the landing page and rechecking its destination.
+async function sameOriginOnly(page,base) {
+  const previous=page.onEvent,unexpected=[];
+  page.onEvent=packet=>{
+    previous(packet);
+    if(packet.method!=='Fetch.requestPaused')return;
+    const {requestId,request}=packet.params;
+    const allowed=request.method==='GET' && new URL(request.url).origin===base;
+    if(!allowed)unexpected.push(request.method+' '+request.url);
+    const response=allowed?page.send('Fetch.continueRequest',{requestId}):
+      page.send('Fetch.failRequest',{requestId,errorReason:'BlockedByClient'});
+    response.catch(error=>unexpected.push(error.message));
+  };
+  await page.send('Fetch.enable',{patterns:[{urlPattern:'https://*'},{urlPattern:'http://*'}]});
+  return async()=>{
+    await page.send('Fetch.disable');
+    page.onEvent=previous;
+    assert.deepEqual(unexpected,[]);
+  };
+}
+
+async function resize(page,width,height,scheme) {
+  await page.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+  await page.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:scheme}]});
+  await page.evaluate('scrollTo(0,0);document.fonts.ready.then(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>ok(true)))))');
+}
+
+async function screenshot(page,name) {
+  if(!preview)return;
+  const clip=await page.evaluate('({x:0,y:0,width:innerWidth,height:document.documentElement.scrollHeight,scale:1})');
+  const {data}=await page.send('Page.captureScreenshot',{format:'png',clip,captureBeyondViewport:true});
+  await writeFile(join(preview,name+'.png'),Buffer.from(data,'base64'));
+}
+
+async function follow(page,selector,url) {
+  assert.equal(await page.evaluate('document.querySelector('+JSON.stringify(selector)+').href'),url);
+  await click(page,selector);
+  await until(()=>page.evaluate('location.href==='+JSON.stringify(url)+' && document.readyState==="complete"'),'opening '+url,30000);
+  await focus(page);
+}
+
+async function layouts(page,name,control) {
+  for(const [width,height] of screens)for(const scheme of ['light','dark']) {
+    await resize(page,width,height,scheme);
+    const layout=await page.evaluate('('+((selector)=>{
+      const rect=document.querySelector(selector).getBoundingClientRect();
+      const root=document.documentElement;
+      return {width:innerWidth,overflow:root.scrollWidth-root.clientWidth,dark:matchMedia('(prefers-color-scheme: dark)').matches,
+        control:rect.width>0 && rect.height>0 && rect.left>=0 && rect.right<=root.clientWidth,
+        images:[...document.images].every(img=>img.naturalWidth>0),
+        external:performance.getEntriesByType('resource').some(r=>new URL(r.name).origin!==location.origin)};
+    }).toString()+')('+JSON.stringify(control)+')');
+    assert.deepEqual(layout,{width,overflow:0,dark:scheme==='dark',control:true,images:true,external:false},name+' '+width+' '+scheme);
+    await screenshot(page,name+'-'+width+'-'+scheme);
+  }
+}
+
+async function benchmark(page) {
+  const state=()=>page.evaluate('('+(()=>{
+    const button=document.querySelector('#run');
+    return {button:button.textContent,enabled:!button.disabled,result:document.querySelector('#result').textContent,
+      status:document.querySelector('#status').textContent,progress:document.querySelector('#progress').value,
+      running:!document.querySelector('#activity').hidden};
+  }).toString()+')()');
+  const initial=await state();
+  assert.equal(initial.button,'Run test');
+  assert.ok(initial.enabled && !initial.running && !initial.result && initial.progress===0);
+  await click(page,'#run');
+  // Wait for real edits so the first click on Stop exercises a busy worker.
+  const started=await until(async()=>{
+    const s=await state();
+    return (s.progress>0 || s.button!=='Stop test') && s;
+  },'the first TypeScript edits',90000);
+  assert.equal(started.button,'Stop test',started.status);
+  assert.ok(started.enabled && started.running && !started.result && started.progress%6===0 && started.progress<180);
+  await click(page,'#run');
+  const stopped=await state();
+  assert.equal(stopped.button,'Try again');
+  assert.equal(stopped.status,'Test stopped.');
+  assert.ok(stopped.enabled && !stopped.running && !stopped.result);
+  await click(page,'#run');
+  assert.equal((await state()).button,'Stop test');
+  const finished=await until(async()=>{
+    const s=await state();
+    return s.button!=='Stop test' && s;
+  },'verified TypeScript edits',125000);
+  assert.equal(finished.button,'Run again',finished.status);
+  assert.ok(finished.enabled && !finished.running);
+  assert.equal(finished.progress,180);
+  assert.match(finished.status,/180 edits verified/);
+  assert.match(finished.result,/^\d+\.\d{2} s$/);
+  assert.ok(parseFloat(finished.result)>0);
+  assert.ok(await page.evaluate('document.documentElement.scrollWidth===document.documentElement.clientWidth'));
+  await screenshot(page,'benchmark-result');
+  console.log('✓ Stopped a running worker, restarted and verified 180 edits with a positive elapsed time.');
+}
+
+async function comparisons(page,base,version) {
+  const expected=base+'/browsy.png?v='+version;
+  const checkIcon=async()=>assert.equal(await page.evaluate('document.querySelector("link[rel=icon]")?.href'),expected);
+  const performance=base+'/performance.html';
+  await follow(page,'.comparison',performance);
+  await checkIcon();
+  const text=await page.evaluate('document.body.textContent');
+  for(const name of ['Browsy','Chrome','Arc','Safari','Dia','TypeScript'])assert.ok(text.includes(name),name);
+  assert.ok(await page.evaluate('!document.scripts.length && !!document.querySelector(".bars") && document.querySelectorAll("table tr").length>1'));
+  await layouts(page,'performance','.run-test');
+  await follow(page,'a.performance-data',base+'/trials/');
+  await checkIcon();
+  const jobs=await page.evaluate('Array.from(document.querySelector("#job").options,o=>o.text)');
+  assert.ok(jobs.some(job=>job.includes('TypeScript')) && jobs.some(job=>job.includes('Speedometer')));
+  assert.equal(await page.evaluate('document.querySelector("#toggle").getAttribute("aria-expanded")'),'false');
+  await click(page,'#toggle');
+  assert.equal(await page.evaluate('document.querySelector("#toggle").getAttribute("aria-expanded")'),'true');
+  assert.match(await page.evaluate('document.querySelector("#chart").innerText'),/Round 1/i);
+  await follow(page,'a.back',performance);
+  await follow(page,'a.run-test',base+'/benchmark/');
+  await checkIcon();
+  await layouts(page,'benchmark','#run');
+  console.log('✓ Comparison, individual rounds and speed test. Light and dark layouts at four widths.');
+  await benchmark(page);
+  await follow(page,'a.back',performance);
+}
+
 if(preview)await mkdir(preview,{recursive:true});
 await fixture(server,local=>withProfile(async({directory,start})=>{
   const base=publicSite?address:local;
@@ -41,20 +175,23 @@ await fixture(server,local=>withProfile(async({directory,start})=>{
   await focus(page);
   const client=await DevTools.connect(session.debug.webSocketDebuggerUrl);
   try {
+    const allowDownload=await sameOriginOnly(page,base);
     await visit(page,base+'/','document.readyState==="complete" && document.images[0]?.naturalWidth>0');
     const logo=await page.evaluate(`(() => {
       const img=document.querySelector('img.icon');
       return [img.currentSrc,document.querySelector('link[rel=icon]').href,img.naturalWidth];
     })()`);
     let releaseVersion;
-    for(const [width,height,scheme] of [[1280,820,'light'],[1440,900,'dark'],[390,844,'light'],[320,570,'dark']]) {
-      await page.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-      await page.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:scheme}]});
-      await page.evaluate('document.fonts.ready.then(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>ok(true)))))');
+    for(const [width,height,scheme] of screens) {
+      await resize(page,width,height,scheme);
       const result=await page.evaluate('('+(()=>{
         const rect=document.querySelector('.download').getBoundingClientRect();
-        return {width:document.documentElement.scrollWidth,visible:rect.bottom<=innerHeight&&rect.top>=0,
+        // The layout viewport excludes a persistent vertical scrollbar.
+        const root=document.documentElement;
+        return {width:innerWidth,overflow:root.scrollWidth-root.clientWidth,
+          visible:rect.bottom<=innerHeight&&rect.top>=0&&rect.left>=0&&rect.right<=root.clientWidth,
           requests:performance.getEntriesByType('resource').filter(r=>new URL(r.name).origin!==location.origin).length,
+          source:document.querySelector('a.source').href,comparison:document.querySelector('.comparison').href,
           download:document.querySelector('.download').href,version:document.querySelector('footer').innerText.split(' ')[1]};
       }).toString()+')()');
       const {version}=result;
@@ -64,8 +201,8 @@ await fixture(server,local=>withProfile(async({directory,start})=>{
       const mark=new URL('/browsy.png?v='+version,base).href;
       assert.deepEqual(logo,[mark,mark,256]);
       if(process.env.BROWSY_VERSION)assert.equal(version,process.env.BROWSY_VERSION);
-      const download='https://github.com/josancamon19/browsy-releases/releases/download/v'+version+'/'+filename;
-      assert.deepEqual(result,{width,visible:true,requests:0,download,version});
+      const download=repository+'/releases/download/v'+version+'/'+filename;
+      assert.deepEqual(result,{width,overflow:0,visible:true,requests:0,source:repository,comparison:base+'/performance.html',download,version});
       if(preview) {
         const {data}=await page.send('Page.captureScreenshot',{format:'png'});
         await writeFile(join(preview,'site-'+width+'.png'),Buffer.from(data,'base64'));
@@ -77,7 +214,14 @@ await fixture(server,local=>withProfile(async({directory,start})=>{
       assert.equal(await page.evaluate('document.querySelector("details").open'),false);
     }
     console.log('✓ Download above the fold in both color schemes and at four sizes. No external assets.');
+    await comparisons(page,base,releaseVersion);
     await page.send('Emulation.clearDeviceMetricsOverride');
+    await visit(page,base+'/credits.html');
+    assert.ok(await page.evaluate('!document.scripts.length && Array.from(document.links,a=>a.href).includes('+JSON.stringify(repository)+')'));
+    await visit(page,base+'/');
+    assert.equal(await page.evaluate('document.querySelector(".download").href'),
+      repository+'/releases/download/v'+releaseVersion+'/'+filename);
+    await allowDownload();
     await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:directory});
     // Before release the URL is checked above, then the same image is served
     // over loopback. The public test follows the untouched link to GitHub.

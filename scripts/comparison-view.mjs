@@ -92,6 +92,29 @@ export async function viewer(report) {
   return html.replace('@@HASH@@',hash).replace('@@REPORT@@',()=>data);
 }
 
+// Reuse the offline viewer on Firebase without relaxing the site's policy
+// against executable inline code, inline styles or third-party requests.
+export async function hostedViewer(report) {
+  const data=prepare(report);
+  const chrome=data.engines.filter(engine=>engine.name.startsWith('Chrome '));
+  if(chrome.length===2 && parseInt(chrome[0].version,10)!==parseInt(chrome[1].version,10)) {
+    for(const engine of chrome)engine.name='Chrome '+parseInt(engine.version,10);
+  }
+  const template=await readFile(new URL('comparison-view.html',import.meta.url),'utf8');
+  const script=template.match(/<script>([\s\S]+?)<\/script>/)[1];
+  const style=template.match(/<style>([\s\S]+?)<\/style>/)[1];
+  const html=template.replace(/<meta http-equiv="Content-Security-Policy"[^>]+>/,
+      '<link rel="icon" href="/browsy.png" type="image/png">')
+    .replace(/<style>[\s\S]+?<\/style>/,'<link rel="stylesheet" href="/trials/comparison.css">')
+    .replace(/<script>[\s\S]+?<\/script>/,'<script src="/trials/comparison.js"></script>')
+    .replace('<b><svg','<a class="back" href="/performance.html"><b><svg')
+    .replace('Browsy</b>','Browsy results</b></a>')
+    .replace('@@REPORT@@',()=>JSON.stringify(data).replaceAll('<','\\u003c'));
+  assert.doesNotMatch(html,/<style>|<script>|unsafe-inline|@@/);
+  return {'index.html':html,'comparison.js':script,
+    'comparison.css':style+'\n.back{color:inherit;text-decoration:none}.back:hover{text-decoration:underline}\n'};
+}
+
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
   const [input,output,...extra]=process.argv.slice(2);
   try {

@@ -1,0 +1,155 @@
+// Foreground launches belong only on the disposable GitHub-hosted Mac.
+// The same unmodified app and session survive every normal quit in this job.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {realpathSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {join} from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
+
+const env=process.env;
+// Historical releases can also be checked with workflow_dispatch.
+const expectsBlocked=!/^0\.1\.[0-3]$/.test(env.BROWSY_VERSION);
+assert.ok(process.platform==='darwin' && process.arch==='arm64' && env.GITHUB_ACTIONS==='true' &&
+  env.RUNNER_ENVIRONMENT==='github-hosted' && env.RUNNER_OS==='macOS' && env.RUNNER_ARCH==='ARM64' &&
+  env.RUNNER_TEMP?.startsWith('/') && ['links','check'].includes(env.GITHUB_JOB),
+  'Requires the disposable GitHub-hosted Apple silicon launch-services job');
+const run=(cmd,args)=>execFileSync(cmd,args,{encoding:'utf8',timeout:60000}).trim();
+assert.match(run('sw_vers',['-productVersion']),/^15\./);
+const app=realpathSync(process.argv[2]);
+assert.ok(app.startsWith(realpathSync(env.RUNNER_TEMP)+'/') && app.endsWith('/Applications/Browsy.app'));
+
+// No browser scripting or simulated input. Only terminate a previously
+// verified PID whose bundle path still matches the temporary copy.
+function running(quit) {
+  const script=[
+    "ObjC.import('AppKit')",
+    "function run(args) {",
+    "  const list=$.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.browsy.desktop');",
+    "  const found=[];",
+    "  for (let i=0;i<list.count;i++) {",
+    "    const app=list.objectAtIndex(i);",
+    "    if (app.isTerminated) continue;",
+    "    const pid=app.processIdentifier,path=ObjC.unwrap(app.bundleURL.path);",
+    "    found.push({pid,path,active:app.isActive});",
+    "    if (pid===Number(args[0]) && path===args[1]) app.terminate;",
+    "  }",
+    "  return JSON.stringify(found);",
+    "}",
+  ].join('\n');
+  const list=JSON.parse(run('osascript',['-l','JavaScript','-e',script,String(quit?.pid??0),quit?.path??'']));
+  assert.ok(list.length<=1,'Multiple Browsy apps running');
+  const found=list[0];
+  if(found) assert.ok(Number.isSafeInteger(found.pid) && found.pid>1 &&
+    realpathSync(found.path)===realpathSync(app),'Unexpected Browsy process');
+  return found;
+}
+
+async function waitFor(condition,timeout) {
+  const end=performance.now()+timeout;
+  while(!condition()) {
+    if(performance.now()>=end) return false;
+    await sleep(200);
+  }
+  return true;
+}
+
+async function quit() {
+  const copy=running();
+  if(!copy) return;
+  running(copy);
+  assert.ok(await waitFor(()=>!running(),15000),'Browsy did not quit normally');
+  await sleep(2000);
+}
+
+// Hold each ready request until the server asks for a sample. A hidden
+// document may suspend requestAnimationFrame and throttle its own timers.
+function fixture(id) {
+  return '<!doctype html><meta charset="utf-8"><title>Local link</title><link rel="icon" href="data:">'+
+    '<p style="width:128px;height:32px;font:16px/32px monospace">0 / 180</p><script>'+
+    'const blocked=Notification.permission==="denied";'+
+    'const post=state=>fetch("'+id+'?"+state,{method:"POST"});'+
+    'post("ready").then(response=>{if(!response.ok)return;'+
+    'const box=document.querySelector("p").getBoundingClientRect();'+
+    'post([+document.hidden,+document.hasFocus(),innerWidth,innerHeight,box.left,box.top,box.width,box.height,+blocked].join(","));'+
+    '});</script>';
+}
+
+const links=['first','second','third'],prefix='/'+randomUUID()+'/',pages=new Map();
+let origin;
+const server=createServer((req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  if('http://'+req.headers.host!==origin || !req.url.startsWith(prefix)) return res.writeHead(404).end();
+  const [key,state]=req.url.slice(prefix.length).split('?');
+  if(req.method==='GET' && (links.includes(key) || key==='running') && state===undefined) {
+    const id=randomUUID();
+    pages.set(id,{name:key});
+    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; "+
+      "style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'");
+    return res.writeHead(200,{'Content-Type':'text/html'}).end(fixture(id));
+  }
+  const page=pages.get(key);
+  if(!page || req.method!=='POST' || req.headers.origin!==origin) return res.writeHead(403).end();
+  if(state==='ready' && !page.ready) {
+    page.ready=res;
+    return;
+  }
+  const values=state?.split(',').map(Number);
+  if(!page.ready?.writableEnded || page.sample || values?.length!==9 ||
+    !values.every(Number.isFinite)) return res.writeHead(400).end();
+  const [hidden,focused,w,h,x,y,width,height,blocked]=values;
+  const fits=width===128 && height===32 && x>=0 && y>=0 && x+width<=w && y+height<=h;
+  page.sample={hidden:!!hidden,focused:!!focused,viewport:[w,h],box:[x,y,width,height],fits,blocked:blocked===1};
+  res.writeHead(204).end();
+});
+
+const failures=[];
+async function launch(link) {
+  const expected=link??links.at(-1),label=link??'restore without URL';
+  pages.clear();
+  assert.ok(!running(),'Expected a clean launch');
+  try {
+    run('open',['-a',app,...(link?[origin+prefix+link]:[])]);
+    await sample(expected,label);
+    if (!link) {
+      pages.clear();
+      run('open',['-a',app,origin+prefix+'running']);
+      await sample('running','already running');
+    }
+  } finally {
+    await quit();
+  }
+}
+
+async function sample(expected,label) {
+  const ready=await waitFor(()=>[...pages.values()].some(p=>p.name===expected && p.ready),35000);
+  if(ready) await sleep(5000);
+  const documents=[...pages.values()];
+  for(const page of documents) page.ready?.end();
+  await waitFor(()=>documents.every(p=>!p.ready || p.sample),5000);
+  const active=running()?.active===true;
+  console.log(label,JSON.stringify({active,pages:documents.map(p=>({name:p.name,ready:!!p.ready,...p.sample}))}));
+  const targets=documents.filter(p=>p.name===expected);
+  const sample=targets[0]?.sample;
+  if(!ready || !active || targets.length!==1 || !sample || sample.hidden || !sample.focused || !sample.fits ||
+    (expectsBlocked && !sample.blocked) ||
+    documents.some(p=>p.name!==expected && p.sample?.focused)) failures.push(label);
+}
+
+try {
+  run('codesign',['--verify','--strict','--deep','--architecture','arm64','-R=identifier "com.browsy.desktop"',app]);
+  assert.equal(run('plutil',['-extract','BrowsyReleaseVersion','raw',join(app,'Contents/Info.plist')]),env.BROWSY_VERSION);
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  origin='http://127.0.0.1:'+server.address().port;
+  for(const link of links) await launch(link);
+  // Background restore can defer old pages. A plain launch must reload the
+  // last selected page without a second external URL to select it for us.
+  await launch();
+  assert.equal(failures.length,0,'Check external-link evidence for '+failures.join(', '));
+} finally {
+  server.close();
+  server.closeAllConnections();
+}

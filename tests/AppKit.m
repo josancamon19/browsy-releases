@@ -129,6 +129,17 @@ static BOOL reachable(NSView *host, NSView *control) {
     return [host hitTest:[control convertPoint:middle toView:host.superview]]==control;
 }
 
+static BOOL restoredSelectionVisible(BrowsyRail *rail, NSDictionary *selected) {
+    NSButton *active=button(rail,selected[@"name"]);
+    NSScrollView *scroll=[rail valueForKey:@"scroll"];
+    NSDictionary *row=[active valueForKey:@"item"];
+    if ([row[@"tab"] isEqual:selected[@"tab"]] && [row[@"active"] boolValue] &&
+        NSContainsRect(scroll.contentView.bounds,active.frame) && reachable(rail.window.contentView,active)) return YES;
+    [logText appendFormat:@"Restored row %@, viewport %@, sidebar %@\n",
+        NSStringFromRect(active.frame),NSStringFromRect(scroll.contentView.bounds),NSStringFromRect(rail.frame)];
+    return NO;
+}
+
 // The events stay in the test application's own event queue. This also tests
 // the close target, which an accessibility-only performClick would miss.
 static void pressRow(NSButton *row, NSPoint down, NSPoint up, NSEventModifierFlags flags) {
@@ -1227,15 +1238,48 @@ static void runStep(void) {
             if (win.tabs.count!=5 || ![win.activeTab.URL isEqual:BrowsySettingsURL] ||
                 win.activeTab.loading.boolValue || ![win.activeTab.title isEqual:@"Browsy Settings"]) break;
             if (!sawRestoredSelection) {
-                NSButton *active=button(rail,@"Browsy Settings");
-                NSScrollView *scroll=[rail valueForKey:@"scroll"];
-                if (!active || !NSContainsRect(scroll.contentView.bounds,active.frame)) {
+                // Chromium can finish before the next sidebar update. Wait for
+                // the selected model row, never for its button or scroll offset.
+                NSDictionary *view=[rail valueForKey:@"view"], *selected=nil;
+                for (NSDictionary *row in view[@"tabs"]) {
+                    if ([row[@"active"] boolValue]) {selected=row;break;}
+                }
+                NSNumber *tab=@(win.activeTab.uniqueID.longLongValue);
+                if (![view[@"selection"] isEqual:tab] || ![selected[@"tab"] isEqual:tab] ||
+                    ![selected[@"name"] isEqual:win.activeTab.title]) {
+                    if (tries==90) {finish(@"The restored Settings tab never reached the sidebar model");return;}
+                    break;
+                }
+                if (!restoredSelectionVisible(rail,selected)) {
                     finish(@"The restored selection was hidden below 1,200 saved links");return;
                 }
                 if (!button(rail,@"Page 1199")) {finish(@"Large folder was not expanded");return;}
-                sawRestoredSelection=YES;
                 [logText appendString:@"✓ Reveal the active tab on restart with 1,200 expanded links\n"];
+
+                // Replay the real rows in two batches. Settings can be ready
+                // before the preceding tabs are restored or finish rebinding.
+                NSMutableDictionary *complete=[view mutableCopy];
+                complete[@"revision"]=rail.revision;
+                NSMutableDictionary *partial=[complete mutableCopy];
+                partial[@"tabs"]=@[selected];
+                NSArray *windows=[rail valueForKey:@"windows"];
+                [rail update:partial windows:windows];
+                if (!restoredSelectionVisible(rail,selected)) {
+                    finish(@"The first restored tab was clipped");return;
+                }
+                [rail update:complete windows:windows];
+                if (!restoredSelectionVisible(rail,selected)) {
+                    finish(@"Restoring earlier tabs pushed the selection below the viewport");return;
+                }
+                NSScrollView *scroll=[rail valueForKey:@"scroll"];
                 [scroll.documentView scrollPoint:NSZeroPoint];
+                [rail update:partial windows:windows];
+                [rail update:complete windows:windows];
+                if (NSMinY(scroll.contentView.bounds)!=0 || !button(rail,@"Page 0")) {
+                    finish(@"Restoring tabs moved the list after a manual scroll");return;
+                }
+                [logText appendString:@"✓ Keep a visible selection in reach during staged restore and preserve manual scrolling\n"];
+                sawRestoredSelection=YES;
                 break;
             }
             if (button(rail,@"Page 0")) {

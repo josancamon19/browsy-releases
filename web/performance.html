@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'none'; worker-src 'none'">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Compare Browsy’s memory, CPU time and speed on Apple silicon. Inspect each measured round or run 180 TypeScript edits in your browser.">
+  <title>Performance on Apple silicon — Browsy</title>
+  <link rel="icon" href="/browsy.png?v=@@VERSION@@" type="image/png">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/performance.css">
+</head>
+<body>
+  <main>
+    <header>
+      <a class="home" href="/"><img src="/browsy.png?v=@@VERSION@@" width="36" height="36" alt="">Browsy</a>
+      <a class="run-test" href="/benchmark/">Run the test <span aria-hidden="true">→</span></a>
+    </header>
+    <section class="lead">
+      <p class="eyebrow">180 TypeScript edits on an Apple M1 Max</p>
+      <h1>@@TITLE@@</h1>
+      <p class="deck">Browsy @@MEASURED@@ used less memory in all four rounds. The median finish times were just @@GAP@@ milliseconds apart.</p>
+      <figure>
+        <figcaption>Median memory during compilation</figcaption>
+        <ol class="bars">
+          @@MEMORY_BARS@@
+        </ol>
+      </figure>
+      <p class="note">Browsy also used @@ARC_SAVING@@% less memory than ArcCore, the engine inside Arc. This comparison excludes Arc’s desktop interface, account and sync.</p>
+      <details>
+        <summary>See CPU time and elapsed time</summary>
+        <table>
+          <caption>180 edits, four rounds per browser</caption>
+          <thead><tr><th scope="col">Browser</th><th scope="col">Memory</th><th scope="col">CPU time</th><th scope="col">Elapsed</th></tr></thead>
+          <tbody>@@WORK@@</tbody>
+        </table>
+        <p class="note">CPU time adds up the work across cores. Elapsed time is how long you wait.</p>
+      </details>
+    </section>
+    <section>
+      <h2>@@SAFARI_DELTA@@% less time than Safari</h2>
+      <p>We repeated the 180 edits in the desktop apps on a second Mac. Browsy finished ahead of Safari in all six rounds. Chrome and Browsy were within 1% on median time. Chrome won four of the six rounds.</p>
+      <figure>
+        <figcaption>Median time to finish, lower is faster</figcaption>
+        <ol class="bars">
+          @@DESKTOP_BARS@@
+        </ol>
+      </figure>
+      <p class="note">This separate test measured elapsed time only. A GitHub-hosted Apple silicon Mac ran macOS @@DESKTOP_MAC@@, Browsy @@MEASURED@@, Chrome @@DESKTOP_CHROME@@ and Safari @@SAFARI@@. Each browser ran in the foreground in every possible order. <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-desktop.json">See all 18 times</a>.</p>
+    </section>
+    <section>
+      <h2>Try it in Dia or your current browser</h2>
+      <p>Open <a href="/benchmark/">the speed test</a> in each browser on the same Mac. The page verifies every edit. Your time stays on your device.</p>
+      <p class="note">We kept the tests signed out. <a href="https://www.diabrowser.com/security">Dia requires an account</a>, so we don’t have a verified Dia result.</p>
+    </section>
+    <section>
+      <h2>Where Chrome was faster</h2>
+      <p>Chrome 159 led on Speedometer 3.1, which measures how quickly web apps respond to interactions. It also used less memory during this test. Higher scores are better.</p>
+      <table>
+        <caption>Speedometer 3.1, four rounds per browser</caption>
+        <thead><tr><th scope="col">Browser</th><th scope="col">Memory</th><th scope="col">CPU time</th><th scope="col">Score</th></tr></thead>
+        <tbody>@@SPEED@@</tbody>
+      </table>
+    </section>
+    <section class="method">
+      <h2>How we measured</h2>
+      <p>We tested one browser at a time on macOS 15.7.3 in December 2026. Each ran in a fresh profile with hardware acceleration and a 1,195 × 859 offscreen page. We rotated the order and used the median of four runs.</p>
+      <p>The TypeScript worker ran four warm-up edits, then compiled 180 versions of a file with 260 functions. It generated source maps and checked output hashes. The timer excludes loading and warm-up.</p>
+      <p>Memory is the median physical footprint of the browser and its child processes during the work. CPU time includes user and kernel time. Your results will vary with the hardware, pages and other apps running.</p>
+      <p>Browsy @@MEASURED@@ used framework 159.1.101.63. Chrome and ArcCore both ran version 159.0.8154.59. The full data also includes Chrome 144.0.7559.97.</p>
+      <a class="performance-data" href="/trials/">Explore every round <span aria-hidden="true">→</span></a>
+      <p><a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison.md">Reproduce the tests</a> · <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-trials.json">View the raw results</a></p>
+    </section>
+  </main>
+  <footer><a href="/">Download Browsy</a> <span>·</span> <a class="source" href="https://github.com/josancamon19/browsy-releases">Open source on GitHub</a></footer>
+</body>
+</html>

@@ -35,6 +35,12 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--ink); outline-
   border-radius: 999px; min-height: 54px; padding: 12px 28px; max-width: 100%; background: var(--ink);
   color: var(--paper); font-weight: 590; font-size: 1.07rem; letter-spacing: -.012em; text-decoration: none }
 .download:hover { background: var(--hover) }
+.comparison { display: block; margin: 1.05rem auto 0; color: var(--description); font-size: .905rem;
+  letter-spacing: -.012em; text-decoration: none; text-wrap: balance }
+.comparison strong { font-weight: 600; color: var(--ink) }
+.comparison span { margin: 0 .1em }
+.comparison:hover { color: var(--ink); text-decoration: underline }
+.comparison + .download { margin-top: 1.7rem }
 .download:active { transform: translateY(1px) }
 .compatibility, .status, summary, footer { font-size: .85rem; color: var(--subtle) }
 span { margin-inline: .22em }
@@ -60,3 +66,13 @@ footer a:hover { text-decoration: underline }
   .compatibility { font-size: .8rem; text-wrap: balance }
 }
 @media (max-height: 590px) { main { padding-top: 1rem } .download { margin-top: 22px } }
+@media (max-height: 635px) {
+  .comparison { margin-top: .75rem; font-size: .84rem }
+  .comparison + .download { margin-top: 1.25rem }
+}
+@media (max-width: 340px) and (max-height: 600px) {
+  .icon { width: 72px }
+  h1 { margin: 8px 0 12px }
+  main { padding-bottom: 16px }
+  footer { padding-bottom: max(12px, env(safe-area-inset-bottom)) }
+}
