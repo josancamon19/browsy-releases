@@ -86,6 +86,9 @@ figcaption, summary { font-weight: 540; font-size: .92rem }
 .metrics input:focus-visible + label { outline: 2px solid var(--ink); outline-offset: 3px; z-index: 2 }
 .series { display: none; grid-column: 1 / -1; margin: .34rem 0 0 }
 #memory:checked ~ .memory, #cpu:checked ~ .cpu, #elapsed:checked ~ .elapsed { display: block }
+.pages .metrics { margin: 1.4rem 0 1rem }
+.site-data { display: none; grid-column: 1 / -1 }
+#site-memory:checked ~ .memory, #site-cpu:checked ~ .cpu, #site-paint:checked ~ .paint { display: table }
 .metrics figcaption { min-height: 2.95em; margin-top: 1rem; color: var(--subtle); font-size: .88rem; font-weight: 400; line-height: 1.45 }
 details:not(.pages) tbody tr:nth-child(3n+4) { border-top-color: var(--subtle) }
 @media (max-width: 540px) { .metrics figcaption { min-height: 4.35em } }

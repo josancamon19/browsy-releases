@@ -8,10 +8,14 @@ import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {DevTools,until} from '../scripts/cdp.mjs';
 import {downloadDigest} from '../scripts/check-release.mjs';
+import {measuredRelease,prepare} from '../scripts/comparison-view.mjs';
 import {fixture,withProfile,visit,focus,click} from './e2e/session.mjs';
 
 const publicSite=process.argv.includes('--public');
 const config=JSON.parse(await readFile('firebase.json','utf8')).hosting;
+const trials=prepare(JSON.parse(await readFile('docs/comparison-trials.json','utf8')));
+assert.equal(trials.revision,measuredRelease.revision);
+assert.deepEqual(trials.engines[0],{name:'Browsy '+measuredRelease.version,version:'Engine '+measuredRelease.engine});
 const staged=config.public;
 const filename='Browsy-arm64.dmg';
 const address='https://getbrowsy.web.app';
@@ -152,7 +156,7 @@ async function checkMetrics(page) {
   const selected=async name=>{
     const current=await page.evaluate('('+(()=>{
       const charts=[...document.querySelectorAll('.metrics figure')].filter(node=>node.offsetWidth);
-      const radio=document.querySelector('.metrics :checked');
+      const radio=document.querySelector('.lead .metrics :checked');
       const {scrollWidth,clientWidth}=document.documentElement;
       // A vertical scrollbar occupies part of innerWidth on some desktops.
       const overflows=scrollWidth===clientWidth?[]:[...document.querySelectorAll('body *')]
@@ -168,7 +172,7 @@ async function checkMetrics(page) {
   await selected('memory');
   await click(page,'label[for="cpu"]');
   await selected('cpu');
-  await page.evaluate('document.querySelector(".metrics input:checked").focus()');
+  await page.evaluate('document.querySelector(".lead .metrics input:checked").focus()');
   for(const key of ['elapsed','memory']) {
     for(const type of ['rawKeyDown','keyUp']) {
       await page.send('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
@@ -201,21 +205,65 @@ async function checkMetrics(page) {
     await screenshot(page,'performance-tabs-'+width,'#four-tabs');
   }
   await click(page,'.pages summary');
-  assert.deepEqual(await page.evaluate(`(()=>{
+  const coding=await page.evaluate(`(()=>{
     const coding=document.querySelector('#coding');
-    const totals=coding.querySelector('table').tBodies[0].rows;
-    const sites=coding.querySelector('details[open] tbody').rows;
-    return [[...totals].map(r=>r.cells[0].innerText),[...sites].map(r=>r.cells[0].textContent),
-        [...sites].every(r=>r.cells.length===4 && [...r.cells].slice(1).every(c=>Number(c.textContent)>0))];
-  })()`),[['Browsy','Chrome 159','ArcCore'],
-    ['Rust Vec','React Learn','GitHub source','Rust Playground','MDN Array.map'],true]);
+    const rows=selector=>[...coding.querySelector(selector).rows].map(r=>[...r.cells].map(c=>c.textContent.trim()));
+    return {caption:coding.querySelector('caption').textContent,method:document.querySelector('.method').textContent,
+      project:rows('table tbody')};
+  })()`);
+  for(const text of [coding.caption,coding.method])
+    assert.equal(text.match(/Browsy \d+\.\d+\.\d+\b/)?.[0],trials.engines[0].name);
+  // Compare the rendered cells to the individual trials, independently of the page generator.
+  const project=trials.jobs.find(job=>job.mode==='project' && job.name==='Open project');
+  const sites=trials.jobs.filter(job=>job.mode==='sites');
+  const chrome=trials.comparator+1,arc=trials.engines.findIndex(e=>e.name==='ArcCore (engine only)');
+  assert.ok(project && sites.length===5 && arc>0,'Missing project, site or ArcCore trials');
+  const indices=[0,chrome,arc],names=['Browsy',trials.engines[chrome].name,'ArcCore'];
+  const reading=(job,key,index)=>{
+    const value=job.metrics.find(m=>m.key===key)?.series[index]?.median;
+    assert.ok(value>0,job.name+' '+key+' for '+trials.engines[index]?.name);
+    return value;
+  };
+  assert.deepEqual(coding.project,indices.map((index,i)=>[names[i],
+    reading(project,'idleMiB',index).toFixed(1)+' MiB',reading(project,'editMiB',index).toFixed(1)+' MiB',
+    (reading(project,'wholeCpuMs',index)/1000).toFixed(2)+' s']));
+  const measures={
+    memory:['medianMiB',n=>n.toFixed(1),'Median memory in MiB'],
+    cpu:['cpuMs',n=>(n/1000).toFixed(2),'Median CPU time in seconds'],
+    paint:['paintMs',Math.round,'Median time to first contentful paint in milliseconds'],
+  };
+  const checkSites=async key=>{
+    const [metric,format,caption]=measures[key];
+    const shown=await page.evaluate(`(()=>{
+      const group=document.querySelector('.pages[open] .metrics');
+      const tables=[...group.querySelectorAll('table')].filter(node=>node.offsetWidth>0);
+      const {scrollWidth,clientWidth}=document.documentElement;
+      const rows=[...tables[0].rows].map(r=>[...r.cells].map(c=>c.innerText.trim()));
+      return [group.querySelector(':checked').id,tables.length,tables[0].caption.innerText,
+        rows,scrollWidth-clientWidth];
+    })()`);
+    const rows=sites.map(job=>[job.name,...indices.map(i=>String(format(reading(job,metric,i))))]);
+    assert.deepEqual(shown,['site-'+key,1,caption,[['Site',...names],...rows],0]);
+    await selected('memory');
+  };
   for(const width of [320,800]) {
     await resize(page,width,850,'light');
-    await selected('memory');
+    await checkSites('memory');
     await screenshot(page,'performance-sites-'+width,'#coding');
+    await click(page,'label[for="site-cpu"]');
+    await checkSites('cpu');
+    await page.evaluate('document.querySelector(".pages input:checked").focus()');
+    for(const key of ['paint','memory']) {
+      for(const type of ['rawKeyDown','keyUp']) {
+        await page.send('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
+      }
+      await checkSites(key);
+      assert.equal(await page.evaluate('document.activeElement.id'),'site-'+key);
+      if(key==='paint')await screenshot(page,'performance-paint-'+width,'#coding');
+    }
   }
   await click(page,'.pages summary');
-  console.log('✓ Coding project and five independent site comparisons with individual readings');
+  console.log('✓ Five coding pages and an editor, including all 45 memory, CPU and paint measurements with mouse and keyboard');
   console.log('✓ Memory, CPU time and elapsed charts with a pointer and arrow keys, plus both 18-row tables at 320px');
 }
 
@@ -232,7 +280,11 @@ async function comparisons(page,base,version) {
   await layouts(page,'performance','.run-test');
   await follow(page,'a.performance-data',base+'/trials/');
   await checkIcon();
+  assert.deepEqual(JSON.parse(await page.evaluate('document.querySelector("#report").textContent')),trials);
+  assert.deepEqual(await page.evaluate('Array.from(document.querySelectorAll("#chart > li > div:first-child b"),b=>b.textContent)'),
+    trials.engines.map(e=>e.name));
   const jobs=await page.evaluate('Array.from(document.querySelector("#job").options,o=>o.text)');
+  assert.deepEqual(jobs,trials.jobs.map(job=>job.name));
   for(const name of ['TypeScript','Speedometer','Open project','Rust Vec','React Learn','GitHub source',
     'Rust Playground','MDN Array.map','Four tabs · Fresh','Four tabs · Restart'])
     assert.ok(jobs.some(job=>job.includes(name)),'Missing benchmark '+name);

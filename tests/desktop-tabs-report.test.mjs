@@ -74,6 +74,8 @@ test('four-tab summaries use the paused memory, share of one core and complete C
   assert.match(copy.TABS_ROWS,/Browsy<\/th><td>400\.0 MiB<\/td><td>1\.20%<\/td><td>25\.95 s<\/td>/);
   assert.match(copy.TABS_ROWS,/Chrome 159<\/th><td>500\.0 MiB/);
   assert.match(copy.TABS_ROWS,/Safari 27\.2<\/th><td>320\.0 MiB/);
+  assert.equal(copy.TABS_IDLE_LEADER,'Safari had the lowest median CPU use during the pause.');
+  assert.equal(copy.TABS_END_DELTA,'20% less memory than Chrome');
   assert.equal(copy.TABS_TRIALS.match(/<tr>/g).length,18);
   assert.match(copy.TABS_TRIALS,/1 · Browsy<\/th><td>17\.05<\/td><td>0\.36<\/td><td>8\.54/);
   assert.doesNotMatch(JSON.stringify(copy),/@@|style=|<script/);
@@ -86,6 +88,28 @@ test('four-tab summaries use the paused memory, share of one core and complete C
     }
   }
   assert.equal(desktopTabsCopy(regression).TABS_MEMORY_DELTA,'100% more memory');
+});
+
+test('pause rankings respect visible precision and the final reading can reverse',()=>{
+  const rounds=fixture();
+  const same=desktopTabsCopy(desktopTabsReport(rounds));
+  assert.equal(same.TABS_IDLE_LEADER,'All three browsers tied for idle CPU at the precision shown.');
+  assert.equal(same.TABS_END_DELTA,'about as much memory as Chrome');
+  for(const {trials} of rounds) for(const trial of trials) {
+    if(trial.name==='Chrome') {
+      // Chrome uses more memory for most of the pause, then drops below Browsy.
+      for(const phase of [trial.active,trial.idle,trial.resumed]) {
+        const bytes=(phase===trial.resumed?324:450)*2**20;
+        for(const sample of phase.resources.samples)sample[2]=bytes;
+        phase.resources.peakBytes=phase.resources.medianBytes=bytes;
+      }
+      trial.idle.resources.samples.at(-1)[2]=324*2**20;
+    } else trial.idle=phase(30000,trial.name==='Safari' ? .011 : .01104);
+  }
+  const copy=desktopTabsCopy(desktopTabsReport(rounds));
+  assert.equal(copy.TABS_MEMORY_DELTA,'10% less memory');
+  assert.equal(copy.TABS_END_DELTA,'25% more memory than Chrome');
+  assert.equal(copy.TABS_IDLE_LEADER,'Browsy and Safari tied for the lowest idle CPU at the precision shown.');
 });
 
 test('reject incomplete, reordered, mixed or unrecognized desktop evidence',()=>{

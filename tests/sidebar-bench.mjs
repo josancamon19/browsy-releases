@@ -17,8 +17,10 @@ const labels={
   width:['Lay out the sidebar during divider width changes',60],
   visibleTitle:['Visible tab title change',40,true],
   visibleLoading:['Visible tab loading change',40,true],
+  visibleURL:['Visible tab URL change with the same title',40,true],
   offscreenTitle:['Offscreen tab title change',40,true],
-  offscreenLoading:['Offscreen tab loading change',40,true]
+  offscreenLoading:['Offscreen tab loading change',40,true],
+  offscreenURL:['Offscreen tab URL change with the same title',40,true]
 };
 
 await withProfile(async({directory,start})=>{
@@ -28,6 +30,18 @@ await withProfile(async({directory,start})=>{
     app.exit.then(()=>{throw Error('Sidebar benchmark stopped early. '+app.diagnostics());})
   ]);
   const data=JSON.parse(samples);
+  for(const [key,name] of Object.entries({
+    sameSnapshot:'Unchanged snapshot',inboxTitle:'Pinned inbox title change',pageTitle:'Ordinary page title change'
+  })) {
+    const times=data[key],requests=data[key+'Requests'];
+    assert.equal(times?.length,40,name);
+    assert.ok(times.every(ms=>Number.isFinite(ms) && ms>0));
+    assert.equal(requests?.length,times.length);
+    assert.ok(requests.every(n=>n===0 || n===1));
+    const total=requests.reduce((a,b)=>a+b,0);
+    summary(name+' in 100 generated records · '+total+' full model requests',times,4);
+    if(process.env.BROWSY_CHECK_TAB_LAYOUT==='1') assert.equal(total,0,name);
+  }
   for (const [key,[label,count,trackRebuilds]] of Object.entries(labels)) {
     assert.equal(data[key]?.length,count,label);
     assert.ok(data[key].every(value=>value>0 && Number.isFinite(value)),label);

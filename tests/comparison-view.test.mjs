@@ -3,7 +3,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {Script} from 'node:vm';
-import {prepare,viewer,hostedViewer} from '../scripts/comparison-view.mjs';
+import {comparisonRelease,measuredRelease,prepare,viewer,hostedViewer} from '../scripts/comparison-view.mjs';
+import {prepareTrials} from '../scripts/prepare-benchmark.mjs';
 
 function fixture(rounds=4) {
   const browsers=['Browsy','Chrome','Chrome additional','ArcCore (engine only)']
@@ -58,6 +59,40 @@ test('only the measured source and engine combination carries the release label'
   data.browsers[0].version='159.1.101.63';
   data.revision='b'.repeat(40);
   assert.equal(prepare(data).engines[0].name,'Browsy');
+});
+
+test('recognizes the 0.1.7 source in both viewers without changing earlier labels',async()=>{
+  const data=fixture();
+  const revision='2132bb8e3505499689b01d58ee200dfb0fa72601',engine='159.1.101.63';
+  const release=comparisonRelease(revision,engine);
+  assert.deepEqual(release,{revision,engine,version:'0.1.7'});
+  assert.ok(Object.isFrozen(release));
+  assert.equal(comparisonRelease(revision,'159.1.101.64'),undefined);
+  assert.equal(comparisonRelease('a'.repeat(40),engine),undefined);
+  assert.equal(comparisonRelease(measuredRelease.revision,measuredRelease.engine),measuredRelease);
+  data.revision=revision;
+  assert.equal(prepare(data).engines[0].name,'Browsy');
+  data.browsers[0].version=engine;
+  assert.equal(prepare(data).engines[0].name,'Browsy 0.1.7');
+  assert.match((await hostedViewer(data))['index.html'],/Browsy 0\.1\.7/);
+  assert.match(await viewer(data),/Browsy 0\.1\.7/);
+  data.revision='312d6bdde0637852b6c837cbe751366e4bcc611e';
+  assert.equal(prepare(data).engines[0].name,'Browsy 0.1.2');
+});
+
+test('the staged trials use the measured build even when the download changes',async()=>{
+  const data=fixture();
+  data.revision=measuredRelease.revision;
+  data.browsers[0].version=measuredRelease.engine;
+  const html=(await prepareTrials(data,'9.8.7'))['index.html'];
+  assert.match(html,/href="\/browsy\.png\?v=9\.8\.7"/);
+  const report=JSON.parse(html.match(/<script type="application\/json" id="report">([\s\S]+?)<\/script>/)[1]);
+  assert.deepEqual(report,prepare(data));
+  assert.equal(report.engines[0].name,'Browsy '+measuredRelease.version);
+  const other='36e2043c1afca40717e5bf8ef9a01661f5294eb6';
+  await assert.rejects(prepareTrials({...data,revision:other},'9.8.7'),/measured revision and engine/);
+  data.browsers[0].version='159.1.101.64';
+  await assert.rejects(prepareTrials(data,'9.8.7'),/measured revision and engine/);
 });
 
 test('supports a one-round subset and keeps site details distinct from Speedometer points',()=>{

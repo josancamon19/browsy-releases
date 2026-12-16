@@ -7,6 +7,8 @@
 // Instrument only the generated sidebar. The two real tabs use BrowsyRail.
 @interface BrowsyRail (BenchLayout)
 - (void)rebuild;
+- (NSDictionary *)commandForDrag:(NSDictionary *)source onto:(NSButton *)button
+                        fraction:(CGFloat)fraction mark:(NSInteger *)mark;
 @end
 @interface MeasuredRail : BrowsyRail
 @property(nonatomic) NSUInteger rebuilds;
@@ -34,9 +36,12 @@ static NSDictionary *request(NSDictionary *command) {
     return reply;
 }
 
-static NSDictionary *tabView(BrowsyRail *rail,NSString *title,BOOL loading) {
+static NSString *const localURL=@"http://localhost:49123/";
+static NSString *const buildURL=@"https://build.invalid/log#latest";
+
+static NSDictionary *tabView(BrowsyRail *rail,NSString *title,BOOL loading,NSString *url) {
     NSArray *tabs=@[
-        @{@"tab":@101,@"url":@"http://localhost:49123/",@"name":title,@"loading":@(loading),@"active":@NO},
+        @{@"tab":@101,@"url":url,@"name":title,@"loading":@(loading),@"active":@NO},
         @{@"tab":@102,@"url":@"https://editor.invalid/",@"name":@"Editor",@"loading":@NO,@"active":@YES}
     ];
     return request(@{@"op":@"view",@"window":rail.windowID,@"revision":rail.revision,@"tabs":tabs});
@@ -47,8 +52,9 @@ static void checkTabView(BrowsyRail *rail,NSDictionary *expected,CGFloat offset,
     NSCAssert(NSMinY(scroll.documentVisibleRect)==offset,@"Tab update moved the saved list");
     NSCAssert([rail.view[@"selection"] isEqual:@102] && [rail.view[@"tabs"] isEqual:expected[@"tabs"]],
               @"A background update changed selection or left stale tab data");
-    NSButton *target=nil,*editor=nil;
+    NSButton *target=nil,*editor=nil,*newTab=nil;
     for (NSButton *button in [rail valueForKey:@"buttons"]) {
+        if ([[button valueForKey:@"kind"] isEqual:@"new"]) newTab=button;
         if (![[button valueForKey:@"kind"] isEqual:@"tab"]) continue;
         NSNumber *tab=[button valueForKey:@"item"][@"tab"];
         if ([tab isEqual:@101]) target=button;
@@ -66,15 +72,44 @@ static void checkTabView(BrowsyRail *rail,NSDictionary *expected,CGFloat offset,
               [[editor valueForKey:@"item"] isEqual:expected[@"tabs"][1]],@"Stale loading or active state");
     NSCAssert([target.title isEqual:title] && [target.toolTip isEqual:title] &&
               [target.accessibilityLabel isEqual:title],@"Stale tab title or accessibility text");
-    NSCAssert([title isEqual:@"localhost:49123"] ? [compact isEqual:@":49123"] : !compact,
-              @"Incorrect compact localhost title");
+    BOOL local=[title isEqual:@"localhost:49123"] && [row[@"url"] isEqual:localURL];
+    NSCAssert(local ? [compact isEqual:@":49123"] : !compact,@"Incorrect compact localhost title");
+    // Ask for the actual save command without starting a native drag or changing the library.
+    NSInteger mark=0;
+    NSDictionary *save=[rail commandForDrag:[target valueForKey:@"item"] onto:newTab fraction:0.5 mark:&mark];
+    NSCAssert([save[@"op"] isEqual:@"add"] && [save[@"tab"] isEqual:@101] &&
+              [save[@"url"] isEqual:row[@"url"]] && [save[@"name"] isEqual:title],
+              @"Dragging the live tab would save a stale address or title");
+}
+
+static void checkSavedNavigation(MeasuredRail *rail,NSArray *windows) {
+    // The last generated link is visible immediately above the two live tabs.
+    NSString *saved=@"https://github.invalid/test/repo/blob/main/src/page4999.rs";
+    for (NSString *url in @[saved,localURL]) {
+        BOOL bound=[url isEqual:saved];
+        NSDictionary *view=tabView(rail,@"localhost:49123",NO,url);
+        NSUInteger before=rail.rebuilds;
+        [rail update:view windows:windows];
+        [rail layoutSubtreeIfNeeded];
+        NSCAssert(rail.rebuilds>before && [rail.view[@"selection"] isEqual:@102] &&
+                  [rail.view[@"tabs"] count]==(bound ? 1 : 2),@"Saved binding did not update the layout");
+        NSUInteger matches=0;
+        for (NSButton *button in [rail valueForKey:@"buttons"]) {
+            NSDictionary *item=[button valueForKey:@"item"];
+            if (![item[@"tab"] isEqual:@101]) continue;
+            matches++;
+            NSCAssert([[button valueForKey:@"kind"] isEqual:(bound ? @"saved" : @"tab")] &&
+                      [item[@"url"] isEqual:url],@"The tab is still in its previous section");
+        }
+        NSCAssert(matches==1,@"The tab disappeared or was duplicated after navigation");
+    }
 }
 
 static void tabUpdates(MeasuredRail *rail,NSArray *windows,CGFloat savedOffset) {
     NSScrollView *scroll=[rail valueForKey:@"scroll"];
-    NSString *title=@"Build log";
+    NSString *title=@"Build log", *url=localURL;
     BOOL loading=NO;
-    NSDictionary *view=tabView(rail,title,loading);
+    NSDictionary *view=tabView(rail,title,loading,url);
     [rail update:view windows:windows];
     [rail layoutSubtreeIfNeeded];
     CGFloat bottom=NSHeight(scroll.documentView.frame)-NSHeight(scroll.contentView.bounds);
@@ -85,16 +120,27 @@ static void tabUpdates(MeasuredRail *rail,NSArray *windows,CGFloat savedOffset) 
         [scroll.documentView scrollPoint:NSMakePoint(0,offset)];
         [rail layoutSubtreeIfNeeded];
         checkTabView(rail,view,offset,visible.boolValue);
-        for (NSString *field in @[@"Title",@"Loading"]) {
+        for (NSString *field in @[@"Title",@"Loading",@"URL"]) {
             NSString *metric=[(visible.boolValue ? @"visible" : @"offscreen") stringByAppendingString:field];
             NSString *counts=[metric stringByAppendingString:@"Rebuilds"];
             for (int i=0;i<=40;i++) @autoreleasepool {
                 if ([field isEqual:@"Title"]) {
                     title=[title isEqual:@"localhost:49123"] ? [NSString stringWithFormat:@"Build %d",i] : @"localhost:49123";
-                } else loading=!loading;
+                } else if ([field isEqual:@"Loading"]) loading=!loading;
+                else {
+                    // The same title should shorten only at the matching localhost address.
+                    title=@"localhost:49123";
+                    url=[url isEqual:localURL] ? buildURL : localURL;
+                }
                 // Generate a real model reply, but time only its AppKit update.
-                view=tabView(rail,title,loading);
+                view=tabView(rail,title,loading,url);
                 NSCAssert([view[@"revision"] isEqual:rail.revision],@"Saved rows changed during tab update");
+                if (i && [field isEqual:@"URL"]) {
+                    NSDictionary *prior=rail.view[@"tabs"][0], *next=view[@"tabs"][0];
+                    NSCAssert([prior[@"tab"] isEqual:next[@"tab"]] && [prior[@"name"] isEqual:next[@"name"]] &&
+                              [prior[@"loading"] isEqual:next[@"loading"]] && ![prior[@"url"] isEqual:next[@"url"]],
+                              @"Expected a URL-only change");
+                }
                 NSUInteger before=rail.rebuilds;
                 double begin=now();
                 [rail update:view windows:windows];
@@ -108,10 +154,11 @@ static void tabUpdates(MeasuredRail *rail,NSArray *windows,CGFloat savedOffset) 
             }
         }
     }
-    // Scrolling back must materialize the last title and loading state.
+    // Scrolling back must materialize the latest address, title and loading state.
     [scroll.documentView scrollPoint:NSMakePoint(0,bottom)];
     [rail layoutSubtreeIfNeeded];
     checkTabView(rail,view,bottom,YES);
+    checkSavedNavigation(rail,windows);
 }
 
 // Drive an independent rail with generated data so the only two Chromium
@@ -175,6 +222,8 @@ static void libraryBench(void) {
         }
     }
     tabUpdates(rail,windows,offset);
+    extern void BrowsyMeasureTabUpdates(void (*)(NSString *, double));
+    BrowsyMeasureTabUpdates(record);
     NSData *data=[NSJSONSerialization dataWithJSONObject:samples options:0 error:nil];
     NSCAssert([data writeToFile:output atomically:YES],@"Could not save measurements");
 }

@@ -11,9 +11,14 @@ import {median} from '../tests/compare/results.mjs';
 const releases=[
   {version:'0.1.2',revision:'312d6bdde0637852b6c837cbe751366e4bcc611e',engine:'159.1.101.63'},
   {version:'0.1.6',revision:'36e2043c1afca40717e5bf8ef9a01661f5294eb6',engine:'159.1.101.63'},
-];
+  {version:'0.1.7',revision:'2132bb8e3505499689b01d58ee200dfb0fa72601',engine:'159.1.101.63'},
+].map(Object.freeze);
 // Publishing a newer app does not relabel existing measurements.
-export const measuredRelease=Object.freeze(releases[0]);
+export const measuredRelease=releases[0];
+
+export function comparisonRelease(revision,engine) {
+  return releases.find(r=>revision===r.revision && engine===r.engine);
+}
 
 const names={
   Browsy:'Browsy',Chrome:'Chrome (installed)','Chrome additional':'Chrome (additional)',
@@ -55,7 +60,7 @@ export function prepare({revision,chip,macOS,browsers,rounds,tests}) {
   });
   const newerChrome=ids[2]==='Chrome additional' &&
     parseInt(engines[2].version,10)>parseInt(engines[1].version,10);
-  const source=releases.find(r=>revision===r.revision && browsers[0].version===r.engine);
+  const source=comparisonRelease(revision,browsers[0].version);
   if(source)engines[0].name+=' '+source.version;
   const chrome=engines.filter(engine=>engine.name.startsWith('Chrome '));
   if(chrome.length===2 && parseInt(chrome[0].version,10)!==parseInt(chrome[1].version,10)) {

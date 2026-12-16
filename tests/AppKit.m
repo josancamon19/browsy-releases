@@ -1624,6 +1624,28 @@ static void runStep(void) {
             if (win.tabs.count!=4 || win.activeTab.uniqueID.longLongValue!=savedTab.longLongValue) {
                 finish(@"The background build replaced the selected project");return;
             }
+            // Observe three separate states of the same background tab. The
+            // next change waits until AppKit has displayed the previous one.
+            static NSUInteger updates;
+            if (updates<2) {
+                NSString *name=updates ? @"Finished build" : @"Pending build";
+                NSButton *current=button(rail,name);
+                NSDictionary *state=[current valueForKey:@"item"];
+                if (![state[@"url"] isEqual:[url stringByAppendingString:@"watch"]] ||
+                    [state[@"loading"] boolValue]) break;
+                if (![state[@"tab"] isEqual:watchTab] || ![current.toolTip isEqual:name] ||
+                    ![current.accessibilityLabel isEqual:name]) {
+                    finish(@"A background title changed the tab identity or left a stale label");return;
+                }
+                NSString *signal=updates ? @"watch-route" : @"watch-title";
+                NSString *file=[result.stringByDeletingLastPathComponent stringByAppendingPathComponent:signal];
+                if (![@"ready" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]) {
+                    finish(@"Could not signal a background page change");return;
+                }
+                updates++;
+                tries=0;
+                break;
+            }
             NSString *route=[url stringByAppendingString:@"builds/123"];
             NSButton *row=button(rail,@"Finished build");
             NSDictionary *item=[row valueForKey:@"item"];
@@ -1645,7 +1667,7 @@ static void runStep(void) {
                 ![win.activeTab.URL isEqual:route] || win.tabs.count!=4) {
                 finish(@"The updated row did not select its original tab");return;
             }
-            advance(@"Follow background title and address changes without switching tabs");
+            advance(@"Follow a background title change and a separate same-title navigation without switching tabs");
             break;
         }
         case 44: {

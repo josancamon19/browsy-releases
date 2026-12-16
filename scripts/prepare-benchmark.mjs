@@ -4,7 +4,7 @@ import {realpathSync} from 'node:fs';
 import {lstat,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {assets} from '../tests/compare/assets.mjs';
-import {hostedViewer} from './comparison-view.mjs';
+import {comparisonRelease,hostedViewer,measuredRelease} from './comparison-view.mjs';
 
 async function compiler() {
   const cache='.build/compare';
@@ -21,6 +21,15 @@ async function compiler() {
 export function versionedIcons(html,version) {
   if(!/^\d+\.\d+\.\d+$/.test(version))throw Error('Invalid browser version');
   return html.replaceAll('"/browsy.png"','"/browsy.png?v='+version+'"');
+}
+
+export async function prepareTrials(report,version=process.env.BROWSY_VERSION) {
+  // The icon follows the download. The trial labels must match /performance.
+  if(comparisonRelease(report.revision,report.browsers?.[0]?.version)!==measuredRelease)
+    throw Error('Trials must match the measured revision and engine on the performance page');
+  const files=await hostedViewer(report);
+  files['index.html']=versionedIcons(files['index.html'],version);
+  return files;
 }
 
 export async function prepareBenchmark(root,load=compiler,version=process.env.BROWSY_VERSION) {
@@ -55,8 +64,7 @@ if(process.argv[1] && realpathSync(process.argv[1])===import.meta.filename) {
   if(process.argv.length!==3)throw Error('Usage: node scripts/prepare-benchmark.mjs HOSTING_ROOT');
   const root=process.argv[2];
   await prepareBenchmark(root);
-  const files=await hostedViewer(JSON.parse(await readFile('docs/comparison-trials.json','utf8')));
-  files['index.html']=versionedIcons(files['index.html'],process.env.BROWSY_VERSION);
+  const files=await prepareTrials(JSON.parse(await readFile('docs/comparison-trials.json','utf8')));
   const dir=join(root,'trials');
   await mkdir(dir);
   for(const [name,data] of Object.entries(files))await writeFile(join(dir,name),data,{flag:'wx'});

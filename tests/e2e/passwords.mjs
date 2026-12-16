@@ -129,11 +129,20 @@ async function checkImport(origin,source,{start,directory,stop}) {
     const detail=await release.page(t=>t.id===targetId);
     const formReady='document.readyState==="complete" && document.querySelectorAll("form input[required]").length===2';
     try {
-      await until(()=>detail.evaluate('document.readyState==="complete" && !!document.body'),'diagnostic page');
+      // The blank document can reach readyState=complete before the WebUI
+      // subscribes to password events. Wait for the browser's reply and
+      // the recording control before navigating either local login form.
+      await until(()=>detail.evaluate(`
+        location.hostname==="password-manager-internals" &&
+        document.readyState==="complete" && document.body?.dataset.incognito==="false" &&
+        document.getElementById("CurrentlyRecording")?.checked===true &&
+        !!document.getElementById("log-entries")
+      `),'password diagnostics subscribed and recording');
       await visit(list,origin.replace('127.0.0.1','localhost')+'/login',formReady);
-      await until(()=>detail.evaluate('document.body.innerText.includes("Number of unique matched credentials: 0")'),'no match for another host',4500);
-      assert.equal(await detail.evaluate('document.body.innerText.includes("Number of unique matched credentials: 1")'),false);
+      await until(()=>detail.evaluate('document.getElementById("log-entries").innerText.includes("Number of unique matched credentials: 0")'),'no match for another host');
+      assert.equal(await detail.evaluate('document.getElementById("log-entries").innerText.includes("Number of unique matched credentials: 1")'),false);
       assert.equal(await list.evaluate('document.querySelectorAll("input:valid").length'),0);
+      assert.equal(submissions,0);
       await visit(list,origin+'/login',formReady);
       if (checkSelection) {
         await until(()=>list.evaluate('!document.hidden && document.hasFocus()'),'native form focus');
@@ -144,7 +153,7 @@ async function checkImport(origin,source,{start,directory,stop}) {
       await until(()=>detail.evaluate(`[
         'Number of unique matched credentials: 1','PasswordManager::Autofill',
         'wait_for_username: true','PasswordAutofillAgent::OnFillPasswordForm'
-      ].every(marker=>document.body.innerText.includes(marker))`),'matching login awaiting selection');
+      ].every(marker=>document.getElementById("log-entries").innerText.includes(marker))`),'matching login awaiting selection');
       assert.equal(await list.evaluate('document.querySelectorAll("input:valid").length'),0);
       assert.equal(submissions,0);
       log(source+' login matched only the original host and waited for account selection');

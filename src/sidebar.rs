@@ -410,17 +410,17 @@ impl Window {
         // Restoring an inbox, week or thread gives Chromium a different URL
         // from the app's home page. Match only after all exact saved links
         // have had first choice. Other tabs on the same site remain visible.
-        let mut idle: HashMap<_, _> = favorites
-            .iter_mut()
-            .filter(|row| row.tab == 0)
-            .map(|row| (row.url, row))
-            .collect();
+        let mut vacant = favorites.iter().filter(|row| row.tab == 0).count();
+        // Moving a saved link to Favorites can give one app several pins.
+        // Keep a cursor per app so each scans the grid once in display order,
+        // even when several restored tabs share that home address.
+        let mut cursors = HashMap::new();
         for tab in tabs
             .iter()
             .filter(|t| t.active)
             .chain(tabs.iter().filter(|t| !t.active))
         {
-            if idle.is_empty() {
+            if vacant == 0 {
                 break;
             }
             if claimed.contains(&tab.tab) || !tab.url.starts_with("https://") {
@@ -429,12 +429,15 @@ impl Window {
             let Some(home) = Url::parse(&tab.url).ok().and_then(|url| app_home(&url)) else {
                 continue;
             };
-            if let Some(row) = idle.remove(home) {
+            let pins = cursors.entry(home).or_insert(0..favorites.len());
+            if let Some(i) = pins.find(|&i| favorites[i].tab == 0 && favorites[i].url == home) {
+                let row = &mut favorites[i];
                 row.tab = tab.tab;
                 row.active = tab.active;
                 row.loading = tab.loading;
                 self.bound.insert(row.id, tab.tab);
                 claimed.insert(tab.tab);
+                vacant -= 1;
             }
         }
         // The engine owns live order, including keyboard moves and restore.
@@ -969,6 +972,81 @@ mod tests {
         let account = Window::default().view(&library, &sign_in);
         assert_eq!(account.favorites[1].tab, 1);
         assert!(account.tabs.is_empty());
+    }
+
+    #[test]
+    fn duplicate_home_pins_bind_once_in_display_order_including_collapsed_shortcuts() {
+        let mut library = Library::default();
+        let home = "https://mail.google.com/";
+        // Saving a link in another folder and moving it to Favorites can
+        // create two pins for one home page, even though Add deduplicates.
+        let second = library.add(0, "Work inbox", Some(home)).unwrap();
+        library.relocate(second, FAVORITES, None).unwrap();
+        let pins: Vec<_> = library
+            .children(FAVORITES)
+            .filter(|item| item.url.as_deref() == Some(home))
+            .map(|item| item.id)
+            .collect();
+        assert_eq!(pins.len(), 2);
+        assert_eq!(pins[1], second);
+        let entries = library.entries();
+        let outline = Outline::new(&library);
+        let mut tabs = [
+            page(2, "https://mail.google.com/mail/u/1/"),
+            page(1, "https://mail.google.com/mail/u/0/"),
+            page(3, "https://mail.google.com/mail/u/2/"),
+        ];
+        let check = |reply: &Value| {
+            let favorites = reply["favorites"].as_array().unwrap();
+            for (id, tab) in [(pins[0], 1), (pins[1], 2)] {
+                let pin = favorites.iter().find(|pin| pin["id"] == id).unwrap();
+                assert_eq!(pin["tab"], tab);
+            }
+            assert_eq!(reply["tabs"].as_array().unwrap().len(), 1);
+            assert_eq!(reply["tabs"][0]["tab"], 3);
+        };
+        let mut visible = Window::default();
+        let mut hidden = Window::default();
+        let first = visible.render(entries, &outline, &tabs, 0, 1);
+        let shortcuts = hidden.shortcuts(entries, &outline, &tabs);
+        check(&first);
+        check(&shortcuts);
+        assert_eq!(first["selected_item"], pins[0]);
+        tabs[1].name = "Inbox (42)".into();
+        tabs[2].name = "Another mailbox".into();
+        let next = visible.render(entries, &outline, &tabs, 1, 2);
+        check(&next);
+        assert_eq!(next["favorites"], first["favorites"]);
+        assert_eq!(next["tabs"][0]["name"], tabs[2].name);
+        assert_eq!(hidden.shortcuts(entries, &outline, &tabs), shortcuts);
+        let expanded = hidden.render(entries, &outline, &tabs, 0, 1);
+        assert_eq!(expanded["favorites"], next["favorites"]);
+        assert_eq!(expanded["tabs"], next["tabs"]);
+    }
+
+    #[test]
+    fn exact_urls_take_priority_over_duplicate_home_pins_on_restore() {
+        let mut library = Library::default();
+        let home = "https://mail.google.com/";
+        let saved = "https://mail.google.com/mail/u/0/#starred";
+        let second = library.add(0, "Work inbox", Some(home)).unwrap();
+        library.relocate(second, FAVORITES, None).unwrap();
+        let starred = library.add(0, "Starred", Some(saved)).unwrap();
+        let tabs = [
+            page(2, "https://mail.google.com/mail/u/1/"),
+            page(1, "https://mail.google.com/mail/u/0/"),
+            page(3, saved),
+            page(4, home),
+        ];
+        let view = Window::default().view(&library, &tabs);
+        assert_eq!(view.favorites[0].tab, 4);
+        let pin = view.favorites.iter().find(|row| row.id == second).unwrap();
+        assert_eq!(pin.tab, 1);
+        assert!(pin.active);
+        let link = view.saved.iter().find(|row| row.id == starred).unwrap();
+        assert_eq!(link.tab, 3);
+        assert_eq!(view.tabs.len(), 1);
+        assert_eq!(view.tabs[0].tab, 2);
     }
 
     #[test]

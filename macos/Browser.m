@@ -14,6 +14,7 @@ static char railKey, shortcutWindowKey;
 static void updateSelection(id<BrowsyWindow> win);
 #ifdef BROWSY_TEST_BUILD
 NSUInteger BrowsyTabCheckCount, BrowsyFrameChecks, BrowsyTabReads;
+static NSUInteger viewRequests;
 BOOL BrowsyHasSnapshot(BrowsyRail *rail) {
     return rail && [snapshots objectForKey:rail]!=nil;
 }
@@ -313,6 +314,39 @@ NSNumber *BrowsyCurrentWindowID(void) {
     return nil;
 }
 
+// The model remembers bindings, selection and loading, but no page titles.
+// Its ordinary rows follow the snapshot in order, omitting tabs bound to a
+// saved link. A saved link always displays its own name. Match by ID because
+// several tabs can share a URL, including a second copy of a pinned page.
+static NSDictionary *retitle(BrowsyRail *rail, NSArray *previous, NSArray *latest) {
+    NSArray *rows=rail.view[@"tabs"];
+    if (!rail.revision || !rows) return nil;
+    NSMutableArray *changed=nil;
+    NSUInteger next=0;
+    for (NSUInteger i=0;i<latest.count && next<rows.count;i++) {
+        NSDictionary *row=rows[next];
+        if (![row[@"tab"] isEqual:previous[i][@"tab"]]) continue;
+        if (previous[i]!=latest[i]) {
+            // Let Rust choose the display name for internal pages, blank
+            // titles and any text that might require a fallback.
+            NSString *url=row[@"url"], *name=latest[i][@"name"];
+            if ((![url hasPrefix:@"https://"] && ![url hasPrefix:@"http://"]) ||
+                [name rangeOfCharacterFromSet:NSCharacterSet.alphanumericCharacterSet].location==NSNotFound ||
+                ![name canBeConvertedToEncoding:NSUTF8StringEncoding]) return nil;
+            if (!changed) changed=[rows mutableCopy];
+            NSMutableDictionary *item=[row mutableCopy];
+            item[@"name"]=name;
+            changed[next]=item;
+        }
+        next++;
+    }
+    if (next!=rows.count) return nil;
+    NSMutableDictionary *reply=[rail.view mutableCopy];
+    if (changed) reply[@"tabs"]=changed;
+    reply[@"revision"]=rail.revision;
+    return reply;
+}
+
 static NSDictionary *readTabs(id<BrowsyWindow> win, BrowsyRail *rail, NSArray<id<BrowsyTab>> *live) {
     NSArray<NSDictionary *> *previous=rail ? [snapshots objectForKey:rail] : nil;
 #ifdef BROWSY_TEST_BUILD
@@ -320,6 +354,7 @@ static NSDictionary *readTabs(id<BrowsyWindow> win, BrowsyRail *rail, NSArray<id
 #endif
     NSUInteger active=win.activeTabIndex.unsignedIntegerValue;
     BOOL sameCount=previous && previous.count==live.count;
+    BOOL titlesOnly=sameCount;
     // Window notifications can arrive for every frame. Allocate a snapshot
     // only if a tab changed, and reuse unchanged rows in the common case.
     NSMutableArray *edits=sameCount ? nil : [NSMutableArray arrayWithCapacity:live.count];
@@ -332,7 +367,9 @@ static NSDictionary *readTabs(id<BrowsyWindow> win, BrowsyRail *rail, NSArray<id
             NSDictionary *row=previous[i];
             if ([row[@"tab"] longLongValue]==identifier &&
                 [row[@"active"] boolValue]==selected && [row[@"loading"] boolValue]==loading &&
-                [row[@"name"] isEqualToString:name] && [row[@"url"] isEqualToString:url]) continue;
+                [row[@"url"] isEqualToString:url]) {
+                if ([row[@"name"] isEqualToString:name]) continue;
+            } else titlesOnly=NO;
             if (!edits) edits=[previous mutableCopy];
         }
         edits[i]=@{@"tab":@(identifier),@"name":name,@"url":url,
@@ -345,8 +382,16 @@ static NSDictionary *readTabs(id<BrowsyWindow> win, BrowsyRail *rail, NSArray<id
     if (!rail) {
         return BrowsyRequest(@{@"op":@"shortcuts",@"window":numberID(win.uniqueID),@"tabs":edits});
     }
-    NSDictionary *response = BrowsyRequest(@{@"op":@"view",@"window":rail.windowID,@"tabs":edits,
-                                              @"revision":rail.revision ?: @0});
+    // Edits to the library or a tab binding invalidate the snapshot, so a
+    // title change cannot hide an assignment the model still needs to make.
+    NSDictionary *response=titlesOnly ? retitle(rail,previous,edits) : nil;
+    if (!response) {
+#ifdef BROWSY_TEST_BUILD
+        viewRequests++;
+#endif
+        response=BrowsyRequest(@{@"op":@"view",@"window":rail.windowID,@"tabs":edits,
+                                 @"revision":rail.revision ?: @0});
+    }
     if (response[@"error"]) {
         rail.hidden = YES;
     } else {
@@ -355,6 +400,14 @@ static NSDictionary *readTabs(id<BrowsyWindow> win, BrowsyRail *rail, NSArray<id
     }
     return response;
 }
+
+#ifdef BROWSY_TEST_BUILD
+BOOL BrowsyTestReadTabs(id<BrowsyWindow> win, BrowsyRail *rail, NSArray *live) {
+    NSUInteger before=viewRequests;
+    readTabs(win,rail,live);
+    return viewRequests!=before;
+}
+#endif
 
 static BOOL refreshTabs(id<BrowsyWindow> win, BrowsyRail *rail) {
     return readTabs(win,rail,win.tabs)!=nil;

@@ -82,19 +82,19 @@ Compare elapsed time and CPU together. A configuration that uses fewer CPU secon
 
 ### Foreground comparison with Safari
 
-In December 2026 we measured the [published Browsy 0.1.6 app](https://github.com/josancamon19/browsy-releases/releases/tag/v0.1.6), Chrome 159.0.8154.108 and Safari 27.2 in six fresh macOS 15.8.3 sessions on Apple silicon. Each app completed the same 180 TypeScript edits. The table shows the median of six trials per app. [All 18 runs](comparison-release.json) include the individual samples.
+In December 2026 we measured the [published Browsy 0.1.7 app](https://github.com/josancamon19/browsy-releases/releases/tag/v0.1.7), Chrome 159.0.8154.108 and Safari 27.2 in six fresh macOS 15.8.3 sessions on Apple silicon. Each app completed the same 180 TypeScript edits. The table shows the median of six trials per app. [All 18 runs](comparison-release.json) include the individual samples.
 
 | App | Physical memory | CPU time | Elapsed |
 | --- | ---: | ---: | ---: |
-| Browsy 0.1.6 | 400.9 MiB | 7.03 s | 4.48 s |
-| Chrome 159 | 513.3 MiB | 6.74 s | 4.27 s |
-| Safari 27.2 | 355.8 MiB | 7.81 s | 5.05 s |
+| Browsy 0.1.7 | 403.3 MiB | 11.22 s | 7.47 s |
+| Chrome 159 | 499.4 MiB | 11.66 s | 7.88 s |
+| Safari 27.2 | 304.9 MiB | 12.96 s | 9.53 s |
 
-Browsy used less memory than Chrome in all six rounds. The median difference was 23%. Each browser won three rounds on CPU time and three on elapsed time. The median paired differences favored Chrome on both measures. Browsy used 4% more CPU time and took 3% longer. Safari used the least memory in every round. Compared with Safari, Browsy used 11% more memory, used 12% less CPU time and finished 13% sooner.
+Browsy used less memory and CPU time than Chrome in all six rounds. It finished sooner in five. The median paired differences were **19% less memory, 5% less CPU time and 4% less elapsed time**. Safari used the least memory every time. Compared with Safari, Browsy used 34% more memory, used 19% less CPU time and finished 27% sooner.
 
-These figures measure the entire app. Before the first timed edit, median memory was already 269.5 MiB for Browsy, 403.1 MiB for Chrome and 350.8 MiB for Safari. The first sample recorded two renderer processes for Browsy, seven for Chrome and three for Safari. The memory differences include the browsers’ startup tabs and helpers. We did not measure memory per edit.
+Before the first timed edit, median memory was already 267.9 MiB for Browsy, 390.3 MiB for Chrome and 298.4 MiB for Safari. The first reading counted two renderer processes for Browsy, seven or eight for Chrome and three for Safari. These results include each browser’s startup tabs and helpers. The differences largely predate the edits.
 
-In the first attempt at the sixth order, the resource meter could not verify the browser executable at the first Chrome reading and rejected the session. We repeated that order from the start on a fresh Mac and retained the other five orders unchanged.
+The [desktop run](https://github.com/josancamon19/browsy-releases/actions/runs/49757721272) kept the first complete measurement of every order. In order three the sampler could not verify the browser executable at the first reading for Browsy in [attempt one](https://github.com/josancamon19/browsy-releases/actions/runs/49757721272/job/153284632184) and [attempt two](https://github.com/josancamon19/browsy-releases/actions/runs/49757721272/job/153297801393), then for Chrome in [attempt three](https://github.com/josancamon19/browsy-releases/actions/runs/49757721272/job/153300447416). We discarded all three incomplete sessions and repeated that order in full on a fresh Mac. The other five orders stayed unchanged.
 
 We calculated the percentage change relative to the other browser in the same session, then took the median of those six changes. The per-app medians in the table can come from different sessions. These results describe this workload and these builds. They do not measure battery life or general browsing speed.
 
@@ -108,27 +108,27 @@ The [hosted sampler](../tests/compare/desktop-meter.c) counts processes that mac
 - **Memory** sums the physical footprint of all live members at the start, at the end and every 400 ms. Each trial reports the median and largest observed reading. Shorter spikes can fall between samples.
 - **Elapsed time** comes from the visible page. The resource interval also covers the loopback messages that start and end the work. It must agree with the page clock within 180 ms.
 
-Keep these results separate from the offscreen measurements. Both the timer and resource meter exclude startup and warm-up. The [0.1.5](comparison-015.json) and [0.1.4 results](comparison-014.json) use the same six-session design. The [earlier foreground test](comparison-desktop.json) measured elapsed time for Browsy 0.1.2 on a single hosted Mac.
+Keep these results separate from the offscreen measurements. Both the timer and resource meter exclude startup and warm-up. The [0.1.6](comparison-016.json), [0.1.5](comparison-015.json) and [0.1.4 results](comparison-014.json) use the same six-session design. The [earlier foreground test](comparison-desktop.json) measured elapsed time for Browsy 0.1.2 on a single hosted Mac.
 
 Download the `desktop-report` artifact for all six rounds. To repeat verification, put the individual `round-N.json` files together and run `node scripts/desktop-report.mjs FOLDER`. The verifier rejects partial runs, a changed disk image, mixed browser or macOS versions, mismatched core counts or memory sizes and inconsistent counters. The report contains only timings, numeric snapshots, compiler digests and test settings.
 
 ### Four tabs in the desktop apps
 
-We repeated the [four-tab task](comparison-tabs.json) with the published 0.1.6 image on six more Apple silicon Macs with macOS 15.8.3, Chrome 159.0.8154.108 and Safari 27.2. All 18 runs preserved the four pages through the pause and finished the additional edits. The table shows medians. Idle CPU is the percentage of one core during the 30-second pause. Total CPU covers the initial work, pause and resumed editing.
+We repeated the [four-tab task](comparison-tabs.json) with the published 0.1.7 image in six more Apple silicon sessions with macOS 15.8.3, Chrome 159.0.8154.108 and Safari 27.2. All 18 runs preserved the four pages through the pause and finished the additional edits. The table shows medians. Idle CPU is the percentage of one core during the 30-second pause. Total CPU covers the initial work, pause and resumed editing.
 
 | App | Active memory | Idle memory | Idle CPU | Resumed memory | Total CPU time |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Browsy 0.1.6 | 397.1 MiB | 350.6 MiB | 2.27% | 385.0 MiB | 8.01 s |
-| Chrome 159 | 478.0 MiB | 505.9 MiB | 4.72% | 413.0 MiB | 9.54 s |
-| Safari 27.2 | 394.0 MiB | 508.4 MiB | 0.45% | 509.0 MiB | 11.87 s |
+| Browsy 0.1.7 | 391.4 MiB | 348.5 MiB | 3.37% | 383.4 MiB | 12.43 s |
+| Chrome 159 | 477.9 MiB | 509.3 MiB | 6.38% | 414.8 MiB | 12.74 s |
+| Safari 27.2 | 291.8 MiB | 365.2 MiB | 0.66% | 387.2 MiB | 15.85 s |
 
-Browsy used less memory during the pause and less total CPU time than Chrome in all six rounds. The median paired differences were 31% less memory during the pause and 20% less CPU time overall. Browsy used 10% less CPU time during the initial 312 actions, 53% less during the pause and 3% less once editing resumed.
+Browsy used less memory than Chrome during the pause in all six rounds and less total CPU time in five. The median paired differences were 31% less memory during the pause and 9% less CPU time overall. The first 312 actions took 2% more CPU time and 4% longer in Browsy. During the pause, Browsy used 51% less CPU time. It used 18% less once editing resumed.
 
-The memory gap narrowed to 7% by the end of the pause. At 30 seconds the median footprint was 348.8 MiB for Browsy, 374.2 MiB for Chrome and 504.9 MiB for Safari. The pause median covers the entire interval. The last sample uses one reading per round.
+The memory gap narrowed to 2% by the end of the pause. At 30 seconds the median footprint was 347.0 MiB for Browsy, 351.4 MiB for Chrome and 365.9 MiB for Safari. The pause median covers the entire interval. The last sample uses one reading per round. Each percentage compares the two apps **in the same round**, then takes the median of those six percentages.
 
-Relative to Safari, Browsy used 31% less memory during the pause and 28% less total CPU time, winning both measures in all six rounds. Safari used the least CPU during the pause in every round. Browsy used 3% more memory during the initial work.
+Compared with Safari, Browsy used 5% less memory during the pause and 24% less total CPU time. Safari used the least CPU during the pause in each round. Browsy used 34% more memory than Safari during the initial work.
 
-A download failed during setup of the fourth order. We repeated that order on a fresh Mac and kept the other five orders unchanged. The [0.1.5 measurements](comparison-015-tabs.json) use the same four-tab task.
+The [desktop run](https://github.com/josancamon19/browsy-releases/actions/runs/49757729351) kept the first complete measurement of each order. In the first order, an external sampler reading reached its 120 ms limit in [attempt one](https://github.com/josancamon19/browsy-releases/actions/runs/49757729351/job/153284649630) and [attempt two](https://github.com/josancamon19/browsy-releases/actions/runs/49757729351/job/153303407202). The meter could not verify the app executable on its first Browsy reading in [attempt three](https://github.com/josancamon19/browsy-releases/actions/runs/49757729351/job/153308359995) or in [the initial fifth order](https://github.com/josancamon19/browsy-releases/actions/runs/49757729351/job/153284649038). We discarded each incomplete session and repeated its entire order on a fresh Mac. The other four orders stayed unchanged. The [0.1.6](comparison-016-tabs.json) and [0.1.5](comparison-015-tabs.json) measurements use the same task.
 
 Select `tabs` in the same workflow. It tests the installed Browsy release, Chrome and Safari on separate fresh sessions from the TypeScript comparison. Leave **Check one round** off for results. Enabling that option runs the first order for diagnostics only, without producing a report.
 

@@ -13,15 +13,23 @@ const fixture=createServer((req,res)=>{
   if (journal) journalRequests++;
   if (req.url.startsWith('/chrome-')) chromeRequests++;
   if (req.url.startsWith('/arc-')) arcRequests++;
+  if (req.url==='/watch/title' || req.url==='/watch/route') {
+    // Don't let the browser coalesce the two changes into one refresh.
+    const path=join(directory,req.url.endsWith('/title')?'watch-title':'watch-route');
+    until(()=>readFile(path,'utf8'),'native row before '+req.url,6000)
+      .then(()=>res.writeHead(204,{'Cache-Control':'no-store'}).end(),()=>res.writeHead(408).end());
+    return;
+  }
   if (req.url==='/watch') {
     // A background site can change its title and route long after the
     // browser has finished loading it. No window or tab swap is involved.
     res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'});
     res.end(`<!doctype html><title>Pending build</title><script>
-      setTimeout(()=>{
-        history.pushState(null,'','/builds/123');
+      addEventListener('load',async()=>{
+        if(!(await fetch('/watch/title')).ok)return;
         document.title='Finished build';
-      },350);
+        if((await fetch('/watch/route')).ok)history.pushState(null,'','/builds/123');
+      },{once:true});
     </script>`);
     return;
   }

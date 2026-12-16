@@ -66,9 +66,9 @@
         <tbody>@@TABS_ROWS@@</tbody>
       </table>
       <p class="note">Idle RAM is the median memory used during the pause. Idle CPU is a share of one core. Total CPU time includes all 456 actions, opening three more tabs, the pause and the checks.</p>
-      <p>Compared with Chrome, Browsy @@TABS_BROWSY@@ used @@TABS_MEMORY_DELTA@@ during the pause and @@TABS_CPU_DELTA@@ across the full task. Compared with Safari, it used @@TABS_SAFARI_MEMORY@@ during the pause and @@TABS_SAFARI_CPU@@ across the full task.</p>
-      <p class="note">Memory use can change during a pause. @@TABS_END@@</p>
-      <p>Against Chrome, Browsy used @@TABS_ACTIVE_CPU@@ for the first 312 actions. @@TABS_IDLE_LEADER@@ used the least CPU during the pause.</p>
+      <p>We compared the browsers in each round and took the median of the six differences. Compared with Chrome, Browsy @@TABS_BROWSY@@ used @@TABS_MEMORY_DELTA@@ during the pause and @@TABS_CPU_DELTA@@ across the full task. Compared with Safari, it used @@TABS_SAFARI_MEMORY@@ during the pause and @@TABS_SAFARI_CPU@@ across the full task.</p>
+      <p class="note">@@TABS_END@@ At that point Browsy used @@TABS_END_DELTA@@.</p>
+      <p>Against Chrome, Browsy used @@TABS_ACTIVE_CPU@@ for the first 312 actions. @@TABS_IDLE_LEADER@@</p>
       <details class="phases">
         <summary>Compare memory and CPU time by phase</summary>
         <table class="footprints">
@@ -83,14 +83,14 @@
           <tbody>@@TABS_TRIALS@@</tbody>
         </table>
         <p class="note">Each local page had a 680 × 500 work area. The pages waited for a server response during the pause, which can affect how browsers manage background tabs. We left the browser’s default startup tabs and window size alone. Timing started after the first page had settled for 20 seconds.</p>
-        <p class="note">The percentages compare the two apps within each round, then take the median difference. We ran every browser order once on Apple silicon with macOS @@TABS_MAC@@, Browsy @@TABS_BROWSY@@, Chrome @@TABS_CHROME@@ and Safari @@TABS_SAFARI@@. <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-tabs.json">View all readings</a>.</p>
+        <p class="note">Each browser order appears once in the six valid rounds. We tested on Apple silicon with macOS @@TABS_MAC@@, Browsy @@TABS_BROWSY@@, Chrome @@TABS_CHROME@@ and Safari @@TABS_SAFARI@@. <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-tabs.json">View all readings</a>.</p>
       </details>
     </section>
-    <section>
-      <h2>@@ARC_SAVING@@% less memory than ArcCore</h2>
-      <p>We also ran the 180 edits on an M1 Max with the engine inside Arc. Browsy @@MEASURED@@ used less memory in all four rounds. The difference against Chrome 159 was @@LOCAL_DELTA@@%. This test excludes Arc’s desktop interface, account and sync.</p>
+    <section id="typescript">
+      <h2>180 TypeScript edits on an M1 Max</h2>
+      <p>@@TYPE_MEMORY@@ ArcCore excludes Arc’s desktop interface, account and sync.</p>
       <table>
-        <caption>Median of four runs per browser, same viewport</caption>
+        <caption>Four runs per browser at the same viewport size. Percentages compare medians.</caption>
         <thead><tr><th scope="col">Browser</th><th scope="col">Memory</th><th scope="col">CPU time</th><th scope="col">Elapsed</th></tr></thead>
         <tbody>@@WORK@@</tbody>
       </table>
@@ -107,12 +107,31 @@
       <details class="pages">
         <summary>Compare each site on its own</summary>
         <p>@@SITE_COMPARE@@ @@FIRST_PAINT@@ We opened each site in a fresh profile and measured the whole browser for ten seconds.</p>
-        <table>
-          <caption>Median memory in MiB with one site open, four runs per browser</caption>
-          <thead><tr><th scope="col">Site</th><th scope="col">Browsy</th><th scope="col">Chrome 159</th><th scope="col">ArcCore</th></tr></thead>
-          <tbody>@@SITE_ROWS@@</tbody>
-        </table>
-        <p class="note">We checked the page address, response, document size and paint timings. Sites can load different resources between visits. Tracing and network conditions also affect these results. <a href="/trials/">Explore CPU time, first paint and individual runs</a>.</p>
+        <fieldset class="metrics">
+          <legend>One page open · Median of four runs</legend>
+          <input type="radio" name="page-metric" id="site-memory" checked>
+          <label for="site-memory">Memory</label>
+          <input type="radio" name="page-metric" id="site-cpu">
+          <label for="site-cpu">CPU time</label>
+          <input type="radio" name="page-metric" id="site-paint">
+          <label for="site-paint">First paint</label>
+          <table class="site-data memory">
+            <caption>Median memory in MiB</caption>
+            <thead><tr><th scope="col">Site</th><th scope="col">Browsy</th><th scope="col">@@SITE_CHROME@@</th><th scope="col">ArcCore</th></tr></thead>
+            <tbody>@@SITE_ROWS@@</tbody>
+          </table>
+          <table class="site-data cpu">
+            <caption>Median CPU time in seconds</caption>
+            <thead><tr><th scope="col">Site</th><th scope="col">Browsy</th><th scope="col">@@SITE_CHROME@@</th><th scope="col">ArcCore</th></tr></thead>
+            <tbody>@@SITE_CPU_ROWS@@</tbody>
+          </table>
+          <table class="site-data paint">
+            <caption>Median time to first contentful paint in milliseconds</caption>
+            <thead><tr><th scope="col">Site</th><th scope="col">Browsy</th><th scope="col">@@SITE_CHROME@@</th><th scope="col">ArcCore</th></tr></thead>
+            <tbody>@@SITE_PAINT_ROWS@@</tbody>
+          </table>
+        </fieldset>
+        <p class="note">We checked the page address, response, document size and paint timings. Sites can load different resources between visits. Tracing and network conditions also affect these results. <a href="/trials/">Explore individual runs</a>.</p>
       </details>
     </section>
     <section>
@@ -121,20 +140,20 @@
       <p class="note">We tested signed out. <a href="https://resources.arc.net/hc/en-us/articles/44413577819159-Arc-Sunset-Frequently-Asked-Questions">Arc and Dia use accounts during setup</a>, so we have no full-app result for either browser.</p>
     </section>
     <section>
-      <h2>Where Chrome was faster</h2>
-      <p>Speedometer 3.1 measures how quickly web apps respond to interactions. Chrome 159 had the highest score and used less memory than Browsy @@MEASURED@@ in this test.</p>
+      <h2>Web app responsiveness</h2>
+      <p>Speedometer 3.1 measures how quickly web apps respond to interactions. @@SPEED_LEAD@@ Browsy @@MEASURED@@ used @@SPEED_MEMORY@@.</p>
       <table>
-        <caption>Speedometer 3.1, four rounds per browser</caption>
+        <caption>Speedometer 3.1 medians across four rounds. Higher scores are better.</caption>
         <thead><tr><th scope="col">Browser</th><th scope="col">Memory</th><th scope="col">CPU time</th><th scope="col">Score</th></tr></thead>
         <tbody>@@SPEED@@</tbody>
       </table>
     </section>
     <section class="method">
       <h2>How we measured on the M1 Max</h2>
-      <p>We ran one browser at a time on macOS 15.7.3 in December 2026 for the tests with ArcCore, public pages and Speedometer. Each used a fresh profile, hardware acceleration and a 1,195 × 859 offscreen page. We rotated the order and used the median of four runs.</p>
+      <p>On @@MEASURED_DATE@@ (UTC), we ran one browser at a time on macOS 15.7.3. For TypeScript, the coding sites and Speedometer, each used a fresh profile, hardware acceleration and a 1,195 × 859 offscreen page. We rotated the order and compared the medians of four runs.</p>
       <p>After four warm-up edits, the TypeScript worker converted 36 variants of a 260-function file to JavaScript five times each. It generated source maps and checked the output of every edit. The test excludes project-wide type checking, loading and warm-up.</p>
       <p>Memory is the median physical footprint of the browser and its child processes during the work. CPU time includes user and kernel time. Your results will vary with the hardware, pages and other apps running.</p>
-      <p>Browsy @@MEASURED@@ used framework 159.1.101.63. Chrome and ArcCore both ran version 159.0.8154.59. The full data also includes Chrome 144.0.7559.97.</p>
+      <p>Browsy @@MEASURED@@ used framework @@MEASURED_ENGINE@@. We tested Chrome @@MEASURED_CHROME@@, ArcCore @@MEASURED_ARC@@ and Chrome @@OLDER_CHROME@@.</p>
       <a class="performance-data" href="/trials/">Explore the M1 Max runs <span aria-hidden="true">→</span></a>
       <p><a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison.md">Reproduce the tests</a> · <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-trials.json">View the raw results</a></p>
     </section>

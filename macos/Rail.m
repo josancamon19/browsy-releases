@@ -613,9 +613,9 @@ static void configureRow(BrowsyRow *button,NSString *kind,NSString *name,NSStrin
     }
     return NO;
 }
-// Page titles and loading indicators do not affect row geometry. Keep
-// live tab indices only while their order and bindings are unchanged.
-- (BOOL)canRefreshTabLabels:(NSDictionary *)view {
+// A navigation can leave the same live row in place. Reuse its index only
+// after the model has resolved saved links, favorites and live tab order.
+- (BOOL)canRefreshLiveTabs:(NSDictionary *)view {
     if (_layingOut || _dragSource || ![_view[@"selection"] isEqual:view[@"selection"]] ||
         ![_view[@"selected_item"] isEqual:view[@"selected_item"]] ||
         ![_view[@"selected_saved"] isEqual:view[@"selected_saved"]] ||
@@ -625,7 +625,7 @@ static void configureRow(BrowsyRow *button,NSString *kind,NSString *name,NSStrin
     if (from.count!=to.count) return NO;
     for (NSUInteger i=0;i<to.count;i++) {
         NSDictionary *a=from[i], *b=to[i];
-        if (![a[@"tab"] isEqual:b[@"tab"]] || ![a[@"url"] isEqual:b[@"url"]]) return NO;
+        if (![a[@"tab"] isEqual:b[@"tab"]]) return NO;
     }
     return YES;
 }
@@ -641,14 +641,16 @@ static void configureRow(BrowsyRow *button,NSString *kind,NSString *name,NSStrin
     else if ([_view isEqual:next]) {
         [self updateWindows:windows];
         return;
-    } else if ([self canRefreshTabLabels:next]) {
+    } else if ([self canRefreshLiveTabs:next]) {
         _view=next;
         [self updateWindows:windows];
         for (BrowsyRow *button in _buttons) {
             if (![button.kind isEqual:@"tab"]) continue;
             NSDictionary *item=next[@"tabs"][button.tabIndex];
+            // Dragging, saving and drawing all read the current button item.
             if (![button.title isEqual:item[@"name"]] ||
-                ![button.item[@"loading"] isEqual:item[@"loading"]])
+                ![button.item[@"loading"] isEqual:item[@"loading"]] ||
+                ![button.item[@"url"] isEqual:item[@"url"]])
                 configureRow(button,@"tab",item[@"name"],nil,item);
         }
         return;

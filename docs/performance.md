@@ -1,5 +1,44 @@
 # Sidebar performance on Apple silicon
 
+## Updating busy tabs in Browsy 0.1.8
+
+A new mail count can change a page title without changing what the sidebar should show. Browsy keeps the saved label on a pinned page. For an ordinary web page it can update the title by tab ID. Both paths avoid serializing the other tabs when only titles changed. The browser still asks the Rust model to resolve changes in address, loading state, order, selection and saved pages.
+
+We ran the previous and new paths on one GitHub-hosted Apple silicon Mac in the order before, after, after, before. The table shows both run medians in milliseconds. Each run recorded 40 changes per case after one warm-up. It used 5,000 saved links, two local browser tabs and 100 generated tab records. The generated records did not open web pages.
+
+| Native operation | Before, ms | After, ms |
+| --- | ---: | ---: |
+| Read 100 unchanged records | 0.0423, 0.0385 | 0.0388, 0.0383 |
+| Refresh a pinned inbox title | 0.5226, 0.4726 | 0.0625, 0.0581 |
+| Refresh an ordinary web title | 0.6309, 0.5451 | 0.0936, 0.0869 |
+| Update a visible row’s address | 0.0775, 0.0744 | 0.0148, 0.0146 |
+| Update an offscreen row’s address | 0.0830, 0.0779 | 0.0109, 0.0098 |
+
+The first three rows time the full native refresh from reading the generated records through updating AppKit. The two title cases made 160 requests for the entire model view before the change and zero afterward. The last two rows use two live records and time AppKit **after** the Rust reply. Keeping the same title and changing only the address used to rebuild the sidebar on every update. All 160 of those updates now preserve the layout. Navigation into or away from a saved page still moves the row.
+
+To repeat the comparison, run `make bench` in a clean checkout of 0.1.8. For the baseline use the same harness and replace the `titlesOnly ? retitle(rail,previous,edits) : nil` expression in `macos/Browser.m` with `nil`. Leave the test counters in place. Use the 0.1.7 version of `macos/Rail.m`. The tests also check duplicate addresses, blank and internal titles, button destinations and restored scroll positions. The times exclude page loading and display refresh.
+
+## Browsy 0.1.7
+
+On December 16, 2026, we ran the [released source](https://github.com/josancamon19/browsy-releases/tree/v0.1.7) on an M1 Max with macOS 15.7.3. The table shows the range of results across three runs of the same native sidebar test, one each during `make verify`, `make verify-clean` and `make bench`. Each run used a disposable profile with 5,000 saved links.
+
+| Action | Samples per run | Median | 95th percentile |
+| --- | ---: | ---: | ---: |
+| Click to confirmed tab selection | 20 | 4.22–5.39 ms | 8.62–12.61 ms |
+| Click with a pending window update | 20 | 4.55–4.97 ms | 9.43–11.40 ms |
+| Expand the 5,000-link folder, including save | 10 | 10.09–10.25 ms | 10.65–11.39 ms |
+| Redraw the sidebar into a bitmap | 20 | 0.77–0.84 ms | 0.83–0.96 ms |
+| Lay out the sidebar during a height change | 60 | 0.11 ms | 0.35 ms |
+| Lay out the sidebar during a divider drag | 60 | 0.16 ms | 0.17–0.18 ms |
+
+The selection test checks both the browser’s active tab and the sidebar highlight. The layout timings cover the native controls. Web page rendering and display refresh happen separately. In seven navigations to a local page with 1,000 lines of code, the median time to first contentful paint was 32 ms.
+
+Both verification runs also checked two windows with the sidebar expanded and after a collapsed restart. Each run recorded 120 geometry checks and zero tab reads over 120 resize steps. A separate [browser test](../tests/e2e/resize.mjs) kept drafts in both windows, clicked the edges and center of each page and restored the viewport after full screen and minimization.
+
+See the [browser comparisons](comparison.md) for whole-app memory and CPU measurements.
+
+## Earlier sidebar changes
+
 The December 15, 2026 run compared two builds before and after the sidebar changes on an M1 Max running macOS 15.7.3. Both builds used the same arm64 engine, local pages, and signed-out background windows. Tests ran one browser at a time. These figures depend on other activity on the Mac and cover the sidebar only.
 
 | Median elapsed time | Before | After |

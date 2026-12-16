@@ -6,9 +6,8 @@ import {fileURLToPath} from 'node:url';
 import {measuredRelease,prepare} from './comparison-view.mjs';
 import {desktopReport} from './desktop-report.mjs';
 import {desktopTabsReport} from './desktop-tabs-report.mjs';
-import {median} from '../tests/compare/results.mjs';
+import {median,order} from '../tests/compare/results.mjs';
 
-const {version:measured,revision:release}=measuredRelease;
 const sec=ms=>(ms/1000).toFixed(2)+' s';
 const mib=value=>value.toFixed(1)+' MiB';
 
@@ -23,62 +22,152 @@ export function bars(items,format) {
   }).join('\n');
 }
 
-export function performanceCopy(report) {
+// The viewer accepts subsets and pilot runs. The public comparison requires
+// the complete export, including the two tab workloads linked from the page.
+const workloads={
+  tabs:['Four tabs'],project:['Open project'],compiler:['TypeScript'],speedometer:['Speedometer 3.1'],
+  sites:['Rust Vec','React Learn','GitHub source','Rust Playground','MDN Array.map'],
+};
+const metrics={
+  tabs:['firstReadyMs','startupCpuMs','singleMiB','activeMs','activeCpuMs','activeMiB','activePeakMiB',
+    'p95LagMs','paintMs','idleMiB','idleCpuMs','idleCorePct','finalMiB','resumeMs','resumeCpuMs',
+    'resumeMiB','resumeP95LagMs','finishedCpuMs'],
+  project:['loadMs','loadCpuMs','peakMiB','settleCpuMs','idleMiB','idleCpuMs','idleCorePct',
+    'editCpuMs','editMs','editMiB','p95LagMs','wholeCpuMs'],
+  compiler:['ms','cpuMs','medianMiB','peakMiB','compileMs','p95FrameMs'],
+  speedometer:['ms','cpuMs','medianMiB','peakMiB','score','editorMs'],
+  sites:['ms','cpuMs','medianMiB','peakMiB','paintMs','largestMs','bytes','requests'],
+};
+
+function completeComparison(report,expected) {
   const {revision,chip,macOS,engines,rounds,comparator,jobs}=prepare(report);
-  assert.equal(revision,release);
+  assert.equal(revision,expected.revision);
+  assert.equal(engines[0].name,'Browsy '+expected.version);
   assert.equal(chip,'Apple M1 Max');
   assert.equal(macOS,'15.7.3');
   assert.equal(rounds,4);
   assert.equal(comparator,1);
-  assert.deepEqual(engines.map(b=>b.version),['Engine '+measuredRelease.engine,'144.0.7559.97','159.0.8154.59','159.0.8154.59']);
-  const typescript=jobs.find(j=>j.mode==='compiler' && j.name==='TypeScript');
-  const speedometer=jobs.find(j=>j.mode==='speedometer' && j.name==='Speedometer 3.1');
-  const value=(job,name,index)=>job.metrics.find(m=>m.key===name).series[index].median;
-  const memory=i=>value(typescript,'medianMiB',i);
-  const saved=100*(1-memory(0)/memory(2));
-  // Revisit the surrounding copy if the numbers change. The smaller memory
-  // reading needs to hold up across all four runs, not just the median.
-  assert.equal(Math.round(saved),14);
-  const runs=typescript.metrics.find(m=>m.key==='medianMiB').series;
-  assert.ok(runs[0].max<runs[2].min && runs[0].max<runs[3].min);
-  const names=['Browsy','Chrome 144','Chrome 159','ArcCore'];
-  const projects=jobs.filter(j=>j.mode==='project');
+  assert.deepEqual(engines.map(b=>b.version),['Engine '+expected.engine,'144.0.7559.97','159.0.8154.59','159.0.8154.59']);
+  const sequence=Array.from({length:rounds},(_,i)=>
+    order(report.browsers,i).map(b=>[b.name,i+1])).flat();
+  assert.deepEqual(report.tests.map(t=>t.mode==='tabs' && t.warm?'restart':t.mode).sort(),
+    ['compiler','project','restart','sites','speedometer','tabs']);
+  let trials=0;
+  for(const t of report.tests) {
+    assert.deepEqual(Object.keys(t.measurements),workloads[t.mode]);
+    assert.deepEqual(t.columns,['browser','round',...metrics[t.mode]]);
+    if(t.mode==='tabs') {
+      assert.deepEqual([t.idleSeconds,t.preparationSeconds,t.settleSeconds],t.warm?[120,150,20]:[15,0,20]);
+      assert.ok(Number.isSafeInteger(t.initialViewportMismatches) && t.initialViewportMismatches>=0 &&
+        t.initialViewportMismatches<=sequence.length*4);
+    }
+    for(const rows of Object.values(t.measurements)) {
+      assert.deepEqual(rows.map(r=>r.slice(0,2)),sequence,'Expected balanced browser order');
+      trials+=rows.length;
+    }
+  }
+  assert.equal(trials,160);
+  for(const job of jobs) for(const {key,series} of job.metrics) {
+    if(key.endsWith('MiB') || key==='ms' || key==='score' || (job.mode==='sites' && key==='paintMs'))
+      assert.ok(series.every(s=>s.min>0),'Invalid '+key+' for '+job.name);
+  }
+  return {jobs,names:['Browsy',engines[1].name,engines[2].name,'ArcCore']};
+}
+
+// Offscreen percentages compare the medians, unlike the paired desktop tests.
+function saving(series,other) {
+  const base=series[other].median;
+  const delta=100*(base-series[0].median)/base;
+  return Math.sign(delta)*Math.round(Math.abs(delta)) || 0;
+}
+
+function memoryAgainst(percent,name,short=false) {
+  if(!percent)return 'about as much memory as '+name;
+  return Math.abs(percent)+'% '+(percent>0?'less':'more')+(short?'':' memory')+' than '+name;
+}
+
+function compilerCopy(runs,measured,opponent,chrome,arc) {
+  const intro='Browsy '+measured+' used ';
+  if(!chrome && !arc)return intro+'about as much memory as ArcCore and '+opponent+'.';
+  const compare=memoryAgainst(arc,'ArcCore')+' and '+memoryAgainst(chrome,opponent,true);
+  const count=(other,sign)=>runs[0].values.filter((v,i)=>sign*(runs[other].values[i]-v)>0).length;
+  const sentence=intro+compare+'. ';
+  for(const sign of [1,-1]) {
+    if(count(2,sign)===4 && count(3,sign)===4)
+      return sentence+'It used '+(sign>0?'less':'more')+' memory than both in all four rounds.';
+  }
+  return sentence+'Browsy used less memory in '+count(3,1)+' of 4 rounds against ArcCore and '+
+    count(2,1)+' of 4 against '+opponent+'.';
+}
+
+function pageSummary(pages,chrome,metric) {
+  const memory=metric==='medianMiB';
+  const reading=s=>memory?Number(s.median.toFixed(1)):Math.round(s.median);
+  const lower=(a,b)=>pages.filter(r=>reading(r[a])<reading(r[b])).length;
+  const browsy=lower(0,2),other=lower(2,0);
+  const count=Math.max(browsy,other);
+  const subject='Browsy and '+chrome;
+  if(!count)return subject+' had the same median '+(memory?'memory use':'first contentful paint time')+
+    ' on all five pages at the precision shown.';
+  const coverage=count===5?'all five pages':['','one','two','three','four'][count]+' of five pages';
+  const [winner,opponent]=browsy>other?['Browsy',chrome]:[chrome,'Browsy'];
+  const tied=browsy===other;
+  const action=memory?'used less memory'+(tied?'':' than '+opponent):'reached first contentful paint sooner';
+  return (tied?subject+' each':winner)+' '+action+' on '+coverage+'.';
+}
+
+function scoreSummary(names,scores) {
+  // A difference invisible in the table should not produce a headline win.
+  const shown=scores.map(s=>Number(s.median.toFixed(2)));
+  const highest=Math.max(...shown);
+  const leaders=names.filter((_,i)=>shown[i]===highest);
+  if(leaders.length===1)return leaders[0]+' had the highest median score.';
+  if(leaders.length===names.length)return 'All four median scores tied at two decimal places.';
+  return new Intl.ListFormat('en').format(leaders)+' tied for the highest median score at two decimal places.';
+}
+
+export function performanceCopy(report,expected=measuredRelease) {
+  const {jobs,names}=completeComparison(report,expected);
+  const measured=expected.version;
+  const typescript=jobs.find(j=>j.mode==='compiler');
+  const speedometer=jobs.find(j=>j.mode==='speedometer');
+  const series=(job,key)=>job.metrics.find(m=>m.key===key).series;
+  const value=(job,key,index)=>series(job,key)[index].median;
+  const runs=series(typescript,'medianMiB');
+  const saved=saving(runs,2),arc=saving(runs,3);
   const sites=jobs.filter(j=>j.mode==='sites');
-  assert.deepEqual(projects.map(j=>j.name),['Open project']);
-  assert.deepEqual(sites.map(j=>j.name),['Rust Vec','React Learn','GitHub source','Rust Playground','MDN Array.map']);
-  const project=projects[0];
+  const project=jobs.find(j=>j.mode==='project');
   const projectRows=[0,2,3].map(i=>{
     const reading=key=>value(project,key,i);
     return '<tr><th scope="row">'+names[i]+'</th><td>'+mib(reading('idleMiB'))+
       '</td><td>'+mib(reading('editMiB'))+'</td><td>'+sec(reading('wholeCpuMs'))+'</td></tr>';
   });
-  const pageRows=sites.map(job=>{
-    const readings=[0,2,3].map(i=>'<td>'+value(job,'medianMiB',i).toFixed(1)+'</td>');
+  const pageRows=(key,format)=>sites.map(job=>{
+    const readings=[0,2,3].map(i=>'<td>'+format(value(job,key,i))+'</td>');
     return '<tr><th scope="row">'+job.name+'</th>'+readings.join('')+'</tr>';
-  });
-  const faster=(metric,a,b)=>sites.filter(job=>value(job,metric,a)<value(job,metric,b)).length;
-  const coverage=n=>n===sites.length?'all five pages':['none','one','two','three','four'][n]+' of five pages';
-  const count=faster('medianMiB',0,2);
-  const coding=count?'Browsy used less memory than Chrome 159 on '+coverage(count)+'.':
-    'Chrome 159 matched or beat Browsy’s memory use on all five pages.';
-  const b=faster('paintMs',0,2),c=faster('paintMs',2,0);
-  const paint=b===c?'Browsy and Chrome 159 each reached first contentful paint sooner on the same number of pages.':
-    (b>c?'Browsy':'Chrome 159')+' reached first contentful paint sooner on '+coverage(Math.max(b,c))+'.';
-  const rows=(job,last)=>[0,3,2].map(i=>{
+  }).join('\n');
+  const pages=key=>pageSummary(sites.map(job=>series(job,key)),names[2],key);
+  const rows=(job,last,indices)=>indices.map(i=>{
     const read=key=>value(job,key,i);
     const result=last==='score'?read(last).toFixed(2):sec(read(last));
     return `<tr><th scope="row">${names[i]}</th><td>${mib(read('medianMiB'))}</td><td>${sec(read('cpuMs'))}</td><td>${result}</td></tr>`;
   }).join('\n');
-  const gap=Math.abs(value(typescript,'ms',0)-value(typescript,'ms',2));
-  const arc=100*(1-memory(0)/memory(3));
-  assert.ok(gap<50 && arc>0);
-  const score=i=>value(speedometer,'score',i);
-  assert.ok(score(2)>Math.max(score(0),score(3)));
-  assert.ok(value(speedometer,'medianMiB',2)<value(speedometer,'medianMiB',0));
+  const dates=jobs.map(j=>j.timestamp).sort();
+  const format=new Intl.DateTimeFormat('en-US',{dateStyle:'long',timeZone:'UTC'});
+  const [engine,older,chrome,arcCore]=report.browsers.map(b=>b.version);
   return {
-    MEASURED:measured,LOCAL_DELTA:Math.round(saved),ARC_SAVING:Math.round(arc),
-    WORK:rows(typescript,'ms'),SPEED:rows(speedometer,'score'),
-    PROJECT_ROWS:projectRows.join('\n'),SITE_ROWS:pageRows.join('\n'),SITE_COMPARE:coding,FIRST_PAINT:paint,
+    MEASURED:measured,LOCAL_DELTA:saved,ARC_SAVING:arc,
+    MEASURED_DATE:format.formatRange(new Date(dates[0]),new Date(dates.at(-1))),
+    MEASURED_ENGINE:engine,MEASURED_CHROME:chrome,MEASURED_ARC:arcCore,OLDER_CHROME:older,
+    TYPE_MEMORY:compilerCopy(runs,measured,names[2],saved,arc),
+    SPEED_LEAD:scoreSummary(names,series(speedometer,'score')),
+    SPEED_MEMORY:memoryAgainst(saving(series(speedometer,'medianMiB'),2),names[2]),
+    WORK:rows(typescript,'ms',[0,3,2]),SPEED:rows(speedometer,'score',[0,3,2,1]),
+    PROJECT_ROWS:projectRows.join('\n'),SITE_CHROME:names[2],
+    SITE_ROWS:pageRows('medianMiB',n=>n.toFixed(1)),
+    SITE_CPU_ROWS:pageRows('cpuMs',n=>(n/1000).toFixed(2)),
+    SITE_PAINT_ROWS:pageRows('paintMs',Math.round),
+    SITE_COMPARE:pages('medianMiB'),FIRST_PAINT:pages('paintMs'),
   };
 }
 
@@ -133,6 +222,15 @@ function relative({percent},metric) {
   return Math.abs(percent)+'% '+(percent>0?'less ':'more ')+metric;
 }
 
+function idleLeader(medians) {
+  const shares=medians.map(row=>Number(row.idleCore.toFixed(2)));
+  const minimum=Math.min(...shares);
+  const leaders=medians.filter((_,i)=>shares[i]===minimum).map(row=>row.name.split(' ')[0]);
+  if(leaders.length===1)return leaders[0]+' had the lowest median CPU use during the pause.';
+  if(leaders.length===medians.length)return 'All three browsers tied for idle CPU at the precision shown.';
+  return leaders.join(' and ')+' tied for the lowest idle CPU at the precision shown.';
+}
+
 export function desktopTabsCopy(report) {
   const {medians,chrome,safari,data}=desktopTabsMetrics(report);
   const {versions,macOS}=report;
@@ -150,10 +248,11 @@ export function desktopTabsCopy(report) {
     TABS_BROWSY:versions.Browsy,TABS_MAC:macOS,TABS_CHROME:versions.Chrome,TABS_SAFARI:versions.Safari,
     TABS_ROWS:rows.join('\n'),TABS_TRIALS:trials.join('\n'),TABS_FOOTPRINTS:footprints.join('\n'),
     TABS_END:'At 30 seconds, median memory was '+end[0]+' for Browsy, '+end[1]+' for Chrome and '+end[2]+' for Safari.',
+    TABS_END_DELTA:memoryAgainst(chrome.endMemory.percent,'Chrome'),
     TABS_MEMORY_DELTA:relative(chrome.memory,'memory'),TABS_CPU_DELTA:relative(chrome.cpu,'CPU time'),
     TABS_SAFARI_MEMORY:relative(safari.memory,'memory'),TABS_SAFARI_CPU:relative(safari.cpu,'CPU time'),
     TABS_ACTIVE_CPU:relative(chrome.activeCPU,'CPU time'),
-    TABS_IDLE_LEADER:medians.reduce((a,b)=>a.idleCore<b.idleCore?a:b).name.split(' ')[0],
+    TABS_IDLE_LEADER:idleLeader(medians),
   };
 }
 
