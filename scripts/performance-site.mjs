@@ -23,7 +23,7 @@ export function bars(items,format) {
   }).join('\n');
 }
 
-export function performanceCopy(report,version) {
+export function performanceCopy(report) {
   const {revision,chip,macOS,engines,rounds,comparator,jobs}=prepare(report);
   assert.equal(revision,release);
   assert.equal(chip,'Apple M1 Max');
@@ -47,40 +47,75 @@ export function performanceCopy(report,version) {
     const result=last==='score'?read(last).toFixed(2):sec(read(last));
     return `<tr><th scope="row">${names[i]}</th><td>${mib(read('medianMiB'))}</td><td>${sec(read('cpuMs'))}</td><td>${result}</td></tr>`;
   }).join('\n');
-  const title=`${Math.round(saved)}% less memory than Chrome 159`;
   const gap=Math.abs(value(typescript,'ms',0)-value(typescript,'ms',2));
   const arc=100*(1-memory(0)/memory(3));
-  assert.ok(gap<50 && arc>0 && value(speedometer,'score',0)<value(speedometer,'score',2));
+  assert.ok(gap<50 && arc>0);
+  const score=i=>value(speedometer,'score',i);
+  assert.ok(score(2)>Math.max(score(0),score(3)));
+  assert.ok(value(speedometer,'medianMiB',2)<value(speedometer,'medianMiB',0));
   return {
-    MEASURED:measured,TITLE:title,
-    HIGHLIGHT:version===measured?`<strong>${Math.round(saved)}% less memory</strong> than Chrome 159 in our TypeScript test`:
-      `Browsy ${measured} used <strong>${Math.round(saved)}% less memory</strong> than Chrome 159 in our TypeScript test`,
-    GAP:Math.round(gap),ARC_SAVING:Math.round(arc),
-    MEMORY_BARS:bars([0,3,2].map(i=>({name:names[i],value:memory(i)})),mib),
+    MEASURED:measured,LOCAL_DELTA:Math.round(saved),ARC_SAVING:Math.round(arc),
     WORK:rows(typescript,'ms'),SPEED:rows(speedometer,'score'),
   };
 }
 
-export function desktopCopy({rounds,...shared}) {
-  desktopReport(rounds.map((trials,i)=>({...shared,round:i+1,trials})));
-  const times=name=>rounds.map(round=>round.find(row=>row.name===name).elapsedMs);
-  const browsy=times('Browsy'),chrome=times('Chrome'),safari=times('Safari');
-  assert.ok(browsy.every((v,i)=>v<safari[i]));
-  assert.equal(chrome.filter((v,i)=>v<browsy[i]).length,4);
-  assert.ok(Math.abs(1-median(browsy)/median(chrome))<.01);
+// Each machine ran all three browsers. Pair differences on that machine
+// before taking a median so faster hosts do not get more weight.
+export function pairedMetrics({rounds,...common}) {
+  const checked=desktopReport(rounds.map((trials,i)=>({...common,round:i+1,trials})));
+  assert.equal(checked.freshDesktop,true,'Requires six complete, independent desktop runs');
+  const {Chrome,Safari}=checked.versions;
+  const names={Browsy:'Browsy',Chrome:'Chrome '+parseInt(Chrome,10),Safari:'Safari '+Safari};
+  const read=({name,resources,elapsedMs})=>({name:names[name],memory:resources.medianBytes/1048576,
+    cpu:resources.cpuMs,elapsed:elapsedMs});
+  const data=checked.rounds.map(trials=>Object.fromEntries(trials.map(t=>[t.name,read(t)])));
+  const metrics=['memory','cpu','elapsed'];
+  const medians=Object.entries(names).map(([key,name])=>Object.fromEntries([
+    ['name',name],...metrics.map(metric=>[metric,median(data.map(row=>row[key][metric]))]),
+  ]));
+  const compare=browser=>Object.fromEntries(metrics.map(metric=>{
+    const differences=data.map(row=>{
+      const baseline=row[browser][metric];
+      return (baseline-row.Browsy[metric])*100/baseline;
+    });
+    return [metric,{wins:differences.filter(p=>p>0).length,percent:Math.round(median(differences))}];
+  }));
+  return {medians,chrome:compare('Chrome'),safari:compare('Safari'),data};
+}
+
+export function foregroundCopy(report) {
+  const {medians,data,chrome,safari}=pairedMetrics(report);
+  const {versions,macOS}=report;
+  const draw=(metric,format)=>bars(medians.map(row=>({name:row.name,value:row[metric]})),format);
+  const opponent=medians[1].name;
+  const savings=chrome.memory.percent;
+  const positive=savings>0 && chrome.memory.wins>data.length/2;
+  const title=positive?savings+'% less memory than '+opponent:'Memory and speed on Mac';
+  const highlight=positive?'Browsy '+versions.Browsy+' used <strong>'+savings+'% less memory</strong> than '+
+    opponent+' in our TypeScript test':'Compare memory and speed with Chrome and Safari';
+  const times=n=>n===data.length?'all six rounds':n+' of six rounds';
+  const relative=(comparison,metric)=>{
+    if(!comparison.percent) return 'about the same '+metric;
+    return Math.abs(comparison.percent)+'% '+(comparison.percent>0?'less ':'more ')+metric;
+  };
+  const finish=({percent})=>percent?
+    'finished '+Math.abs(percent)+'% '+(percent>0?'sooner':'later'):'finished in about the same time';
+  const rows=data.flatMap((round,i)=>Object.entries(round).map(([name,test])=>
+    '<tr><th scope="row">'+(i+1)+' · '+name+'</th><td>'+test.memory.toFixed(1)+
+    '</td><td>'+(test.cpu/1000).toFixed(2)+'</td><td>'+(test.elapsed/1000).toFixed(2)+'</td></tr>'));
   return {
-    DESKTOP_MAC:shared.macOS,DESKTOP_CHROME:shared.versions.Chrome,
-    SAFARI:shared.versions.Safari,SAFARI_DELTA:Math.round(100*(1-median(browsy)/median(safari))),
-    DESKTOP_BARS:bars([
-      {name:'Browsy',value:median(browsy)},
-      {name:'Chrome '+parseInt(shared.versions.Chrome,10),value:median(chrome)},
-      {name:'Safari '+shared.versions.Safari,value:median(safari)},
-    ],sec),
+    HIGHLIGHT:highlight,RELEASE_TITLE:title,RELEASE_VERSION:versions.Browsy,
+    RELEASE_WINS:times(chrome.memory.wins),
+    RELEASE_MEMORY:draw('memory',mib),RELEASE_CPU:draw('cpu',sec),RELEASE_TIME:draw('elapsed',sec),
+    RELEASE_ROWS:rows.join('\n'),RELEASE_MAC:macOS,RELEASE_CHROME:versions.Chrome,RELEASE_SAFARI:versions.Safari,
+    RELEASE_CHROME_CPU:relative(chrome.cpu,'CPU time'),RELEASE_CHROME_TIME:finish(chrome.elapsed),
+    RELEASE_SAFARI_CPU:relative(safari.cpu,'CPU time'),RELEASE_SAFARI_TIME:finish(safari.elapsed),
+    RELEASE_SAFARI_MEMORY:relative(safari.memory,'memory'),
   };
 }
 
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
   const input=JSON.parse(await readFile('docs/comparison-trials.json','utf8'));
-  const desktop=JSON.parse(await readFile('docs/comparison-desktop.json','utf8'));
-  console.log(JSON.stringify({...performanceCopy(input,process.argv[2]),...desktopCopy(desktop)}));
+  const desktop=JSON.parse(await readFile('docs/comparison-release.json','utf8'));
+  console.log(JSON.stringify({...performanceCopy(input),...foregroundCopy(desktop)}));
 }

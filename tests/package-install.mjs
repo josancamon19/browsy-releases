@@ -51,6 +51,28 @@ try {
   // Use the real Launch Services URL path before starting the independent
   // debug profile. Both checks run on this disposable hosted desktop only.
   execFileSync(process.execPath,['tests/launch-services.mjs',target],{stdio:'inherit',timeout:300000});
+  // The current fixtures expect the settings and upgrade behavior in 0.1.4.
+  // The earlier published downloads still get both Launch Services checks.
+  if(!/^0\.1\.[0-3]$/.test(process.env.BROWSY_VERSION)) {
+    const tests=['browser','e2e/interface','e2e/upgrade','e2e/discard','e2e/resume',
+      'e2e/editor','e2e/privacy','e2e/notifications','e2e/cookies','e2e/chrome-history','e2e/resize'];
+    const failures=[];
+    for(const test of tests) {
+      console.log('Testing the installed copy with '+test);
+      try {
+        execFileSync(process.execPath,['tests/'+test+'.mjs'],{
+          stdio:'inherit',timeout:120000,env:{...process.env,BROWSY_E2E_APP:target}
+        });
+      } catch(error) {
+        // Each suite owns a separate temporary profile. An ordinary test
+        // failure should not hide later results. Abort on a timeout or crash.
+        if(!error.status) throw error;
+        failures.push(test);
+      }
+    }
+    run('codesign',['--verify','--strict','--deep','-R=identifier "com.browsy.desktop"',target]);
+    assert.deepEqual(failures,[],'Installed app checks failed for '+failures.join(', '));
+  }
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   const url='http://127.0.0.1:'+server.address().port+testPath;

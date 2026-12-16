@@ -16,7 +16,7 @@ image=${1:-"$root/dist/Browsy-arm64.dmg"}
 [[ $(stat -f %z "$image") -lt 2000000000 ]] || fail 'The download must be below 2 GB.'
 (cd "$(dirname "$image")" && shasum -a 256 -- "$(basename "$image")") |
     cmp -s - "$image.sha256" || fail 'Disk image checksum mismatch.'
-hdiutil verify -quiet "$image"
+hdiutil verify "$image" >/dev/null
 team=
 if [[ "$mode" != --local ]]; then
     team=$(python3 -I "$root/scripts/release.py" verify-image "$mode" "$image")
@@ -29,11 +29,11 @@ fi
 mount=$(mktemp -d "${TMPDIR:-/tmp}/browsy-verify.XXXXXXXX")
 attached=0
 cleanup() {
-    if [[ $attached == 1 ]]; then hdiutil detach -quiet "$mount"; fi
+    if [[ $attached == 1 ]]; then hdiutil detach "$mount" >/dev/null; fi
     rmdir "$mount"
 }
 trap cleanup EXIT
-hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mount" "$image"
+hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$image" >/dev/null
 attached=1
 python3 -I "$root/scripts/release.py" verify-content "$mode" "$mount" "$team"
 if [[ "$mode" == --notarized ]]; then

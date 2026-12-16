@@ -6,6 +6,7 @@ import {cp,copyFile,rm,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {launch,temporaryProfile} from '../scripts/agent.mjs';
+import {binary} from './e2e/session.mjs';
 import {DevTools,until} from '../scripts/cdp.mjs';
 import {checkProtection,checkThirdParty,serveCookieFixture} from './protection.mjs';
 
@@ -102,22 +103,29 @@ async function stop() {
 
 try {
   await cp(testSource,extension,{recursive:true});
-  await copyFile(new URL('../extension/cookies.js',import.meta.url),join(extension,'cookies.js'));
+  await copyFile(join(binary,'../../Resources/Browsy/cookies.js'),join(extension,'cookies.js'));
   const start=performance.now();
-  instance=await launch({directory,extension});
+  instance=await launch({directory,extension,binary});
   const first=await instance.page();
   const home='chrome-extension://jnhchmlbkdhkogiogllhdbfhndmpjked/';
   await until(()=>first.evaluate('location.href === "'+home+'newtab.html" && document.readyState === "complete"'),'new tab extension');
   log('Local new tab ready in '+Math.round(performance.now()-start)+' ms (includes process and debugger startup)');
   const size='[innerWidth,innerHeight,devicePixelRatio]';
   const viewport=await first.evaluate(size);
-  assert.deepEqual(viewport,[1195,859,1],'Unexpected page insets beside the sidebar');
-  log('Agent content area has a desktop viewport of '+viewport[0]+' × '+viewport[1]+' CSS pixels');
+  if(process.env.BROWSY_E2E_APP) {
+    const {bounds}=await first.send('Browser.getWindowForTarget');
+    const [width,height,scale]=viewport;
+    assert.ok(width>0 && height>0 && scale>=1);
+    assert.ok(bounds.width-width>130 && bounds.height>height,'Missing desktop sidebar or toolbar');
+  } else {
+    assert.deepEqual(viewport,[1195,859,1],'Unexpected page insets beside the sidebar');
+  }
+  log('Browser content area measures '+viewport[0]+' × '+viewport[1]+' CSS pixels');
   assert.equal(await first.evaluate('performance.getEntriesByType("resource").some(r=>/^https?:/.test(r.name))'), false);
   assert.equal(await first.evaluate('typeof chrome.tabs.create'), 'function');
   assert.equal(await first.evaluate('typeof chrome.windows.create'),'function');
   log('No external new-tab resources and Manifest V3 tab APIs available');
-  await assert.rejects(()=>launch({directory}),/already using/);
+  await assert.rejects(()=>launch({directory,binary}),/already using/);
   assert.equal((await instance.pages()).length,1);
   log('A second agent cannot take over a live session');
   await first.evaluate('chrome.windows.create({focused:false, width:860, height:650}).then(w=>w.id)');
@@ -325,7 +333,7 @@ try {
   await navigate(first,origin+'/','!!document.documentElement.dataset.fixture');
   first.close();
   await stop();
-  instance=await launch({directory,extension});
+  instance=await launch({directory,extension,binary});
   const restored=await instance.page(p=>p.url===origin+'/');
   // The target can advertise its restored URL while the renderer still has
   // a completed about:blank document. Wait for the site's own worker before

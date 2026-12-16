@@ -53,8 +53,7 @@ mkdir "$work/content"
 ditto --norsrc --noextattr --noacl dist/Browsy.app "$app"
 ln -s /Applications "$work/content/Applications"
 python3 -I scripts/release.py prepare "$mode" "$app"
-hdiutil create -quiet -fs HFS+ -volname Browsy -format UDZO -imagekey zlib-level=9 \
-    -srcfolder "$work/content" "$image"
+python3 -I scripts/release.py create-image "$mode" "$image"
 if [[ "$mode" != --local ]]; then
     python3 -I scripts/release.py sign-image "$mode" "$image"
 fi

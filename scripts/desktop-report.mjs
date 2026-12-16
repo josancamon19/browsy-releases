@@ -5,19 +5,29 @@ import {createHash} from 'node:crypto';
 import {readFileSync,readdirSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {rounds} from './desktop-benchmark.mjs';
+import {desktopRelease,rounds} from './desktop-benchmark.mjs';
+import {checkResources,maxReadingMs} from './desktop-resources.mjs';
 
 const workerSha256=createHash('sha256').update(readFileSync(new URL('../tests/compare/worker.js',import.meta.url))).digest('hex');
-const browsyDmgSha256='6d052cee714b54a1ba52dc64bd5fd9555db0a1549bf7c6878e20dba1e2f7a43e';
+const archivedDigest='6d052cee714b54a1ba52dc64bd5fd9555db0a1549bf7c6878e20dba1e2f7a43e';
 const blockSha256='ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae';
 
 export function desktopReport(inputs) {
   assert.equal(inputs.length,rounds.length,'Expected six rounds');
-  const {macOS,versions:{framework,Chrome,Safari}}=inputs[0];
+  const {macOS,versions:{Browsy,framework,Chrome,Safari}}=inputs[0];
+  const archive=Browsy==='0.1.2';
+  if(!archive) assert.equal(Browsy,desktopRelease.version);
+  const browsyDmgSha256=archive?archivedDigest:desktopRelease.sha256;
   assert.match(macOS,/^15\.\d{1,3}(?:\.\d{1,3})?$/);
   for(const v of [framework,Chrome,Safari]) assert.match(v,/^\d{1,8}(?:\.\d{1,8}){1,5}$/);
-  const versions={Browsy:'0.1.2',framework,Chrome,Safari,TypeScript:'5.9.3'};
+  const versions={Browsy,framework,Chrome,Safari,TypeScript:'5.9.3'};
   const common={macOS,arch:'arm64',versions,browsyDmgSha256,workerSha256,windowSettleMs:3000,settleMs:20000,warmups:4};
+  if(!archive) {
+    const {cores,memoryBytes}=inputs[0].machine;
+    assert.ok(Number.isSafeInteger(cores) && cores>0 && cores<=16 && Number.isSafeInteger(memoryBytes) &&
+      memoryBytes>=2**30 && memoryBytes<=2**40,'Invalid runner CPU or memory');
+    Object.assign(common,{freshDesktop:true,machine:{cores,memoryBytes}});
+  }
   const verified=rounds.map((names,i)=>{
     const trials=names.map((name,j)=>{
       const {elapsedMs,medianTranspileMs,frameIntervals}=inputs[i].trials[j];
@@ -27,7 +37,21 @@ export function desktopReport(inputs) {
         medianTranspileMs*90<=elapsedMs+1,'Invalid desktop timing');
       assert.ok(Number.isSafeInteger(frameIntervals) && frameIntervals>20 && frameIntervals<32768,
         'Invalid animation count');
-      return {name,elapsedMs,medianTranspileMs,transpiles:180,updates:30,frameIntervals,blocks:5,blockSha256};
+      const trial={name,elapsedMs,medianTranspileMs,transpiles:180,updates:30,frameIntervals,blocks:5,blockSha256};
+      if(!archive) {
+        const {viewport,resources}=inputs[i].trials[j];
+        assert.ok(Array.isArray(viewport) && viewport.length===3 &&
+          viewport.slice(0,2).every(n=>Number.isSafeInteger(n) && n>=160 && n<=16384) &&
+          Number.isFinite(viewport[2]) && viewport[2]>=1 && viewport[2]<=4,'Invalid viewport');
+        trial.viewport=viewport;
+        trial.resources=checkResources(resources,elapsedMs);
+        // Each timestamp is the midpoint of a reading. The two ends can
+        // contribute up to half a reading each beyond the reported duration.
+        const sampledMs=resources.samples.at(-1)[0];
+        assert.ok(resources.cpuMs<=common.machine.cores*(sampledMs+maxReadingMs),
+          'CPU time exceeds the available cores');
+      }
+      return trial;
     });
     assert.deepEqual(inputs[i],{...common,round:i+1,trials},'Unexpected metadata, order or evidence in round '+(i+1));
     return trials;

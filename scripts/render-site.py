@@ -72,7 +72,7 @@ def stage(out, image, version, mode):
         "STATUS": "Test build, not notarized by Apple." if local else "Notarized by Apple.",
         "GUIDANCE": guidance,
     }
-    values.update(json.loads(subprocess.check_output(["node", "scripts/performance-site.mjs", version])))
+    values.update(json.loads(subprocess.check_output(["node", "scripts/performance-site.mjs"])))
     (out / "licenses.txt").write_text(notices(engine), encoding="utf-8")
     for filename in ("index.html", "credits.html", "performance.html"):
         body = (Path("web") / filename).read_text(encoding="utf-8")

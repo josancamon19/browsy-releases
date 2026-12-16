@@ -4,6 +4,7 @@ const worker=new Worker('worker.js');
 const label=document.querySelector('p');
 const frames=[],progress=[];
 let started,previous,interrupted=false;
+const viewport=()=>[innerWidth,innerHeight,devicePixelRatio];
 function visible() {
   const rect=label.getBoundingClientRect();
   return !document.hidden && !interrupted && rect.width===128 && rect.height===32 &&
@@ -27,7 +28,7 @@ function tick(now) {
 document.addEventListener('visibilitychange',()=>{
   if(started!==undefined && document.hidden) interrupted=true;
 });
-window.addEventListener('blur',()=>{
+for(const type of ['blur','resize']) window.addEventListener(type,()=>{
   if(started!==undefined) interrupted=true;
 });
 worker.onerror=fail;
@@ -39,7 +40,7 @@ worker.onmessage=async({data})=>{
       await send('ready',{version:data.version});
       worker.postMessage({count:4,start:-4});
     } else if(started===undefined) {
-      await send('begin',{hidden:document.hidden,visible:visible(),warmups:data.outputs.length});
+      await send('begin',{hidden:document.hidden,visible:visible(),viewport:viewport(),warmups:data.outputs.length});
       if(!visible()) return fail();
       requestAnimationFrame(tick);
       started=performance.now();
@@ -50,8 +51,9 @@ worker.onmessage=async({data})=>{
     } else {
       const elapsedMs=now-started;
       started=undefined;
+      // The response confirms that the sampler captured the live worker.
+      await send('done',{visible:visible(),viewport:viewport(),elapsedMs,outputs:data.outputs,frames,progress});
       worker.terminate();
-      await send('done',{visible:visible(),elapsedMs,outputs:data.outputs,frames,progress});
       location.replace('about:blank');
     }
   } catch { fail(); }

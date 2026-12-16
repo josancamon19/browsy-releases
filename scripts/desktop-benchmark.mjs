@@ -11,12 +11,22 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {checkCompilation,compilerFiles} from '../tests/compare/compiler.mjs';
 import {order} from '../tests/compare/results.mjs';
+import {intervalMs,maxReadingMs,resources} from './desktop-resources.mjs';
 
-const digest='6d052cee714b54a1ba52dc64bd5fd9555db0a1549bf7c6878e20dba1e2f7a43e';
+export const desktopRelease={
+  version:'0.1.4',
+  sha256:'9cfa974c30c338385c8ce93c03dfc7fd6b411c35efa7d754cd02205af4fa0664',
+};
 const settleMs=20000;
 const windowSettleMs=3000;
 const bundles={Browsy:'com.browsy.desktop',Chrome:'com.google.Chrome',Safari:'com.apple.Safari'};
 export const rounds=Array.from({length:6},(_,i)=>order(Object.keys(bundles),i));
+
+export function jobRound(value) {
+  assert.ok(typeof value==='string' && /^[1-6]$/.test(value),'Expected a single round from 1 to 6');
+  const round=Number(value);
+  return {round,names:rounds[round-1]};
+}
 
 export function requireHosted(env,platform,arch) {
   assert.ok(platform==='darwin' && arch==='arm64' && env.GITHUB_ACTIONS==='true' &&
@@ -37,7 +47,7 @@ async function install(work,name,url,requirement) {
   if(name==='Browsy') {
     const hash=createHash('sha256');
     for await(const bytes of createReadStream(image)) hash.update(bytes);
-    assert.equal(hash.digest('hex'),digest,'Unexpected Browsy 0.1.2 disk image');
+    assert.equal(hash.digest('hex'),desktopRelease.sha256,'Unexpected Browsy disk image');
   }
   run('hdiutil',['attach','-readonly','-nobrowse','-noautoopen','-mountpoint',mount,image],90000);
   try { run('ditto',[join(mount,name+'.app'),target],90000); }
@@ -129,10 +139,44 @@ const page='<!doctype html><meta charset="utf-8"><title>TypeScript comparison</t
   '<link rel="icon" href="data:"><p style="width:128px;height:32px;font:16px/32px monospace">0 / 180</p>'+
   '<script src="page.js"></script>';
 
+// The sampler is in a different coalition. Take a boundary reading immediately
+// before letting the page start and another on receipt of the completed work.
+function meter(name,pid,reject) {
+  const command=join(process.env.RUNNER_TEMP,'desktop-meter');
+  const readings=[];
+  function sample() {
+    let data;
+    const begin=performance.now();
+    try {
+      data=JSON.parse(execFileSync(command,[String(pid),name],
+        {encoding:'utf8',timeout:3000,stdio:['ignore','pipe','pipe']}));
+    } catch(error) {
+      const message=error.stderr?.trim();
+      throw Error(name+' sample '+(readings.length+1)+' '+(/^desktop-meter: [a-zA-Z0-9 .-]+$/.test(message??'')?message:'resource meter failed'));
+    }
+    const end=performance.now();
+    assert.ok(end-begin<maxReadingMs,'Slow application measurement');
+    readings.push({...data,ms:(begin+end)/2});
+  }
+  sample();
+  const timer=setInterval(()=>{
+    try { sample(); }
+    catch(error) { clearInterval(timer); reject(error); }
+  },intervalMs);
+  return {
+    stop:()=>clearInterval(timer),
+    finish(elapsedMs) {
+      clearInterval(timer);
+      sample();
+      return resources(readings,elapsedMs);
+    },
+  };
+}
+
 async function measure(name,path,files) {
   const prefix='/'+randomUUID()+'/';
   const {promise,resolve,reject}=Promise.withResolvers();
-  let origin,phase='ready',started,pid;
+  let origin,phase='ready',started,pid,monitor,viewport;
   const server=createServer((req,res)=>void handle(req,res).catch(error=>{
     res.writeHead(400).end();
     reject(error);
@@ -170,13 +214,18 @@ async function measure(name,path,files) {
       assert.equal(event.visible,true,name+' progress view did not fit before timing');
       assert.equal(event.warmups,4,'Incorrect warmup count');
       assert.equal(await foreground(name,path),pid,'Browser changed before timing');
+      viewport=event.viewport;
+      monitor=meter(name,pid,reject);
       phase='done';
       started=performance.now();
     } else {
-      const result=evidence(event,performance.now()-started);
+      const wallMs=performance.now()-started;
+      const measurements=monitor.finish(event.elapsedMs);
+      assert.deepEqual(event.viewport,viewport,'Viewport changed during the timed edits');
+      const result=evidence(event,wallMs);
       assert.equal(await foreground(name,path),pid,'Browser changed during the trial');
       phase='complete';
-      resolve(result);
+      resolve({...result,viewport,resources:measurements});
     }
     res.end();
   }
@@ -194,6 +243,7 @@ async function measure(name,path,files) {
     return {name,...result};
   } finally {
     clearTimeout(deadline);
+    monitor?.stop();
     server.close();
     server.closeAllConnections();
     await quit(name);
@@ -202,6 +252,8 @@ async function measure(name,path,files) {
 
 async function main() {
   requireHosted(process.env,process.platform,process.arch);
+  const {round,names}=jobRound(process.env.BROWSY_DESKTOP_ROUND);
+  const machine={cores:Number(run('sysctl',['-n','hw.ncpu'])),memoryBytes:Number(run('sysctl',['-n','hw.memsize']))};
   const macOS=run('sw_vers',['-productVersion']);
   assert.match(macOS,/^15\.\d+(?:\.\d+)?$/,'Requires macOS 15');
   const work=await mkdtemp(join(process.env.RUNNER_TEMP,'desktop.'));
@@ -211,7 +263,7 @@ async function main() {
     await mkdir(join(work,'mount'));
     const apps={
       Browsy:await install(work,'Browsy',
-        'https://github.com/josancamon19/browsy-releases/releases/download/v0.1.2/Browsy-arm64.dmg',
+        'https://github.com/josancamon19/browsy-releases/releases/download/v'+desktopRelease.version+'/Browsy-arm64.dmg',
         'identifier "com.browsy.desktop"'),
       Chrome:await install(work,'Google Chrome',
         'https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg',
@@ -220,22 +272,24 @@ async function main() {
     };
     const versions={Browsy:version(apps.Browsy,'BrowsyReleaseVersion'),framework:version(apps.Browsy),
       Chrome:version(apps.Chrome),Safari:version(apps.Safari),TypeScript:'5.9.3'};
-    assert.equal(versions.Browsy,'0.1.2');
+    assert.equal(versions.Browsy,desktopRelease.version);
     const files=await compilerFiles();
     files.set('/page.js',await readFile(new URL('../tests/compare/desktop.js',import.meta.url)));
-    const settings={macOS,arch:process.arch,versions,browsyDmgSha256:digest,workerSha256:sha256(files.get('/worker.js')),
+    const settings={macOS,arch:process.arch,machine,freshDesktop:true,versions,
+      browsyDmgSha256:desktopRelease.sha256,workerSha256:sha256(files.get('/worker.js')),
       windowSettleMs,settleMs,warmups:4};
-    console.log(versions);
-    for(const [i,names] of rounds.entries()) {
-      const trials=[];
-      for(const name of names) {
-        const result=await measure(name,apps[name],files);
-        trials.push(result);
-        console.log('Round '+(i+1)+' '+name+' '+result.elapsedMs.toFixed(1)+' ms');
-      }
-      await writeFile(join(output,'round-'+(i+1)+'.json'),
-        JSON.stringify({...settings,round:i+1,trials},null,2)+'\n',{flag:'wx'});
+    console.log(versions,machine);
+    const trials=[];
+    for(const name of names) {
+      const result=await measure(name,apps[name],files);
+      trials.push(result);
+      const {cpuMs,medianBytes,peakBytes,samples}=result.resources;
+      console.log('Round '+round+' '+name+' '+result.elapsedMs.toFixed(1)+' ms, '+cpuMs.toFixed(1)+
+        ' ms CPU, '+(medianBytes/1048576).toFixed(1)+' MiB median, '+(peakBytes/1048576).toFixed(1)+
+        ' MiB peak, '+samples.length+' samples');
     }
+    await writeFile(join(output,'round-'+round+'.json'),
+      JSON.stringify({...settings,round,trials},null,2)+'\n',{flag:'wx'});
   } finally {
     await rm(work,{recursive:true,force:true});
   }

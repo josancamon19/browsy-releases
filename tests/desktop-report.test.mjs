@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {desktopReport} from '../scripts/desktop-report.mjs';
+import {foregroundCopy,pairedMetrics} from '../scripts/performance-site.mjs';
+import {desktopRelease} from '../scripts/desktop-benchmark.mjs';
+import {resources} from '../scripts/desktop-resources.mjs';
 
 const common={
   macOS:'15.7.3',arch:'arm64',
@@ -24,6 +27,56 @@ test('the desktop report shares only the verified settings and ordered trial arr
   const report=desktopReport(inputs);
   assert.deepEqual(report,{...common,rounds:inputs.map(row=>row.trials)});
   assert.deepEqual(JSON.parse(JSON.stringify(report)),report);
+});
+
+function measured() {
+  const inputs=mock();
+  for(const row of inputs) {
+    row.versions.Browsy=desktopRelease.version;
+    row.browsyDmgSha256=desktopRelease.sha256;
+    row.machine={cores:3,memoryBytes:7*1024**3};
+    row.freshDesktop=true;
+    for(const trial of row.trials) {
+      trial.viewport=[1080,685,2];
+      const offsets=[0];
+      while(offsets.at(-1)+400<trial.elapsedMs) offsets.push(offsets.at(-1)+400);
+      offsets.push(trial.elapsedMs+10);
+      trial.resources=resources(offsets.map(ms=>({source:'coalition',pressure:1,
+        ms,bytes:334012416,cpuMs:2000+1.2*ms,count:10,renderers:3,helpers:6,
+        tasksStarted:16,tasksExited:6})),trial.elapsedMs);
+    }
+  }
+  return inputs;
+}
+
+test('the released app requires matched fresh machines and complete visible resource samples',()=>{
+  const inputs=measured();
+  const report=desktopReport(inputs);
+  assert.equal(report.rounds[1][2].resources.medianBytes,334012416);
+  assert.deepEqual(report.machine,inputs[0].machine);
+  for(const change of [
+    data=>delete data[1].trials[0].resources,
+    data=>data[1].trials[0].resources.cpuMs++,
+    data=>{
+      // All readings agree on four fully occupied cores on a three-core runner.
+      const result=data[1].trials[0].resources;
+      for(const row of result.samples) row[1]=4*row[0];
+      result.cpuMs=result.samples.at(-1)[1];
+    },
+    data=>data[1].trials[0].resources.samples.pop(),
+    data=>data[1].trials[1].viewport=[0,500,2],
+    data=>data[1].trials[1].viewport=[700,620,2,'private'],
+    data=>data[1].trials[1].viewport=[1300,700,0],
+    data=>data[2].machine.cores++,
+    data=>data[3].freshDesktop=false,
+    data=>data.forEach(row=>row.browsyDmgSha256='f'.repeat(64)),
+    data=>data.forEach(row=>row.machine.memoryBytes=-1),
+    data=>data.forEach(row=>row.machine.path='private'),
+  ]) {
+    const data=structuredClone(inputs);
+    change(data);
+    assert.throws(()=>desktopReport(data),undefined,String(change));
+  }
 });
 
 test('reject missing or extra rounds, mismatched setups, private fields and unequal work',()=>{
@@ -50,4 +103,63 @@ test('reject missing or extra rounds, mismatched setups, private fields and uneq
     Object.assign(runs[2].trials[1],changed);
     assert.throws(()=>desktopReport(runs),undefined,JSON.stringify(changed));
   }
+});
+
+test('the website compares like runs on each machine before taking the median',()=>{
+  const inputs=measured();
+  for(const [i,row] of inputs.entries()) {
+    const base=[440,190,450,600,550,300][i];
+    for(const trial of row.trials) {
+      const mib=trial.name==='Chrome'?base:trial.name==='Safari'?200:[220,190,225,450,550,270][i];
+      const snapshot=trial.resources;
+      for(const sample of snapshot.samples) sample[2]=mib*2**20;
+      snapshot.peakBytes=snapshot.medianBytes=mib*2**20;
+    }
+  }
+  const verified=desktopReport(inputs);
+  const result=pairedMetrics(verified);
+  // The six paired changes are 50%, 0%, 50%, 25%, 0%, 10%.
+  assert.equal(result.chrome.memory.wins,4);
+  assert.equal(result.chrome.memory.percent,18);
+  assert.equal(result.safari.memory.wins,1);
+  assert.equal(result.chrome.elapsed.wins,3);
+  assert.deepEqual(result.medians.map(row=>row.name),['Browsy','Chrome 159','Safari 27.2']);
+  assert.equal(result.medians[0].memory,247.5);
+  assert.equal(result.medians[1].memory,445);
+  assert.equal(result.medians[2].memory,200);
+  assert.throws(()=>pairedMetrics(desktopReport(mock())));
+  assert.throws(()=>pairedMetrics({...verified,rounds:verified.rounds.slice(1)}));
+  verified.rounds[1][2].resources.medianBytes++;
+  assert.throws(()=>pairedMetrics(verified));
+});
+
+test('the foreground charts share the same 18 trials and label their exact release',()=>{
+  const inputs=measured();
+  for(const row of inputs) for(const trial of row.trials) {
+    const memory={Browsy:400,Chrome:500,Safari:350}[trial.name]*2**20;
+    trial.resources.medianBytes=trial.resources.peakBytes=memory;
+    for(const point of trial.resources.samples) point[2]=memory;
+  }
+  const report=desktopReport(inputs);
+  const copy=foregroundCopy(report);
+  assert.match(copy.HIGHLIGHT,/Browsy 0\.1\.4 used <strong>20% less memory<\/strong> than Chrome 159/);
+  assert.equal(copy.RELEASE_TITLE,'20% less memory than Chrome 159');
+  assert.equal(copy.RELEASE_ROWS.match(/<tr>/g).length,18);
+  assert.match(copy.RELEASE_MEMORY,/400\.0 MiB/);
+  assert.match(copy.RELEASE_MEMORY,/500\.0 MiB/);
+  assert.match(copy.RELEASE_MEMORY,/350\.0 MiB/);
+  assert.match(copy.RELEASE_CPU,/5\.\d{2} s/);
+  assert.match(copy.RELEASE_TIME,/4\.\d{2} s/);
+  assert.equal(copy.RELEASE_CHROME_TIME,'finished in about the same time');
+  assert.equal(copy.RELEASE_SAFARI_MEMORY,'14% more memory');
+  assert.equal(copy.RELEASE_SAFARI_CPU,'about the same CPU time');
+  assert.doesNotMatch(JSON.stringify(copy),/@@|style=|<script/);
+  assert.throws(()=>foregroundCopy({...report,rounds:report.rounds.slice(1)}));
+  const regression=structuredClone(report);
+  for(const row of regression.rounds) {
+    const {resources}=row.find(t=>t.name==='Browsy');
+    resources.medianBytes=resources.peakBytes=600*2**20;
+    for(const point of resources.samples) point[2]=resources.medianBytes;
+  }
+  assert.doesNotMatch(foregroundCopy(regression).HIGHLIGHT,/less memory/);
 });

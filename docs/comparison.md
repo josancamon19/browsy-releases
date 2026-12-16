@@ -78,6 +78,34 @@ The runner rejects sample gaps above two seconds and checks the elapsed time of 
 
 Compare elapsed time and CPU together. A configuration that uses fewer CPU seconds while taking much longer to finish can still make an editor feel slower. The test also records whole-tree footprint every 250 ms, median time per transpilation and the 95th percentile interval between animation frames in the page. Each trial starts fresh, uses the same 20-second settling period and runs without startup tracing.
 
+### Foreground comparison with Safari
+
+In December 2026 we measured the [published Browsy 0.1.4 app](https://github.com/josancamon19/browsy-releases/releases/tag/v0.1.4), Chrome 159.0.8154.108 and Safari 27.2 in six fresh macOS 15.8.3 sessions on Apple silicon. Each app completed the same 180 TypeScript edits. The table shows the median of six trials per app. [All 18 runs](comparison-release.json) include the individual samples.
+
+| App | Physical memory | CPU time | Elapsed |
+| --- | ---: | ---: | ---: |
+| Browsy 0.1.4 | 401.5 MiB | 6.62 s | 4.21 s |
+| Chrome 159 | 507.9 MiB | 7.24 s | 4.44 s |
+| Safari 27.2 | 361.6 MiB | 7.52 s | 4.94 s |
+
+Browsy used less memory than Chrome in all six rounds. It took less CPU time and finished sooner in five. The median differences were 21% less memory, 10% less CPU time and 5% less elapsed time. Safari used the least memory in every round. Browsy needed 11% more memory than Safari, used 11% less CPU time and finished 14% sooner.
+
+We calculated the percentage change relative to the other browser in the same session, then took the median of those six changes. The per-app medians in the table can come from different sessions. These results describe this workload and these builds. They do not measure battery life or general browsing speed.
+
+Run [Desktop TypeScript comparison](../.github/workflows/desktop-benchmark.yml) manually to test the released app in six fresh GitHub-hosted macOS sessions on Apple silicon. Each session runs one of the six possible orders of Browsy, Google Chrome stable and Safari. No browser restores tabs from an earlier round. Pair results within a round when comparing apps. The sessions have the same processor count, memory size and system version. Host load and CPU speed can still differ.
+
+The job verifies the Browsy disk image against a pinned SHA-256 digest and the Chrome app against Google's signing identity. It uses the installed Safari. Chrome skips its welcome screen and default browser check. Only one browser runs at a time. The app opens its normal window, waits three seconds and receives a loopback URL through Launch Services. No debugger connects. After 20 seconds and four warm-up edits the worker runs the same 180 measured edits and 30 progress updates as the local test. The visible progress box measures 128 × 32 CSS pixels. Each app keeps its own default window size and startup tabs, which can affect memory. The data records the page width, height and pixel ratio. The job rejects a hidden page, an interrupted or resized window or a browser change.
+
+The [hosted sampler](../tests/compare/desktop-meter.c) counts processes that macOS groups with the app. This includes Safari’s WebKit services even when their parent is launchd, and Chrome’s updater when assigned to Chrome. The sampler itself runs outside the group. Each reading must account for every live process counted by the kernel, including the app, renderers and helpers. Unreadable members and elevated memory pressure invalidate the measurement.
+
+- **CPU time** measures the change in the [application CPU counter](https://github.com/apple-oss-distributions/xnu/blob/xnu-11215.81.4/osfmk/kern/coalition.c#L730-L834), including work by helpers that exit during the test. The sampler converts [Mach ticks](https://github.com/apple-oss-distributions/xnu/blob/xnu-11215.81.4/osfmk/mach/coalition.h#L102-L106) to milliseconds. Several cores can work in parallel.
+- **Memory** sums the physical footprint of all live members at the start, at the end and every 400 ms. Each trial reports the median and largest observed reading. Shorter spikes can fall between samples.
+- **Elapsed time** comes from the visible page. The resource interval also covers the loopback messages that start and end the work. It must agree with the page clock within 180 ms.
+
+Keep these results separate from the offscreen measurements. Both the timer and resource meter exclude startup and warm-up. The [earlier foreground test](comparison-desktop.json) measured elapsed time for Browsy 0.1.2 on a single hosted Mac.
+
+Download the `desktop-report` artifact for all six rounds. To repeat verification, put the individual `round-N.json` files together and run `node scripts/desktop-report.mjs FOLDER`. The verifier rejects partial runs, a changed disk image, mixed browser or macOS versions, mismatched core counts or memory sizes and inconsistent counters. The report contains only timings, numeric snapshots, compiler digests and test settings.
+
 ## Application responsiveness
 
 `make compare-speedometer` runs the [Speedometer 3.1 release](https://github.com/WebKit/Speedometer/tree/1386415be8fef2f6b6bbdbe1828872471c5d802a) on a local server. The first run downloads a 12 MiB archive and verifies its SHA-256 checksum. A small script on the entry page clicks Start after the same 20-second settling period and reads the summary when the run finishes. The work on the page uses Speedometer’s original app code, tests and timing functions.

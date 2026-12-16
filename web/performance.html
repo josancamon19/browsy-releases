@@ -18,36 +18,53 @@
       <a class="run-test" href="/benchmark/">Run the test <span aria-hidden="true">→</span></a>
     </header>
     <section class="lead">
-      <p class="eyebrow">180 TypeScript edits on an Apple M1 Max</p>
-      <h1>@@TITLE@@</h1>
-      <p class="deck">Browsy @@MEASURED@@ used less memory in all four rounds. The median finish times were just @@GAP@@ milliseconds apart.</p>
-      <figure>
-        <figcaption>Median memory during compilation</figcaption>
-        <ol class="bars">
-          @@MEMORY_BARS@@
-        </ol>
-      </figure>
-      <p class="note">Browsy also used @@ARC_SAVING@@% less memory than ArcCore, the engine inside Arc. This comparison excludes Arc’s desktop interface, account and sync.</p>
-      <details>
-        <summary>See CPU time and elapsed time</summary>
+      <p class="eyebrow">180 TypeScript edits · Apple silicon</p>
+      <h1>@@RELEASE_TITLE@@</h1>
+      <p class="deck">Browsy @@RELEASE_VERSION@@ used less memory than Chrome in @@RELEASE_WINS@@. Each browser compiled the same file and produced identical output.</p>
+      <fieldset class="metrics">
+        <legend>Median per browser, lower is better</legend>
+        <input type="radio" name="metric" id="memory" checked>
+        <label for="memory">Memory</label>
+        <input type="radio" name="metric" id="cpu">
+        <label for="cpu">CPU time</label>
+        <input type="radio" name="metric" id="elapsed">
+        <label for="elapsed">Elapsed</label>
+        <figure class="series memory">
+          <ol class="bars">@@RELEASE_MEMORY@@</ol>
+          <figcaption>Median physical memory used by the app and its helpers during the edits.</figcaption>
+        </figure>
+        <figure class="series cpu">
+          <ol class="bars">@@RELEASE_CPU@@</ol>
+          <figcaption>Time spent working across all CPU cores. Several cores can work at once.</figcaption>
+        </figure>
+        <figure class="series elapsed">
+          <ol class="bars">@@RELEASE_TIME@@</ol>
+          <figcaption>Time from the first measured edit to the last result, excluding startup and warm-up.</figcaption>
+        </figure>
+      </fieldset>
+      <p class="note">The bars show each browser’s median. For percentages, we compared the apps within each round, then took the median of the six percentage differences.</p>
+      <p>Compared with Chrome, Browsy used @@RELEASE_CHROME_CPU@@ and @@RELEASE_CHROME_TIME@@.</p>
+      <p>Safari used the least memory. Compared with Safari, Browsy @@RELEASE_SAFARI_TIME@@, used @@RELEASE_SAFARI_CPU@@ and needed @@RELEASE_SAFARI_MEMORY@@.</p>
+      <details class="runs">
+        <summary>See all 18 desktop runs</summary>
         <table>
-          <caption>180 edits, four rounds per browser</caption>
-          <thead><tr><th scope="col">Browser</th><th scope="col">Memory</th><th scope="col">CPU time</th><th scope="col">Elapsed</th></tr></thead>
-          <tbody>@@WORK@@</tbody>
+          <caption>CPU and elapsed time are in seconds.</caption>
+          <thead><tr><th scope="col">Round · App</th><th scope="col">MiB</th><th scope="col">CPU</th><th scope="col">Elapsed</th></tr></thead>
+          <tbody>@@RELEASE_ROWS@@</tbody>
         </table>
-        <p class="note">CPU time adds up the work across cores. Elapsed time is how long you wait.</p>
+        <p class="note">Each round ran in a fresh macOS session. We tested one browser at a time and used all six possible orders.</p>
+        <p class="note">Each app kept its default window size and startup tabs. These can affect memory. We checked that the page stayed visible at a stable size throughout the test.</p>
+        <p class="note">We used GitHub-hosted Apple silicon runners with macOS @@RELEASE_MAC@@, Chrome @@RELEASE_CHROME@@ and Safari @@RELEASE_SAFARI@@. <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-release.json">View all readings</a>.</p>
       </details>
     </section>
     <section>
-      <h2>@@SAFARI_DELTA@@% less time than Safari</h2>
-      <p>We repeated the 180 edits in the desktop apps on a second Mac. Browsy finished ahead of Safari in all six rounds. Chrome and Browsy were within 1% on median time. Chrome won four of the six rounds.</p>
-      <figure>
-        <figcaption>Median time to finish, lower is faster</figcaption>
-        <ol class="bars">
-          @@DESKTOP_BARS@@
-        </ol>
-      </figure>
-      <p class="note">This separate test measured elapsed time only. A GitHub-hosted Apple silicon Mac ran macOS @@DESKTOP_MAC@@, Browsy @@MEASURED@@, Chrome @@DESKTOP_CHROME@@ and Safari @@SAFARI@@. Each browser ran in the foreground in every possible order. <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-desktop.json">See all 18 times</a>.</p>
+      <h2>@@ARC_SAVING@@% less memory than ArcCore</h2>
+      <p>We also ran the 180 edits on an M1 Max with the engine inside Arc. Browsy @@MEASURED@@ used less memory in all four rounds. The difference against Chrome 159 was @@LOCAL_DELTA@@%. This test excludes Arc’s desktop interface, account and sync.</p>
+      <table>
+        <caption>Median of four runs per browser, same viewport</caption>
+        <thead><tr><th scope="col">Browser</th><th scope="col">Memory</th><th scope="col">CPU time</th><th scope="col">Elapsed</th></tr></thead>
+        <tbody>@@WORK@@</tbody>
+      </table>
     </section>
     <section>
       <h2>Try it in Dia or your current browser</h2>
@@ -56,7 +73,7 @@
     </section>
     <section>
       <h2>Where Chrome was faster</h2>
-      <p>Chrome 159 led on Speedometer 3.1, which measures how quickly web apps respond to interactions. It also used less memory during this test. Higher scores are better.</p>
+      <p>Speedometer 3.1 measures how quickly web apps respond to interactions. Chrome 159 had the highest score and used less memory than Browsy @@MEASURED@@ in this test.</p>
       <table>
         <caption>Speedometer 3.1, four rounds per browser</caption>
         <thead><tr><th scope="col">Browser</th><th scope="col">Memory</th><th scope="col">CPU time</th><th scope="col">Score</th></tr></thead>
@@ -64,12 +81,12 @@
       </table>
     </section>
     <section class="method">
-      <h2>How we measured</h2>
-      <p>We tested one browser at a time on macOS 15.7.3 in December 2026. Each ran in a fresh profile with hardware acceleration and a 1,195 × 859 offscreen page. We rotated the order and used the median of four runs.</p>
-      <p>The TypeScript worker ran four warm-up edits, then compiled 180 versions of a file with 260 functions. It generated source maps and checked output hashes. The timer excludes loading and warm-up.</p>
+      <h2>How we measured on the M1 Max</h2>
+      <p>For the ArcCore and Speedometer comparisons, we tested one browser at a time on macOS 15.7.3 in December 2026. Each ran in a fresh profile with hardware acceleration and a 1,195 × 859 offscreen page. We rotated the order and used the median of four runs.</p>
+      <p>After four warm-up edits, the TypeScript worker converted 36 variants of a 260-function file to JavaScript five times each. It generated source maps and checked the output of every edit. The test excludes project-wide type checking, loading and warm-up.</p>
       <p>Memory is the median physical footprint of the browser and its child processes during the work. CPU time includes user and kernel time. Your results will vary with the hardware, pages and other apps running.</p>
       <p>Browsy @@MEASURED@@ used framework 159.1.101.63. Chrome and ArcCore both ran version 159.0.8154.59. The full data also includes Chrome 144.0.7559.97.</p>
-      <a class="performance-data" href="/trials/">Explore every round <span aria-hidden="true">→</span></a>
+      <a class="performance-data" href="/trials/">Explore the M1 Max runs <span aria-hidden="true">→</span></a>
       <p><a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison.md">Reproduce the tests</a> · <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-trials.json">View the raw results</a></p>
     </section>
   </main>

@@ -55,6 +55,42 @@ figcaption, summary { font-weight: 540; font-size: .92rem }
 .bars li:first-child, .bars li:first-child b { color: var(--ink); font-weight: 620 }
 .bars li:first-child svg { fill: currentColor }
 
+/* A native radio group keeps every chart usable without scripting. */
+.metrics {
+  position: relative;
+  border: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-width: 0;
+  margin: var(--space) 0 1.4rem;
+  padding: 0;
+}
+.metrics legend { padding: 0 0 .8rem; font-size: .93rem; font-weight: 540 }
+.metrics input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); margin: 0 }
+.metrics label {
+  display: grid;
+  place-items: center;
+  min-height: 42px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  font-size: clamp(.83rem, .72rem + .5vw, .93rem);
+  letter-spacing: -.008em;
+  font-weight: 520;
+  color: var(--description);
+}
+.metrics label:first-of-type { border-radius: .7rem 0 0 .7rem }
+.metrics label:last-of-type { border-radius: 0 .7rem .7rem 0 }
+.metrics label + input + label { margin-left: -1px }
+.metrics label:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent) }
+.metrics input:checked + label { color: var(--paper); background: var(--ink); border-color: var(--ink); z-index: 1 }
+.metrics input:focus-visible + label { outline: 2px solid var(--ink); outline-offset: 3px; z-index: 2 }
+.series { display: none; grid-column: 1 / -1; margin: .34rem 0 0 }
+#memory:checked ~ .memory, #cpu:checked ~ .cpu, #elapsed:checked ~ .elapsed { display: block }
+.metrics figcaption { min-height: 2.95em; margin-top: 1rem; color: var(--subtle); font-size: .88rem; font-weight: 400; line-height: 1.45 }
+.runs tbody tr:nth-child(3n+4) { border-top-color: var(--subtle) }
+@media (max-width: 540px) { .metrics figcaption { min-height: 4.35em } }
+@media (forced-colors: active) { .metrics input:checked + label { outline: 2px solid Highlight; outline-offset: -3px } }
+
 details { margin-top: .45rem }
 summary { padding: .65rem 0; color: var(--ink) }
 summary:hover, .performance-data:hover { text-decoration: underline; text-underline-offset: .2em }

@@ -140,6 +140,42 @@ async function benchmark(page) {
   console.log('✓ Stopped a running worker, restarted and verified 180 edits with a positive elapsed time.');
 }
 
+async function checkMetrics(page) {
+  const selected=async name=>{
+    const current=await page.evaluate('('+(()=>{
+      const charts=[...document.querySelectorAll('.metrics figure')].filter(node=>node.offsetWidth);
+      const radio=document.querySelector('.metrics :checked');
+      const {scrollWidth,clientWidth}=document.documentElement;
+      // A vertical scrollbar occupies part of innerWidth on some desktops.
+      const overflows=scrollWidth===clientWidth?[]:[...document.querySelectorAll('body *')]
+        .filter(item=>item.getBoundingClientRect().right>clientWidth+.5)
+        .slice(0,8).map(item=>[item.tagName,item.className?.toString(),Math.ceil(item.getBoundingClientRect().right)]);
+      return [radio?.id,charts.length,charts[0]?.classList.contains(radio.id),
+        charts[0]?.querySelectorAll('li').length,scrollWidth-clientWidth,overflows];
+    }).toString()+')()');
+    if(current[4]) await screenshot(page,'overflow-'+name);
+    assert.deepEqual(current,[name,1,true,3,0,[]]);
+  };
+  await resize(page,320,568,'light');
+  await selected('memory');
+  await click(page,'label[for="cpu"]');
+  await selected('cpu');
+  await page.evaluate('document.querySelector(".metrics input:checked").focus()');
+  for(const key of ['elapsed','memory']) {
+    for(const type of ['rawKeyDown','keyUp']) {
+      await page.send('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
+    }
+    await selected(key);
+    assert.equal(await page.evaluate('document.activeElement.id'),key);
+  }
+  await click(page,'.runs summary');
+  assert.equal(await page.evaluate('document.querySelectorAll(".runs[open] tbody tr").length'),18);
+  await selected('memory');
+  await screenshot(page,'performance-open-320');
+  await click(page,'.runs summary');
+  console.log('✓ Memory, CPU time and elapsed charts with a pointer and arrow keys, plus 18 rows at 320px');
+}
+
 async function comparisons(page,base,version) {
   const expected=base+'/browsy.png?v='+version;
   const checkIcon=async()=>assert.equal(await page.evaluate('document.querySelector("link[rel=icon]")?.href'),expected);
@@ -149,6 +185,7 @@ async function comparisons(page,base,version) {
   const text=await page.evaluate('document.body.textContent');
   for(const name of ['Browsy','Chrome','Arc','Safari','Dia','TypeScript'])assert.ok(text.includes(name),name);
   assert.ok(await page.evaluate('!document.scripts.length && !!document.querySelector(".bars") && document.querySelectorAll("table tr").length>1'));
+  await checkMetrics(page);
   await layouts(page,'performance','.run-test');
   await follow(page,'a.performance-data',base+'/trials/');
   await checkIcon();

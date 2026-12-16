@@ -50,6 +50,35 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     release.main("prepare", "--local", app)
 
+    def test_retry_only_busy_disk_image_creation_with_a_clean_destination(self):
+        image = self.root / "Browsy-arm64.dmg"
+        (self.root / "content").mkdir()
+        failure = "hdiutil: create failed - Resource busy"
+        for errors, expected in [([failure, None], 2), ([failure] * 3, 3), (["No space left on device"], 1)]:
+            paths = []
+            def create(command, **kwargs):
+                self.assertEqual(command[:2], ["hdiutil", "create"])
+                self.assertIn("-nospotlight", command)
+                output = Path(command[-1])
+                self.assertNotIn(output, paths)
+                self.assertFalse(output.exists())
+                error = errors[len(paths)]
+                paths.append(output)
+                output.write_bytes(b"partial" if error else b"complete")
+                return subprocess.CompletedProcess(command, int(bool(error)), "", error or "")
+            with patch.object(release.subprocess, "run", side_effect=create), patch("time.sleep") as delay:
+                if errors[-1]:
+                    with self.assertRaisesRegex(SystemExit, errors[-1]):
+                        release.create_image(image)
+                    self.assertFalse(image.exists())
+                else:
+                    release.create_image(image)
+                    self.assertEqual(image.read_bytes(), b"complete")
+                    image.unlink()
+                self.assertEqual(len(paths), expected)
+                self.assertEqual(delay.call_count, expected - 1)
+                self.assertFalse(any(output.exists() for output in paths))
+
     def test_missing_or_partial_credentials_fail_before_packaging(self):
         for flags, values, error in [
             (["--signed"], {}, "BROWSY_SIGN_IDENTITY"),

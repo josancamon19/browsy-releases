@@ -51,6 +51,12 @@ The test presses **Minimize Tabs** and **Expand Tabs** in the test window’s to
 
 [Headless Chromium cancels native file dialogs](https://github.com/chromium/chromium/blob/main/components/headless/select_file_dialog/headless_select_file_dialog.cc). To exercise the native password and extension managers, the migration test launches its own background-only app with no startup window. A test extension with no website access provides an offscreen document. DevTools opens each manager in a hidden target and the test app supplies the generated file or folder. The harness checks for zero ordinary tabs before and after the selection, then restarts without the picker fixture to verify persistence.
 
+## Release checks on disposable Macs
+
+The [installer test](../tests/package-install.mjs) copies the actual app to a temporary Applications folder and ejects the disk image. The first check uses Launch Services without a debugger or special browser flags. A local server checks which tab is visible and focused after opening web links, quitting, opening an HTML document with spaces and a Unicode character in its name, and restarting without a URL. It also checks that the browser returns a generated HTTP-only cookie set on the first visit. The fixture runs only on an isolated GitHub-hosted Mac.
+
+A separate set of signed-out profiles runs the browser tests against the copied executable, including the extension, editor, tracking, notification, import and two-window checks. The desktop resize test uses each window’s initial native bounds to fit the display. The harness verifies the app signature again after the last test. Browsy uses a test key store in these debug profiles. These checks leave Finder quarantine and existing Keychain prompts for separate verification.
+
 ## Live checks
 
 `make live` uses new signed-out profiles. It opens a source file on GitHub, edits and undoes a change on Rust Playground, reaches Gmail, Calendar and Claude sign-in controls, types and clears unsent text in ChatGPT and Google, and checks the Chrome Web Store install button. It exercises the native sidebar buttons and measures two open chat sites. No account credentials, messages, calendar changes or Web Store installations are involved.

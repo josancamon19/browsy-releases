@@ -60,7 +60,7 @@ static void onceAtLaunch(NSString *name, dispatch_block_t action) {
 
 // A URL sent by Launch Services arrives between the two launch notifications.
 // Chromium opens it, then its restored selection hides the new tab. Buffer
-// just these initial web requests until the engine has finished restoring.
+// initial web links and files until the engine has finished restoring.
 // Chromium still handles validation, profiles, ordering and navigation.
 typedef void (*OpenURLs)(id, SEL, NSApplication *, NSArray<NSURL *> *);
 static void deferLaunchLinks(void) {
@@ -73,12 +73,15 @@ static void deferLaunchLinks(void) {
         OpenURLs original=(OpenURLs)method_getImplementation(method);
         __block NSMutableArray<NSArray<NSURL *> *> *batches=[NSMutableArray array];
         IMP pending=imp_implementationWithBlock(^(id target, NSApplication *app, NSArray<NSURL *> *urls) {
-            BOOL web=target==delegate && app==NSApp && batches && urls.count;
+            BOOL defer=target==delegate && app==NSApp && batches && urls.count;
             for (NSURL *url in urls) {
                 NSString *scheme=url.scheme.lowercaseString;
-                if (![scheme isEqual:@"https"] && ![scheme isEqual:@"http"]) { web=NO; break; }
+                if (!url.isFileURL && ![scheme isEqual:@"https"] && ![scheme isEqual:@"http"]) {
+                    defer=NO;
+                    break;
+                }
             }
-            if (web) [batches addObject:urls.copy];
+            if (defer) [batches addObject:urls.copy];
             else original(target,selector,app,urls);
         });
         method_setImplementation(method,pending);

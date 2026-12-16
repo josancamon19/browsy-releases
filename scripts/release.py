@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 APP_ID = "com.browsy.desktop"
@@ -115,6 +116,26 @@ def check_layout(app):
     return info
 
 
+def create_image(image):
+    # A hosted Mac can temporarily keep hdiutil's source volume busy. Never
+    # publish a partial file or change indexing settings on the host Mac.
+    content = image.parent / "content"
+    for attempt in range(3):
+        with tempfile.TemporaryDirectory(dir=image.parent) as scratch:
+            output = Path(scratch) / image.name
+            command = ["hdiutil", "create", "-nospotlight", "-fs", "HFS+", "-volname", "Browsy",
+                       "-format", "UDZO", "-imagekey", "zlib-level=9", "-srcfolder", content, output]
+            result = subprocess.run(command, text=True, capture_output=True, env={**os.environ, "LC_ALL": "C"})
+            if result.returncode == 0:
+                os.link(output, image)
+                return
+            message = result.stderr.strip() or result.stdout.strip()
+            if attempt == 2 or message != "hdiutil: create failed - Resource busy":
+                raise SystemExit(message or f"hdiutil create failed with status {result.returncode}")
+        print(f"{message}. Retrying in a fresh folder.", file=sys.stderr)
+        time.sleep(3 * (attempt + 1))
+
+
 def check_volume(root):
     # hdiutil may create filesystem bookkeeping directories.
     entries = {p.name for p in root.iterdir() if not (
@@ -214,6 +235,8 @@ def main(action, mode, path, team=None):
         else:
             subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", item], check=True)
         check_app(item, signed)
+    elif action == "create-image":
+        create_image(item)
     elif action in ("sign-image", "verify-image") and signed:
         if action == "sign-image":
             subprocess.run([*signing_command(), "--identifier", APP_ID + ".dmg", item], check=True)

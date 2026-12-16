@@ -5,9 +5,8 @@ import {execFileSync} from 'node:child_process';
 import {readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {join,resolve} from 'node:path';
-import {executable} from '../../scripts/agent.mjs';
 import {until} from '../../scripts/cdp.mjs';
-import {click,fixture,focus,home,log,visit,withProfile} from './session.mjs';
+import {binary as executable,click,fixture,focus,home,log,visit,withProfile} from './session.mjs';
 
 function backgroundBinary(app) {
   const bundle=resolve(app);

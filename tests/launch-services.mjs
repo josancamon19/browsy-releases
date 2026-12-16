@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
-import {realpathSync} from 'node:fs';
+import {realpathSync,unlinkSync,writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -77,15 +77,24 @@ function fixture(id) {
     '});</script>';
 }
 
-const links=['first','second','third'],prefix='/'+randomUUID()+'/',pages=new Map();
-let origin;
+const links=['first','second','document','third'],prefix='/'+randomUUID()+'/',pages=new Map();
+const documentPath=join(env.RUNNER_TEMP,'Local page – '+randomUUID()+'.html');
+// Set this generated cookie only once. A restored background tab must never
+// recreate it if the ordinary desktop store loses it across a quit.
+const marker='browsy_local='+randomUUID();
+let origin,issued=false;
 const server=createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   if('http://'+req.headers.host!==origin || !req.url.startsWith(prefix)) return res.writeHead(404).end();
   const [key,state]=req.url.slice(prefix.length).split('?');
   if(req.method==='GET' && (links.includes(key) || key==='running') && state===undefined) {
     const id=randomUUID();
-    pages.set(id,{name:key});
+    const returned=req.headers.cookie?.split(/;\s*/).includes(marker)===true;
+    pages.set(id,{name:key,returned});
+    if(key==='first' && !issued) {
+      issued=true;
+      res.setHeader('Set-Cookie',marker+'; Path='+prefix+'; Max-Age=600; HttpOnly; SameSite=Lax');
+    }
     res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; "+
       "style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'");
     return res.writeHead(200,{'Content-Type':'text/html'}).end(fixture(id));
@@ -111,7 +120,8 @@ async function launch(link) {
   pages.clear();
   assert.ok(!running(),'Expected a clean launch');
   try {
-    run('open',['-a',app,...(link?[origin+prefix+link]:[])]);
+    const address=link==='document'?documentPath:origin+prefix+link;
+    run('open',['-a',app,...(link?[address]:[])]);
     await sample(expected,label);
     if (!link) {
       pages.clear();
@@ -133,6 +143,7 @@ async function sample(expected,label) {
   console.log(label,JSON.stringify({active,pages:documents.map(p=>({name:p.name,ready:!!p.ready,...p.sample}))}));
   const targets=documents.filter(p=>p.name===expected);
   const sample=targets[0]?.sample;
+  if(expected!=='first' && !targets[0]?.returned) failures.push(label+' (missing test cookie)');
   if(!ready || !active || targets.length!==1 || !sample || sample.hidden || !sample.focused || !sample.fits ||
     (expectsBlocked && !sample.blocked) ||
     documents.some(p=>p.name!==expected && p.sample?.focused)) failures.push(label);
@@ -144,11 +155,20 @@ try {
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   origin='http://127.0.0.1:'+server.address().port;
-  for(const link of links) await launch(link);
+  // A document opened from Finder is a file event, not an HTTP URL event.
+  // Only a rendered copy can navigate to this random loopback fixture.
+  writeFileSync(documentPath,'<!doctype html><meta charset="utf-8"><script>location.replace('+
+    JSON.stringify(origin+prefix+'document')+')</script>',{mode:0o600,flag:'wx'});
+  try {
+    for(const link of links) await launch(link);
+  } finally {
+    unlinkSync(documentPath);
+  }
   // Background restore can defer old pages. A plain launch must reload the
   // last selected page without a second external URL to select it for us.
   await launch();
   assert.equal(failures.length,0,'Check external-link evidence for '+failures.join(', '));
+  console.log('✓ The desktop profile returned the generated HTTP-only cookie after normal quits and restarts.');
 } finally {
   server.close();
   server.closeAllConnections();

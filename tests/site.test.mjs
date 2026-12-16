@@ -37,10 +37,18 @@ test('the landing page has a single direct download and shows the actual release
     const performance=await readFile(join(out,'performance.html'),'utf8');
     assert.equal(performance.split('/browsy.png?v=1.2.3"').length,3);
     assert.match(html,/href="\/performance\.html"/);
-    assert.match(html,/Browsy 0\.1\.2 used <strong>14% less memory<\/strong> than Chrome 159 in our TypeScript test/);
+    assert.match(html,/Browsy 0\.1\.4 used <strong>21% less memory<\/strong> than Chrome 159 in our TypeScript test/);
+    assert.equal((performance.match(/name="metric"/g)??[]).length,3);
+    assert.equal((performance.match(/<th scope="row">[1-6] · /g)??[]).length,18);
+    assert.match(performance,/comparison-release\.json/);
+    assert.match(performance,/10% less CPU time/);
+    assert.match(performance,/Safari used the least memory/);
+    assert.match(performance,/11% more memory/);
+    assert.match(performance,/finished 14% sooner/);
+    assert.match(performance,/median of the six percentage differences/);
     assert.match(performance,/href="\/benchmark\/"/);
     assert.match(performance,/href="\/trials\/"/);
-    assert.match(performance,/14% less memory than Chrome 159/);
+    assert.match(performance,/21% less memory than Chrome 159/);
     assert.match(performance,/39\.95/);
     assert.match(performance,/43\.89/);
     for(const page of [html,credits,performance]) {
