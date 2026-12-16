@@ -145,7 +145,7 @@ test('the foreground charts share the same 18 trials and label their exact relea
   }
   const report=desktopReport(inputs);
   const copy=foregroundCopy(report);
-  assert.equal(copy.HIGHLIGHT,'Browsy '+desktopRelease.version+' used <strong>20% less memory</strong> than Chrome 159 in our TypeScript test');
+  assert.equal(copy.HIGHLIGHT,'Browsy '+desktopRelease.version+' used <strong>20% less memory</strong> than Chrome\u00a0159 in our TypeScript test');
   assert.equal(copy.RELEASE_TITLE,'20% less memory than Chrome 159');
   assert.equal(copy.RELEASE_DECK,'Browsy '+desktopRelease.version+' used less memory than Chrome in all six rounds.');
   assert.equal(copy.RELEASE_LIGHTEST,'Safari used the least memory. ');
@@ -187,6 +187,28 @@ function memoryReport(browsy,chrome,safari) {
   }
   return desktopReport(inputs);
 }
+
+test('the landing page adds CPU time only for a majority and a visible median difference',()=>{
+  function headline(browsy,chrome) {
+    const report=memoryReport(400,500,350);
+    for(const [i,round] of report.rounds.entries()) {
+      for(const [name,series] of [['Browsy',browsy],['Chrome',chrome]]) {
+        const r=round.find(t=>t.name===name).resources;
+        const target=series[i];
+        for(const point of r.samples) point[1]=Math.round(target*point[0]/r.samples.at(-1)[0]);
+        r.cpuMs=target;
+      }
+    }
+    return foregroundCopy(report).HIGHLIGHT;
+  }
+  const base=Array(6).fill(5000);
+  assert.match(headline(Array(6).fill(4500),base),/20% less memory<\/strong> and <strong>10% less CPU time/);
+  // The paired median favors Browsy in each of these cases.
+  assert.doesNotMatch(headline([4100,4100,4100,5001,5001,5001],base),/CPU/);
+  assert.doesNotMatch(headline([3000,3000,6000,6000,6000,6000],
+    [4000,4000,6900,6900,3100,3100]),/CPU/);
+  assert.doesNotMatch(headline(Array(6).fill(4999),base),/CPU/);
+});
 
 test('rounds a half-percent change equally in both directions',()=>{
   assert.equal(pairedMetrics(memoryReport(199,200,300)).chrome.memory.percent,1);

@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {Script} from 'node:vm';
 import {comparisonRelease,measuredRelease,prepare,viewer,hostedViewer} from '../scripts/comparison-view.mjs';
 import {prepareTrials} from '../scripts/prepare-benchmark.mjs';
+import {engineSources} from './compare/browsers.mjs';
 
 function fixture(rounds=4) {
   const browsers=['Browsy','Chrome','Chrome additional','ArcCore (engine only)']
@@ -16,6 +17,55 @@ function fixture(rounds=4) {
   return {revision:'a'.repeat(40),chip:'Apple M1',macOS:'15.7.3',browsers,rounds,
     tests:[run,{...run,warm:true,idleSeconds:120}]};
 }
+
+function compilerFixture(rounds=8) {
+  const data=fixture(1);
+  data.rounds=rounds;
+  data.engineSources={...engineSources};
+  data.browsers=['Browsy','Chrome','ArcCore (engine only)','Dia (engine only)']
+    .map((name,i)=>({name,version:['159.1.101.63','144.0.7559.97','159.0.8154.59','159.0.8154.59'][i]}));
+  const rows=Array.from({length:rounds},(_,i)=>data.browsers.map(({name},b)=>
+    [name,i+1,200,80,150,210,10+i+b,16])).flat().reverse();
+  data.tests=[{mode:'compiler',timestamp:new Date(0).toISOString(),
+    columns:['browser','round','ms','cpuMs','medianMiB','peakMiB','compileMs','p95FrameMs'],
+    measurements:{TypeScript:rows}}];
+  return data;
+}
+
+test('supplemental viewers label the selected Chrome and each engine separately',async()=>{
+  const data=compilerFixture();
+  const report=prepare(data);
+  assert.equal(report.comparator,0);
+  assert.deepEqual(report.engines.map(e=>e.name),
+    ['Browsy','Chrome 144','Arc (engine only)','Dia (engine only)']);
+  const compile=report.jobs[0].metrics.find(m=>m.key==='compileMs');
+  assert.deepEqual(compile.series.map(s=>s.values[0]),[10,11,12,13]);
+  for(const html of [await viewer(data),(await hostedViewer(data))['index.html']]) {
+    const json=html.match(/<script type="application\/json" id="report">([\s\S]+?)<\/script>/)[1];
+    assert.deepEqual(JSON.parse(json),report);
+    assert.doesNotMatch(json,/Chrome \(installed\)|Chrome additional|ArcCore/);
+  }
+  assert.equal(prepare(compilerFixture(1)).jobs[0].metrics[0].series.length,4);
+});
+
+test('supplemental viewer requires the exact framework group and a single complete TypeScript job',()=>{
+  assert.throws(()=>prepare({...fixture(),engineSources}));
+  for(const change of [
+    d=>delete d.engineSources,d=>d.engineSources.arc='1.176.0',d=>d.engineSources.dia='1.61.0',
+    d=>d.engineSources.diaCDHash=engineSources.arcCDHash,d=>delete d.engineSources.arcCDHash,
+    d=>d.engineSources.path='/private',d=>d.browsers[2].version='159.0.8154.60',
+    d=>d.browsers[3].version='159.0.8154.60',d=>d.browsers[3].name='Dia',
+    d=>d.browsers[2].name='Chrome additional',d=>d.tests.push(fixture().tests[0]),
+    (d,t)=>t.mode='speedometer',(d,t)=>t.columns[6]='score',
+    (d,t,rows)=>t.measurements={Speedometer:rows},(d,t,rows)=>t.measurements.Other=rows,
+    (d,t,rows)=>rows[0][0]='Chrome additional',(d,t,rows)=>rows[0][1]=1,
+    (d,t,rows)=>rows[0][4]=NaN,(d,t,rows)=>rows.pop(),
+  ]) {
+    const data=compilerFixture(),test=data.tests[0];
+    change(data,test,test.measurements.TypeScript);
+    assert.throws(()=>prepare(data),undefined,String(change));
+  }
+});
 
 test('separates restarts, preserves round order and computes the median from the two middle values',()=>{
   const {engines,jobs}=prepare(fixture());
@@ -81,6 +131,7 @@ test('only the measured source and engine combination carries the release label'
 for(const [version,revision] of [
   ['0.1.7','2132bb8e3505499689b01d58ee200dfb0fa72601'],
   ['0.1.8','a8f5d3ebcd7957b65b65315d1cff455a43ea2bfe'],
+  ['0.1.9','90043522e8af5e38279b21f00fdff5fb73c643c2'],
 ]){
   test('both viewers require the source and engine for Browsy '+version,async()=>{
     const data=fixture();

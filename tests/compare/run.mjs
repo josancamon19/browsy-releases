@@ -9,22 +9,13 @@ import {compilerFiles} from './compiler.mjs';
 import {speedometerFiles} from './speedometer.mjs';
 import {timeline} from './timeline.mjs';
 import {metrics,order,summarize} from './results.mjs';
+import {comparisonBrowsers} from './browsers.mjs';
 
-const [,,work,mode='tabs']=process.argv;
+const [,,work,requested='tabs']=process.argv;
 if(!work) throw Error('Use make compare to build and check the test apps.');
 const command=(name,...args)=>execFileSync(name,args,{encoding:'utf8'}).trim();
-const version=app=>command('plutil','-extract','CFBundleShortVersionString','raw',join(app,'Contents/Info.plist'));
-const browsers=[];
-function add(name,kind,app,file) {
-  browsers.push({name,kind,binary:join(app,'Contents/MacOS',file),version:version(app)});
-}
-add('Browsy','browsy',join(work,'Browsy Comparison.app'),'Browsy');
-add('Chrome','chrome','/Applications/Google Chrome.app','Google Chrome');
-if(process.env.BROWSY_COMPARE_CHROME)
-  add('Chrome additional','chrome',process.env.BROWSY_COMPARE_CHROME,'Google Chrome');
-if(process.env.BROWSY_COMPARE_ARC==='1')
-  add('ArcCore (engine only)','arc-core',join(work,'ArcKit.app'),'ArcKit');
-const rounds=Number(process.env.BROWSY_COMPARE_ROUNDS??(browsers.length===3?6:4));
+const {mode,browsers,sources}=comparisonBrowsers(work,requested);
+const rounds=Number(process.env.BROWSY_COMPARE_ROUNDS??(sources?8:browsers.length===3?6:4));
 if(!Number.isSafeInteger(rounds) || rounds<1) throw Error('Expected a positive integer for BROWSY_COMPARE_ROUNDS.');
 const tabs=mode==='tabs';
 const workspace=mode==='project';
@@ -45,6 +36,7 @@ const metadata={
   timestamp:new Date().toISOString(), revision:command('git','rev-parse','HEAD'),
   chip:command('sysctl','-n','machdep.cpu.brand_string'),macOS:command('sw_vers','-productVersion'),
   browsers:browsers.map(({name,version})=>({name,version})),rounds,warm,mode,jobs,idle,
+  ...(sources?{engineSources:sources}:{}),
   ...(tabs?tabTiming(warm):{}),
 };
 console.log('Output in '+folder);

@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {engineSources,frameworkVersion} from '../tests/compare/browsers.mjs';
 import {median} from '../tests/compare/results.mjs';
 
 // A comparison identifies the source that ran it. The current website
@@ -13,6 +14,7 @@ const releases=[
   {version:'0.1.6',revision:'36e2043c1afca40717e5bf8ef9a01661f5294eb6',engine:'159.1.101.63'},
   {version:'0.1.7',revision:'2132bb8e3505499689b01d58ee200dfb0fa72601',engine:'159.1.101.63'},
   {version:'0.1.8',revision:'a8f5d3ebcd7957b65b65315d1cff455a43ea2bfe',engine:'159.1.101.63'},
+  {version:'0.1.9',revision:'90043522e8af5e38279b21f00fdff5fb73c643c2',engine:'159.1.101.63'},
 ].map(Object.freeze);
 // Publishing a newer app does not relabel existing measurements.
 export const measuredRelease=releases[0];
@@ -25,6 +27,22 @@ const names={
   Browsy:'Browsy',Chrome:'Chrome (installed)','Chrome additional':'Chrome (additional)',
   'ArcCore (engine only)':'ArcCore (engine only)',
 };
+const frameworkNames={
+  Browsy:'Browsy',Chrome:'Chrome',
+  'ArcCore (engine only)':'Arc (engine only)','Dia (engine only)':'Dia (engine only)',
+};
+export const compilerMetrics=Object.freeze(['ms','cpuMs','medianMiB','peakMiB','compileMs','p95FrameMs']);
+
+// Both hosts report the same framework version. Require the complete signed
+// build identities in raw and portable reports before using the vendor names.
+export function compilerEngines(browsers,sources) {
+  if(sources===undefined)return;
+  assert.deepEqual(sources,engineSources,'Unexpected framework sources');
+  assert.deepEqual(browsers.map(b=>b.name),Object.keys(frameworkNames),'Unexpected framework group');
+  assert.ok(browsers.slice(2).every(b=>b.version===frameworkVersion),'Unexpected framework version');
+  return engineSources;
+}
+
 const labels={
   firstReadyMs:'First page ready',startupCpuMs:'Setup CPU',singleMiB:'One tab memory',
   activeMs:'Work duration',activeCpuMs:'Active CPU',activeMiB:'Active memory',activePeakMiB:'Peak active memory',
@@ -46,18 +64,27 @@ function unit(key) {
   return {score:'points',idleCorePct:'%',bytes:'bytes',requests:'requests'}[key];
 }
 
-export function prepare({revision,chip,macOS,browsers,rounds,tests}) {
+export function prepare({revision,chip,macOS,browsers,rounds,tests,engineSources:sources}) {
   const version=/^\d{1,8}(?:\.\d{1,8}){1,4}$/;
   assert.match(revision,/^[a-f0-9]{40}$/);
   assert.match(chip,/^Apple [AM]\d{1,2}(?: Pro| Max| Ultra)?$/);
   assert.match(macOS,version);
   assert.ok(Number.isSafeInteger(rounds) && rounds>0 && tests.length,'Missing results');
   const ids=browsers.map(b=>b.name);
-  assert.deepEqual(ids,Object.keys(names).filter((key,i)=>i<2 || ids.includes(key)),'Unexpected browser list');
+  const verified=compilerEngines(browsers,sources);
+  if(verified) {
+    assert.ok(tests.length===1 && tests[0].mode==='compiler','Expected a single compiler workload');
+    assert.deepEqual(Object.keys(tests[0].measurements),['TypeScript'],'Unexpected compiler job');
+    assert.deepEqual(tests[0].columns,['browser','round',...compilerMetrics],'Unexpected compiler metrics');
+  } else {
+    assert.deepEqual(ids,Object.keys(names).filter((key,i)=>i<2 || ids.includes(key)),'Unexpected browser list');
+  }
   const engines=browsers.map(({name,version:v})=>{
     assert.match(v,version);
+    let title=(verified?frameworkNames:names)[name];
+    if(verified && name==='Chrome')title+=' '+parseInt(v,10);
     // The harness records CFBundleShortVersionString, not BrowsyReleaseVersion.
-    return {name:names[name],version:name==='Browsy'?'Engine '+v:v};
+    return {name:title,version:name==='Browsy'?'Engine '+v:v};
   });
   const newerChrome=ids[2]==='Chrome additional' &&
     parseInt(engines[2].version,10)>parseInt(engines[1].version,10);
@@ -102,7 +129,8 @@ export function prepare({revision,chip,macOS,browsers,rounds,tests}) {
     }
   }
   assert.ok(jobs.length,'No workloads to display');
-  return {revision,chip,macOS,engines,rounds,jobs,comparator:newerChrome?1:0};
+  return {revision,chip,macOS,engines,rounds,jobs,comparator:newerChrome?1:0,
+    ...(verified?{engineSources:verified}:{})};
 }
 
 export async function viewer(report) {

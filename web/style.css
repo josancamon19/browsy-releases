@@ -37,7 +37,7 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--ink); outline-
 .download:hover { background: var(--hover) }
 .comparison { display: block; margin: 1.05rem auto 0; color: var(--description); font-size: .905rem;
   letter-spacing: -.012em; text-decoration: none; text-wrap: balance }
-.comparison strong { font-weight: 600; color: var(--ink) }
+.comparison strong { font-weight: 600; color: var(--ink); white-space: nowrap }
 .comparison span { margin: 0 .1em }
 .comparison:hover { color: var(--ink); text-decoration: underline }
 .comparison + .download { margin-top: 1.7rem }

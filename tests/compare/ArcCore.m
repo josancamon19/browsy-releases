@@ -1,6 +1,7 @@
-// Test-only host for the local ArcCore build pinned in arc-core.sh. This is an
-// engine comparison. It does not run Arc's desktop app, account or sidebar.
+// Test-only host for the ArcCore builds checked by arc-core.sh. Arc and Dia
+// use separate processes without their desktop apps, accounts or sidebars.
 #import <Cocoa/Cocoa.h>
+#import <objc/runtime.h>
 #include <unistd.h>
 
 extern void AperitifCheckInitialized(void);
@@ -120,6 +121,16 @@ __attribute__((constructor)) static void initializeAllocator(void) {
 int main(int argc, const char **argv) {
     @autoreleasepool {
         if (![NSBundle.mainBundle.infoDictionary[@"LSBackgroundOnly"] boolValue]) return 2;
+        // The two engines have the same install name. Check the image
+        // containing the live browser class before starting a trial.
+        const char *image = class_getImageName([ArcBrowserApplication class]);
+        NSString *expected = [NSBundle.mainBundle.privateFrameworksPath
+            stringByAppendingPathComponent:@"ArcCore.framework/ArcCore"];
+        if (!image || ![[NSString stringWithUTF8String:image].stringByResolvingSymlinksInPath
+                isEqualToString:expected.stringByResolvingSymlinksInPath]) {
+            fprintf(stderr, "The browser class did not load from this test host.\n");
+            return 2;
+        }
         NSArray *args = NSProcessInfo.processInfo.arguments;
         if (argc < 4 || strcmp(argv[1],"--headless=new") || strncmp(argv[2],"--user-data-dir=/",17)
             || ![args containsObject:@"--use-mock-keychain"]) return 2;

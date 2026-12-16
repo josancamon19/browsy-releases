@@ -80,8 +80,38 @@ test('the archived 0.1.6 TypeScript comparison retains the published medians',as
     'Before the first timed edit, median memory was 269.5 MiB for Browsy, 403.1 MiB for Chrome and 350.8 MiB for Safari.');
 });
 
-test('the headline matches the 0.1.8 TypeScript download and six complete rounds',async()=>{
+test('the headline matches the 0.1.9 TypeScript download and six complete rounds',async()=>{
   const report=JSON.parse(await readFile('docs/comparison-release.json','utf8'));
+  assert.equal(report.versions.Browsy,'0.1.9');
+  assert.equal(report.browsyDmgSha256,'b98ffcc0efbf9c135ed05f3ab88c9df73bb5fdd0f90cc82e160d225d44ea7b43');
+  assert.equal(report.rounds.length,6);
+  const {medians,chrome,safari}=pairedMetrics(report);
+  assert.deepEqual(medians.map(r=>[r.name,r.memory.toFixed(1),(r.cpu/1000).toFixed(2),(r.elapsed/1000).toFixed(2)]),[
+    ['Browsy','398.9','9.44','6.23'],
+    ['Chrome 159','507.4','10.61','7.01'],
+    ['Safari 27.2','315.7','11.43','7.98'],
+  ]);
+  assert.deepEqual(chrome.memory,{wins:6,percent:19});
+  assert.deepEqual(chrome.cpu,{wins:4,percent:9});
+  assert.deepEqual(chrome.elapsed,{wins:4,percent:4});
+  assert.deepEqual(safari.memory,{wins:0,percent:-29});
+  assert.deepEqual(safari.cpu,{wins:6,percent:9});
+  assert.deepEqual(safari.elapsed,{wins:6,percent:18});
+  const copy=foregroundCopy(report);
+  assert.equal(copy.RELEASE_DECK,'Browsy 0.1.9 used less memory than Chrome in all six rounds.');
+  assert.equal(copy.RELEASE_BASELINE,'Before the first timed edit, median memory was 262.8 MiB for Browsy, 392.0 MiB for Chrome and 293.3 MiB for Safari.');
+  assert.equal(copy.RELEASE_CHROME_TIME,'finished 4% sooner');
+  assert.equal(copy.RELEASE_CHROME_CPU,'9% less CPU time');
+  assert.equal(copy.RELEASE_SAFARI_TIME,'finished 18% sooner');
+  assert.equal(copy.RELEASE_SAFARI_CPU,'9% less CPU time');
+  assert.equal(copy.RELEASE_SAFARI_MEMORY,'29% more memory');
+  assert.equal(copy.RELEASE_LIGHTEST,'Safari used the least memory. ');
+  assert.equal(copy.RELEASE_CPU_ROUNDS,'4 of 6 rounds');
+  assert.equal(copy.RELEASE_TIME_ROUNDS,'4 of 6 rounds');
+});
+
+test('the archived 0.1.8 TypeScript comparison retains the published medians',async()=>{
+  const report=JSON.parse(await readFile('docs/comparison-018.json','utf8'));
   assert.equal(report.versions.Browsy,'0.1.8');
   assert.equal(report.browsyDmgSha256,'16034ac93fb942f31254dd37e0803f9001c1f551a593fe4d50dd727365919d66');
   assert.equal(report.rounds.length,6);
@@ -486,6 +516,31 @@ test('the page accepts a slower compiler and distinguishes medians from round wi
   assert.match(heavier,/25% more memory than ArcCore/);
   assert.match(heavier,/more memory than both in all four rounds/);
   assert.doesNotMatch(heavier,/-25%/);
+});
+
+test('a rounded TypeScript tie with one browser rules out a sweep in either direction',()=>{
+  const data=structuredClone(release);
+  for(const gap of [0.003,1]) {
+    readings(data,'compiler','medianMiB',name=>name==='Browsy'?400.001:name==='Chrome additional'?400.001+gap:450);
+    assert.equal(archivedCopy(data).TYPE_MEMORY,
+      'Browsy 0.1.2 used 11% less memory than ArcCore and about as much memory as Chrome 159.');
+    readings(data,'compiler','medianMiB',name=>name==='Browsy'?400.004:name.startsWith('ArcCore')?400.004-gap:350);
+    assert.equal(archivedCopy(data).TYPE_MEMORY,
+      'Browsy 0.1.2 used about as much memory as ArcCore and 14% more than Chrome 159.');
+  }
+});
+
+test('a single round tied at the displayed memory precision precludes a TypeScript sweep',()=>{
+  const data=structuredClone(release);
+  for(const sign of [1,-1]) {
+    readings(data,'compiler','medianMiB',(name,round)=>{
+      if(name==='Browsy')return 400;
+      return 400+sign*(name==='Chrome additional' && round===2?0.003:50);
+    });
+    const {TYPE_MEMORY}=archivedCopy(data);
+    assert.match(TYPE_MEMORY,sign===1?/11% less memory than ArcCore/:/14% more memory than ArcCore/);
+    assert.doesNotMatch(TYPE_MEMORY,/all four rounds|4 of 4/);
+  }
 });
 
 test('Speedometer checks all four scores independently of memory and names any leader',()=>{

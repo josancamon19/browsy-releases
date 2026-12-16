@@ -82,7 +82,7 @@ bench: build
 	node tests/performance.mjs
 	./scripts/ui-test.sh --bench
 
-.PHONY: compare compare-sites compare-project compare-compile compare-speedometer
+.PHONY: compare compare-sites compare-project compare-compile compare-engines compare-speedometer
 compare: build
 	./scripts/compare.sh
 compare-sites: build
@@ -91,6 +91,8 @@ compare-project: build
 	./scripts/compare.sh project
 compare-compile: build
 	./scripts/compare.sh compiler
+compare-engines: build
+	./scripts/compare.sh engines
 compare-speedometer: build
 	./scripts/compare.sh speedometer
 

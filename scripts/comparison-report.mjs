@@ -11,6 +11,7 @@ import {metrics,order,summarize} from '../tests/compare/results.mjs';
 import {singleMetrics,sites} from '../tests/compare/single.mjs';
 import {timeline} from '../tests/compare/timeline.mjs';
 import {checkPreparation,tabTiming} from '../tests/compare/trial.mjs';
+import {compilerEngines,compilerMetrics} from './comparison-view.mjs';
 
 const labels=['Browsy','Chrome','Chrome additional','ArcCore (engine only)'];
 const jobs={
@@ -23,7 +24,7 @@ const columns={
     'resumeMs','resumeCpuMs','resumeMiB','resumeP95LagMs','finishedCpuMs'],
   project:['loadMs','loadCpuMs','peakMiB','settleCpuMs','idleMiB','idleCpuMs','idleCorePct',
     'editCpuMs','editMs','editMiB','p95LagMs','wholeCpuMs'],
-  compiler:['ms','cpuMs','medianMiB','peakMiB','compileMs','p95FrameMs'],
+  compiler:compilerMetrics,
   speedometer:['ms','cpuMs','medianMiB','peakMiB','score','editorMs'],
   sites:['ms','cpuMs','medianMiB','peakMiB','paintMs','largestMs','bytes','requests'],
 };
@@ -31,14 +32,19 @@ const resumeHash='29c6b802efdcc944c97a8e09a76649caaeff109f2c9ea00212949f6be48678
 const versionPattern=/^\d{1,8}(?:\.\d{1,8}){1,4}$/;
 
 function configuration({revision,browsers,rounds,chip,macOS,timestamp,mode,warm,idle,jobs:actual,
-  preparationMs,settle},subset) {
+  preparationMs,settle,engineSources},subset) {
   assert.match(revision,/^[0-9a-f]{40}$/,'Invalid Git revision');
   assert.match(chip,/^Apple [AM]\d{1,2}(?: Pro| Max| Ultra)?$/,'Unexpected chip name');
   assert.match(macOS,versionPattern,'Invalid macOS version');
   assert.equal(new Date(timestamp).toISOString(),timestamp,'Invalid timestamp');
-  const names=browsers.map(b=>b.name);
-  const expected=labels.filter((name,i)=>!subset || i<2 || names.includes(name));
-  assert.deepEqual(names,expected,'Unexpected browser list');
+  const verified=compilerEngines(browsers,engineSources);
+  if(verified) {
+    assert.ok(subset && mode==='compiler','Use --subset with a single compiler run for both engines');
+  } else {
+    const names=browsers.map(b=>b.name);
+    const expected=labels.filter((name,i)=>!subset || i<2 || names.includes(name));
+    assert.deepEqual(names,expected,'Unexpected browser list');
+  }
   for(const browser of browsers) assert.match(browser.version,versionPattern,'Invalid browser version');
   assert.ok(Number.isSafeInteger(rounds) && rounds>0 && (subset || rounds===4),'Unexpected rounds');
   assert.ok(typeof mode==='string' && Object.hasOwn(jobs,mode),'Unknown workload');
@@ -54,7 +60,8 @@ function configuration({revision,browsers,rounds,chip,macOS,timestamp,mode,warm,
     assert.equal(warm,false);
     assert.equal(idle,mode==='project'?60000:0);
   }
-  return {revision,browsers:browsers.map(({name,version})=>({name,version})),rounds,chip,macOS};
+  return {revision,browsers:browsers.map(({name,version})=>({name,version})),rounds,chip,macOS,
+    ...(verified?{engineSources:verified}:{})};
 }
 
 // Phase boundaries are saved separately. Ensure each one is a real reading

@@ -16,6 +16,46 @@ import {validateStep,recordRetention} from './compare/trial.mjs';
 import {fixture,tasks} from './compare/fixture.mjs';
 import {order,median,metrics} from './compare/results.mjs';
 import {startBrowser} from './compare/process.mjs';
+import {comparisonBrowsers,engineSources,frameworkVersion} from './compare/browsers.mjs';
+
+test('engine comparison measures a single Chrome and two distinct background hosts',()=>{
+  const work='/work';
+  const env={BROWSY_COMPARE_DIA:'/Volumes/Test/Dia.app',BROWSY_COMPARE_ARC:'1',
+    BROWSY_COMPARE_CHROME:'/work/stable/Google Chrome.app'};
+  const read=app=>app===env.BROWSY_COMPARE_DIA?engineSources.dia:app==='/Applications/Arc.app'?
+    engineSources.arc:app.endsWith('Kit.app')?frameworkVersion:'159.0.1';
+  const hash=host=>host==='/work/ArcKit.app'?engineSources.arcCDHash:engineSources.diaCDHash;
+  const result=comparisonBrowsers(work,'engines',env,read,hash);
+  assert.equal(result.mode,'compiler');
+  assert.deepEqual(result.sources,engineSources);
+  assert.deepEqual(result.browsers.map(({name,kind})=>[name,kind]),[
+    ['Browsy','browsy'],['Chrome','chrome'],['ArcCore (engine only)','arc-core'],['Dia (engine only)','arc-core'],
+  ]);
+  assert.deepEqual(result.browsers.map(r=>r.binary),[
+    '/work/Browsy Comparison.app/Contents/MacOS/Browsy',
+    '/work/stable/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/work/ArcKit.app/Contents/MacOS/ArcKit','/work/DiaKit.app/Contents/MacOS/ArcKit',
+  ]);
+  // A version match alone cannot tell the frameworks apart.
+  assert.throws(()=>comparisonBrowsers(work,'engines',env,read,()=>engineSources.arcCDHash),/identity/);
+  assert.throws(()=>comparisonBrowsers(work,'engines',env,p=>p.endsWith('Dia.app')?'1.63.0':read(p),hash),/identity/);
+  assert.throws(()=>comparisonBrowsers(work,'engines',env,p=>p.endsWith('DiaKit.app')?'0.0':read(p),hash),/host version/);
+  for(const value of ['',undefined,'Dia.app'])
+    assert.throws(()=>comparisonBrowsers(work,'engines',{BROWSY_COMPARE_DIA:value},read,hash),/absolute Dia/);
+});
+
+test('ordinary comparisons preserve both Chrome entries and ignore a Dia path',()=>{
+  const env={BROWSY_COMPARE_CHROME:'/second/Google Chrome.app',BROWSY_COMPARE_ARC:'1',BROWSY_COMPARE_DIA:'/Dia.app'};
+  const read=()=> '159.1';
+  const result=comparisonBrowsers('/work','compiler',env,read,()=>assert.fail('unrequested engine'));
+  assert.equal(result.mode,'compiler');
+  assert.equal(result.sources,undefined);
+  assert.deepEqual(result.browsers.map(b=>b.name),['Browsy','Chrome','Chrome additional','ArcCore (engine only)']);
+  assert.equal(result.browsers[1].binary,'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+  const basic=comparisonBrowsers('/work','tabs',{},read);
+  assert.equal(basic.mode,'tabs');
+  assert.deepEqual(basic.browsers.map(b=>b.name),['Browsy','Chrome']);
+});
 
 test('comparison startup watches memory pressure before the first workload sample',async t=>{
   const profile=await mkdtemp(join(tmpdir(),'browsy-startup-'));

@@ -8,7 +8,11 @@ The Rust core owns launch configuration, saved pages, window state and bookmark 
 
 ## Download for Mac
 
-[Download Browsy](https://getbrowsy.web.app) for Apple silicon on macOS 15 or later. Open the disk image, drag Browsy to Applications, then launch it from there. Check the release status on the page first. The initial test build has a local signature and may be blocked by macOS. See [Apple’s guidance](https://support.apple.com/en-us/102445).
+[Download Browsy](https://getbrowsy.web.app) for Apple silicon on macOS 15 or later. The download page shows the current signing status. macOS may block a locally signed build. See [Apple’s guidance](https://support.apple.com/en-us/102445). Open the disk image, drag Browsy to Applications, eject the image and open the copy in Applications.
+
+**Updates are manual.** Download the new disk image, quit Browsy with ⌘Q and replace your copy in the same Applications folder. If you used `make install`, your copy is in `~/Applications`. Eject the image, open the updated app and check **Browsy → About Browsy** for the version.
+
+If pages pause after an update, look for a Keychain prompt. Check that Browsy is requesting its own **JBrowse Encryption** item. The original name keeps your encrypted data accessible across updates. [How Keychain access works](docs/build.md#signing-across-upgrades).
 
 [Compare memory, CPU time and speed](https://getbrowsy.web.app/performance.html) on the desktop and [explore the M1 Max results](docs/comparison-results.md) for five coding sites, an editor, mail, calendar and chat.
 
@@ -88,13 +92,14 @@ Agent sessions run in the background and leave your keyboard focus alone. The fi
 | `make bench` | Measure startup, page paint, tab clicks, scrolling, memory, idle CPU and restore using at most three tabs. [M1 Max measurements](docs/performance.md). |
 | `make compare` | Run the same four local sites in Browsy and Chrome, with optional ArcCore. [Method and options](docs/comparison.md). |
 | `make compare-compile` | Compare throughput, CPU and memory during 180 TypeScript edits in a worker. |
+| `make compare-engines` | Compare the Arc and Dia engines with Browsy and Chrome on the same TypeScript task. [Required versions and paths](docs/comparison.md#arc-and-dia-engines). |
 | `make compare-speedometer` | Measure responsiveness, CPU and memory across the 20 default Speedometer 3.1 suites. |
 | `make compare-sites` | Compare fresh signed-out loads from Rust, React, GitHub and MDN. |
 | `make compare-project` | Keep those five sites open together, wait a minute and make 144 verified code edits. |
 | `make check-update` | Check the engine pin against GitHub’s latest stable release. |
 | `make update` | Download a newer engine when available, verify it, run the full suite and install the new build. |
 
-**Engine updates are manual.** Run `make check-update` regularly and `make update` when a newer release is available. Use `git pull --ff-only` and `make install` for Browsy source changes. This personal build is ad-hoc signed and has no Developer ID notarization. macOS may ask you to authorize Browsy’s own Keychain item again after a rebuild.
+**For source builds**, run `make check-update` regularly and `make update` when a newer engine is available. Use `git pull --ff-only` and `make install` for Browsy source changes. The default build is ad-hoc signed and has no Developer ID notarization.
 
 See [the testing guide](docs/testing.md) for interactive import tests, live checks and coverage limits. See [the build guide](docs/build.md) for signing, packaging, storage and recovery.
 

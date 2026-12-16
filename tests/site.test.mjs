@@ -37,7 +37,7 @@ test('the landing page has a single direct download and shows the actual release
     const performance=await readFile(join(out,'performance.html'),'utf8');
     assert.equal(performance.split('/browsy.png?v=1.2.3"').length,3);
     assert.match(html,/href="\/performance\.html"/);
-    assert.match(html,/Browsy 0\.1\.8 used <strong>20% less memory<\/strong> than Chrome 159 in our TypeScript test/);
+    assert.match(html,/Browsy 0\.1\.9 used <strong>19% less memory<\/strong> and <strong>9% less CPU time<\/strong> than Chrome\u00a0159 in our TypeScript test/);
     assert.equal((performance.match(/name="metric"/g)??[]).length,3);
     assert.equal((performance.match(/<th scope="row">[1-6] · /g)??[]).length,36);
     assert.match(performance,/Four tabs and a 30‑second pause/);
@@ -64,18 +64,18 @@ test('the landing page has a single direct download and shows the actual release
     assert.match(performance,/Idle CPU is a share of one core/);
     assert.match(performance,/comparison-tabs\.json/);
     assert.match(performance,/comparison-release\.json/);
-    assert.match(performance,/about the same CPU time and finished 3% later/);
-    assert.match(performance,/Browsy used less CPU time than Chrome in 3 of 6 rounds/);
-    assert.match(performance,/Browsy finished ahead of Chrome in 2 of 6 rounds/);
+    assert.match(performance,/9% less CPU time and finished 4% sooner/);
+    assert.match(performance,/Browsy used less CPU time than Chrome in 4 of 6 rounds/);
+    assert.match(performance,/Browsy finished ahead of Chrome in 4 of 6 rounds/);
     assert.match(performance,/whole app, including its startup tabs and helpers/);
-    assert.match(performance,/Before the first timed edit, median memory was 267\.4 MiB/);
+    assert.match(performance,/Before the first timed edit, median memory was 262\.8 MiB/);
     assert.match(performance,/Safari used the least memory/);
-    assert.match(performance,/30% more memory/);
-    assert.match(performance,/finished 9% sooner/);
+    assert.match(performance,/29% more memory/);
+    assert.match(performance,/finished 18% sooner/);
     assert.match(performance,/median of the six percentage differences/);
     assert.match(performance,/href="\/benchmark\/"/);
     assert.match(performance,/href="\/trials\/"/);
-    assert.match(performance,/20% less memory than Chrome 159/);
+    assert.match(performance,/19% less memory than Chrome 159/);
     assert.match(performance,/39\.95/);
     assert.match(performance,/43\.89/);
     for(const page of [html,credits,performance]) {
@@ -95,6 +95,10 @@ test('the landing page has a single direct download and shows the actual release
     assert.match(guide,/System Settings → Desktop &amp; Dock/);
     assert.match(guide,/Browsy.*Default web browser/);
     assert.match(guide,/JBrowse Encryption/);
+    assert.match(guide,/pages may pause/i);
+    assert.match(guide,/Updates are manual/);
+    assert.match(guide,/quit Browsy with ⌘Q/i);
+    assert.match(guide,/About Browsy/);
     assert.doesNotMatch(html.replace(guide,''),/JBrowse/);
     assert.match(html,/replace your existing copy/);
     assert.match(html,/Import Browser Data/);

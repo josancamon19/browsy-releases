@@ -2,11 +2,12 @@
 # Build isolated test executables, then run only one browser tree at a time.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-case "${1:-tabs}" in
+mode=${1:-tabs}
+case "$mode" in
     tabs) flags=(-DBROWSY_COMPARE_TABS=1 -Imacos tests/compare/Rail.m) ;;
     sites) flags=(-DBROWSY_COMPARE_SITES=1) ;;
     project) flags=(-DBROWSY_COMPARE_SITES=1 -DBROWSY_COMPARE_PROJECT=1) ;;
-    compiler|speedometer) ;;
+    compiler|engines|speedometer) ;;
     *) echo "Unknown comparison" >&2; exit 1 ;;
 esac
 work=$(mktemp -d "$PWD/.build/compare.XXXXXXXX")
@@ -26,10 +27,16 @@ check_chrome() {
         -R='anchor apple generic and certificate leaf[subject.OU] = "EQHXZ8M8AV" and identifier "com.google.Chrome"' "$1"
     [[ -x "$1/Contents/MacOS/Google Chrome" ]] || { echo 'Missing Chrome executable.' >&2; exit 1; }
 }
-check_chrome '/Applications/Google Chrome.app'
+# The engine comparison uses a single Chrome. A supplied build takes the
+# installed one's place only in this mode.
+if [[ "$mode" != engines || -z "${BROWSY_COMPARE_CHROME:-}" ]]; then
+    check_chrome '/Applications/Google Chrome.app'
+fi
+if [[ "$mode" == engines ]]; then
+    tests/compare/arc-core.sh "$work/ArcKit.app" "$work/DiaKit.app"
+fi
 if [[ "${BROWSY_COMPARE_CHROME:-}" == stable ]]; then
-    # Test the current release alongside an older installed Chrome. Do not
-    # install it, change the system browser, or write to /Applications.
+    # Keep the current stable build in this comparison's temporary folder.
     curl -fsS --proto '=https' --proto-redir '=https' -L --retry 2 --max-time 300 \
         https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg -o "$work/stable.dmg"
     mkdir "$work/mount"
@@ -41,14 +48,14 @@ if [[ "${BROWSY_COMPARE_CHROME:-}" == stable ]]; then
     mounted=0
 fi
 if [[ -n "${BROWSY_COMPARE_CHROME:-}" ]]; then check_chrome "$BROWSY_COMPARE_CHROME"; fi
-if [[ "${BROWSY_COMPARE_ARC:-0}" == 1 ]]; then
+if [[ "$mode" != engines && "${BROWSY_COMPARE_ARC:-0}" == 1 ]]; then
     tests/compare/arc-core.sh "$work/ArcKit.app"
 fi
 app="$work/Browsy Comparison.app"
 cp -cR ".build/Browsy Agent.app" "$app"
-if [[ "${1:-tabs}" != compiler && "${1:-tabs}" != speedometer ]]; then
+if [[ "$mode" != compiler && "$mode" != engines && "$mode" != speedometer ]]; then
     plutil -replace CFBundleIdentifier -string com.browsy.desktop.test.compare "$app/Contents/Info.plist"
     ./scripts/link.sh "$app" --background "${flags[@]}"
 fi
 xcrun clang -arch arm64 -O2 -Wall -Wextra -Werror tests/compare/meter.c -o "$work/meter"
-nice -n 14 node tests/compare/run.mjs "$work" "${1:-tabs}"
+nice -n 14 node tests/compare/run.mjs "$work" "$mode"

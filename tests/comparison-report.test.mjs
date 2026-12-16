@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {collect,formatTrials} from '../scripts/comparison-report.mjs';
+import {prepare} from '../scripts/comparison-view.mjs';
+import {engineSources} from './compare/browsers.mjs';
 import {tasks,viewport} from './compare/fixture.mjs';
 import {projectMetrics} from './compare/project.mjs';
 import {metrics,order,summarize} from './compare/results.mjs';
@@ -50,13 +52,14 @@ function trial(mode,job,idle,warm) {
 }
 
 // Everything stays in memory. No browser, credentials or recorded runs.
-function folder(mode,{warm=false,small=false}={}) {
-  const rounds=small?1:4;
-  const browsers=labels.slice(0,small?2:4).map(name=>({name,version:'159.0.1.2',binary:privateField}));
+function folder(mode,{warm=false,small=false,dual=false,rounds=small?1:4}={}) {
+  const names=dual?['Browsy','Chrome','ArcCore (engine only)','Dia (engine only)']:labels.slice(0,small?2:4);
+  const browsers=names.map((name,i)=>({name,version:dual && i>1?'159.0.8154.59':'159.0.1.2',binary:privateField}));
   const idle=mode==='project'?60000:mode==='tabs'?(warm?120000:15000):0;
   const jobs={sites,project:[{name:'Open project',sites}],tabs:[{name:'Four tabs'}],
     compiler:[{name:'TypeScript'}],speedometer:[{name:'Speedometer 3.1'}]}[mode];
   const config={mode,rounds,warm,idle,browsers,jobs,revision:'a'.repeat(40),timestamp:new Date(0).toISOString(),
+    ...(dual?{engineSources:{...engineSources}}:{}),
     ...(mode==='tabs'?{preparationMs:warm?150000:0,settle:20000}:{}),
     chip:'Apple M1 Max',macOS:'15.7.3',profile:privateField};
   const trials=[],medians={};
@@ -75,6 +78,7 @@ test('full report checks six workloads and publishes only the long restarted gra
   const runs=[folder('tabs'),warm,folder('project'),folder('compiler'),folder('speedometer'),folder('sites')];
   const {data,memory,trialCount}=await collect(runs);
   assert.equal(trialCount,160);
+  assert.ok(!Object.hasOwn(data,'engineSources'));
   assert.equal(memory,warm.svg);
   const exported=formatTrials(data);
   assert.doesNotMatch(exported+memory,/not-for-publication|https:\/\/|ANGLE Metal/);
@@ -87,6 +91,54 @@ test('full report checks six workloads and publishes only the long restarted gra
   assert.deepEqual(data.tests.slice(0,2).map(t=>[t.preparationSeconds,t.settleSeconds,t.initialViewportMismatches]),
     [[0,20,0],[150,20,0]]);
   await assert.rejects(collect(runs.slice(0,5)),/six workloads/);
+  runs[0].config.browsers[3].name='Dia (engine only)';
+  await assert.rejects(collect(runs),/Unexpected browser list/);
+});
+
+test('a separate TypeScript subset preserves both verified framework identities and every round',async()=>{
+  for(const rounds of [1,8]) {
+    const run=folder('compiler',{dual:true,rounds});
+    const {data,memory,trialCount}=await collect([run],subset);
+    assert.equal(trialCount,4*rounds);
+    assert.equal(memory,undefined);
+    const exported=formatTrials(data);
+    assert.doesNotMatch(exported,/not-for-publication/);
+    const report=JSON.parse(exported);
+    assert.deepEqual(report.engineSources,{
+      arc:'1.177.0',dia:'1.62.0',
+      arcCDHash:'b11ca9a7f98bdd808bda867d50eb6992543c94c317ae6bb4d583070f36d123f4',
+      diaCDHash:'6ce64ac568fdb17af4c6dade5b3891a4058470732e8e8d341e746afa5fd4176c',
+    });
+    assert.deepEqual(report.tests[0].measurements.TypeScript.map(r=>r.slice(0,2)),
+      run.trials.map(t=>[t.name,t.round]));
+    assert.deepEqual(prepare(report).engines.map(e=>e.name),
+      ['Browsy','Chrome 159','Arc (engine only)','Dia (engine only)']);
+  }
+});
+
+test('framework results cannot enter a standard run or mix builds, jobs or rounds',async()=>{
+  const run=folder('compiler',{dual:true});
+  await assert.rejects(collect([run]),/subset/);
+  await assert.rejects(collect([folder('speedometer',{dual:true})],subset));
+  await assert.rejects(collect([run,folder('speedometer')],subset));
+  const standard=folder('compiler');
+  standard.config.engineSources=engineSources;
+  await assert.rejects(collect([standard],subset));
+  for(const change of [
+    r=>delete r.config.engineSources,r=>r.config.engineSources=null,
+    r=>r.config.engineSources.arc='1.177.1',r=>r.config.engineSources.dia=1.62,
+    r=>r.config.engineSources.arcCDHash=engineSources.diaCDHash,r=>delete r.config.engineSources.diaCDHash,
+    r=>r.config.engineSources.path=privateField,r=>r.config.jobs.push({name:'TypeScript'}),
+    r=>r.config.browsers[2].version='159.0.8154.60',r=>r.config.browsers[3].version='159.0.8154.60',
+    r=>r.config.browsers[2].name='Arc (engine only)',r=>r.config.browsers[3].name='Dia',
+    r=>r.trials[2].name='ArcCore (engine only)',r=>r.trials[3].version='159.0.8154.61',
+    r=>r.trials[4].round=1,r=>r.trials.splice(4,4,...r.trials.slice(0,4)),
+    r=>r.trials[4].name='Chrome additional',r=>r.trials.pop(),
+  ]) {
+    const copy=structuredClone(run);
+    change(copy);
+    await assert.rejects(collect([copy],subset),undefined,String(change));
+  }
 });
 
 test('only restarted profiles prepare for 150 seconds before the measured launch',async()=>{

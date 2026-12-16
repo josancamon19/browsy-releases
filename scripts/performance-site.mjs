@@ -94,6 +94,10 @@ function compilerCopy(runs,measured,opponent,chrome,arc) {
   const intro='Browsy '+measured+' used ';
   if(!chrome && !arc)return intro+'about as much memory as ArcCore and '+opponent+'.';
   const compare=memoryAgainst(arc,'ArcCore')+' and '+memoryAgainst(chrome,opponent,true);
+  // Keep just the median comparison when a percentage rounds to zero
+  // or a round ties at the table's memory precision.
+  const hasTie=other=>runs[0].values.some((v,i)=>mib(v)===mib(runs[other].values[i]));
+  if(!chrome || !arc || hasTie(2) || hasTie(3))return intro+compare+'.';
   const count=(other,sign)=>runs[0].values.filter((v,i)=>sign*(runs[other].values[i]-v)>0).length;
   const sentence=intro+compare+'. ';
   for(const sign of [1,-1]) {
@@ -274,8 +278,11 @@ export function foregroundCopy(report) {
   const positive=savings>0 && chrome.memory.wins>data.length/2 && browsyMiB<chromeMiB;
   const lightest=safari.memory.percent<0 && safariMiB<Math.min(browsyMiB,chromeMiB);
   const title=positive?savings+'% less memory than '+opponent:'Memory and speed on Mac';
-  const highlight=positive?'Browsy '+versions.Browsy+' used <strong>'+savings+'% less memory</strong> than '+
-    opponent+' in our TypeScript test':'Compare memory and speed with Chrome and Safari';
+  const showCPU=chrome.cpu.percent>0 && chrome.cpu.wins>data.length/2 &&
+    Number((medians[0].cpu/1000).toFixed(2))<Number((medians[1].cpu/1000).toFixed(2));
+  const cpu=showCPU?' and <strong>'+chrome.cpu.percent+'% less CPU time</strong>':'';
+  const highlight=positive?'Browsy '+versions.Browsy+' used <strong>'+savings+'% less memory</strong>'+cpu+' than '+
+    opponent.replace(' ','\u00a0')+' in our TypeScript test':'Compare memory and speed with Chrome and Safari';
   const times=n=>n===data.length?'all six rounds':n+' of six rounds';
   const finish=({percent})=>percent?
     'finished '+Math.abs(percent)+'% '+(percent>0?'sooner':'later'):'finished in about the same time';
