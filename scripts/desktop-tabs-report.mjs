@@ -16,6 +16,7 @@ const images=new Map([
   ['0.1.7','033348f5bd7d3193d06db7c7c18dccd40b99172343146a5835e391e234068653'],
   ['0.1.8','16034ac93fb942f31254dd37e0803f9001c1f551a593fe4d50dd727365919d66'],
   ['0.1.9','b98ffcc0efbf9c135ed05f3ab88c9df73bb5fdd0f90cc82e160d225d44ea7b43'],
+  ['0.1.10','409b7004fa5b9acc038a2695cb75afb562cf93a84745700121d28944dd20e0c4'],
   [desktopRelease.version,desktopRelease.sha256],
 ]);
 const idleMs=30000;
