@@ -34,7 +34,7 @@ With one page open, Browsy used **13% to 22% less memory than Chrome 159** and 8
 
 Browsy used less CPU time than Chrome 159 on React Learn, GitHub and Rust Playground. Chrome 159 used less on the Rust documentation and MDN. It reached first contentful paint sooner on four of the five pages. The [GitHub medians](https://getbrowsy.web.app/trials/#GitHub%20source/paintMs) were only 6 ms apart.
 
-Each trial observed ten seconds after navigation and checked the requested document. Each browser started one round per site. Browsy made the first visit to each site. Changes in site content, the network and caching may affect the timings.
+Each trial measured CPU and memory for ten seconds from the signal to navigate. First contentful paint measures time from the start of navigation. We checked the requested document. Each browser started one round per site. Browsy made the first visit to each site. Changes in site content, the network and caching may affect the timings.
 
 | Measurement | Browsy 0.1.10 | Chrome 159 | ArcCore | Chrome 144 |
 | --- | ---: | ---: | ---: | ---: |
@@ -53,6 +53,26 @@ Each trial observed ten seconds after navigation and checked the requested docum
 | MDN Array.map · Memory | 314.2 MiB | 371.4 MiB | 341.7 MiB | 422.9 MiB |
 | MDN Array.map · CPU | 1.25 s | 1.22 s | 1.16 s | 1.25 s |
 | MDN Array.map · First contentful paint | 385 ms | 292 ms | 467 ms | 405 ms |
+
+### Rotating the first visit
+
+We changed which browser went first on each site. Each browser still ran once in every position per site. We used the [same Browsy 0.1.10 code with the new test order](https://github.com/josancamon19/browsy-releases/tree/2b50d4cb0935ee95724dc818cfedc85b82b34ca6). The Chrome stable build changed from 159.0.8154.59 to 159.0.8154.108. Network conditions, page contents and system caches can also change. We report this series separately because it cannot isolate the effect of visit order.
+
+An earlier attempt stopped when ArcCore timed out before the last round on MDN. We repeated all 80 visits and report the complete series below. The Mac remained in use during this run, including a separate installation of Browsy 0.1.11 during the Rust Vec rounds and development builds later. We kept all those readings.
+
+Each pair shows **Browsy / Chrome 159**. The values are medians of four runs per browser. The first visitor column includes ArcCore, the rendering engine without Arc’s desktop interface.
+
+| Site | First visitor | Memory (MiB) | CPU time (s) | First contentful paint (ms) |
+| --- | --- | ---: | ---: | ---: |
+| [Rust Vec](https://getbrowsy.web.app/trials/sites/#Rust%20Vec/medianMiB) | Browsy | 289.0 / 363.6 | 0.96 / 0.91 | 532 / 474 |
+| [React Learn](https://getbrowsy.web.app/trials/sites/#React%20Learn/medianMiB) | Chrome 144 | 441.9 / 511.7 | 1.58 / 1.68 | 373 / 337 |
+| [GitHub source](https://getbrowsy.web.app/trials/sites/#GitHub%20source/medianMiB) | Chrome 159 | 375.6 / 429.9 | 1.56 / 1.69 | 611 / 642 |
+| [Rust Playground](https://getbrowsy.web.app/trials/sites/#Rust%20Playground/medianMiB) | ArcCore | 253.2 / 311.0 | 0.92 / 0.95 | 437 / 427 |
+| [MDN Array.map](https://getbrowsy.web.app/trials/sites/#MDN%20Array.map/medianMiB) | Browsy | 310.9 / 375.0 | 1.19 / 1.24 | 337 / 383 |
+
+Browsy used less memory than Chrome 159 in all 20 paired visits, used less CPU time in 13 and showed the first content sooner in 10. These counts compare individual rounds before rounding. The table shows per-site medians.
+
+[Explore all four configurations](https://getbrowsy.web.app/trials/sites/) or [download the 80 trial summaries](comparison-repeat.json). The two verifiers checked 3,279 process samples and all 640 values in this export. All samples showed normal memory pressure.
 
 ## Four local apps
 

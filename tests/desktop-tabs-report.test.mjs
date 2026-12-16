@@ -91,6 +91,16 @@ test('four-tab summaries use the paused memory, share of one core and complete C
   assert.equal(desktopTabsCopy(regression).TABS_MEMORY_DELTA,'100% more memory');
 });
 
+test('opening time distinguishes equal and slower Chrome sessions',()=>{
+  const same=desktopTabsCopy(desktopTabsReport(fixture()));
+  assert.equal(same.TABS_ACTIVE_TIME,'finished in about the same time');
+  const rows=fixture();
+  for(const row of rows)row.trials.find(t=>t.name==='Chrome').active=phase(16000);
+  const faster=desktopTabsCopy(desktopTabsReport(rows));
+  assert.equal(faster.TABS_ACTIVE_TIME,'finished 3% sooner');
+  assert.equal(faster.TABS_OPENING,'Median opening time was 15.50 s for Browsy, 16.00 s for Chrome and 15.50 s for Safari.');
+});
+
 test('pause rankings respect visible precision and the final reading can reverse',()=>{
   const rounds=fixture();
   const same=desktopTabsCopy(desktopTabsReport(rounds));

@@ -254,6 +254,19 @@ test('subset permits one round using installed Chrome, preserving rounded values
   await assert.rejects(collect([run,next],subset),/Revision/);
 });
 
+test('offline reports require enough requests for the Playground document and two scripts',async()=>{
+  for(const mode of ['sites','project']) {
+    const input=structuredClone(folder(mode,{small:true}));
+    const evidence=mode==='project'?input.trials[0].evidence.find(t=>t.name==='Rust Playground'):
+      input.trials.find(t=>t.site==='Rust Playground').evidence;
+    evidence.requests=2;
+    // Keep the stored medians consistent so the document check stands alone.
+    if(mode==='sites')input.medians['Rust Playground']=summarize(
+      input.trials.filter(t=>t.site==='Rust Playground'),singleMetrics);
+    await assert.rejects(collect([input],subset),/Invalid public page evidence/);
+  }
+});
+
 test('reject missing or altered trials, unsafe metadata, fabricated measurements and unequal work',async()=>{
   for(const [mode,change] of [
     ['compiler',r=>r.trials.pop()],['compiler',r=>r.trials.reverse()],

@@ -13,14 +13,7 @@ import {checkCompilation} from './compiler.mjs';
 import {checkSpeedometer,serveAsset} from './speedometer.mjs';
 import {median,validateCounters} from './results.mjs';
 
-export const sites=[
-  {name:'Rust Vec',url:'https://doc.rust-lang.org/1.86.0/std/vec/struct.Vec.html',minBytes:900000},
-  {name:'React Learn',url:'https://react.dev/learn',minBytes:230000},
-  {name:'GitHub source',url:'https://github.com/rust-lang/rust/blob/1.86.0/library/std/src/lib.rs',minBytes:500000},
-  {name:'Rust Playground',url:'https://play.rust-lang.org/',minBytes:880,scriptRoot:'https://play.rust-lang.org/assets/'},
-  {name:'MDN Array.map',url:'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map',
-    minBytes:160000},
-];
+export {sites} from './evidence.mjs';
 
 async function readEvidence(profile,site,signal) {
   const file=join(profile,'load.json');

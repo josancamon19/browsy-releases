@@ -1,5 +1,20 @@
 # Sidebar performance on Apple silicon
 
+## Resizing and switching in Browsy 0.1.11
+
+The sidebar took a median **0.16 ms to lay out during a divider drag** in each of three runs on an M1 Max with macOS 15.7.3. Median time from clicking a tab to confirmed selection ranged from 3.87 to 4.48 ms.
+
+Each cell shows the median and 95th percentile in milliseconds. The three columns follow the order of the runs. Use the [0.1.11 source](https://github.com/josancamon19/browsy-releases/tree/v0.1.11) and run the commands separately on Apple silicon.
+
+| Operation and sample count per run | `make verify` | `make verify-clean` | `make bench` |
+| --- | ---: | ---: | ---: |
+| Change the divider width, 60 steps | 0.16 / 0.19 | 0.16 / 0.25 | 0.16 / 0.18 |
+| Change the window height, 60 steps | 0.11 / 0.37 | 0.11 / 0.39 | 0.11 / 0.42 |
+| Click a tab and confirm selection, 20 clicks | 4.39 / 10.32 | 4.48 / 9.59 | 3.87 / 6.96 |
+| Expand a 5,000-link folder and save its state, 10 opens | 11.12 / 12.14 | 9.67 / 10.41 | 10.71 / 13.88 |
+
+The resize timings cover the native sidebar layout with 5,000 saved links. They exclude drawing, display latency and website rendering. The [two-window check](../tests/e2e/resize.mjs) verified that both pages kept their drafts and received clicks at the left edge, center and right edge. Each verification run also delivered 120 resize steps across two windows. Those produced 120 frame checks and zero reads of the open tabs.
+
 ## Resizing in Browsy 0.1.10
 
 When a narrow window forces pinned sites into the scrolling list, Browsy keeps the same saved page in view. The [native test](../tests/AppKit.m) selects a pin, scrolls to page 600 of a 1,200-link list and shrinks the sidebar from 217 × 600 to 149 × 345 points. It checks the page’s exact position, then restores the original size and checks the scroll offset. A separate check starts at the top and makes sure the selected pin stays visible at 149 × 130 points.

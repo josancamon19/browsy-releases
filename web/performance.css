@@ -87,6 +87,10 @@ figcaption, summary { font-weight: 540; font-size: .92rem }
 .series { display: none; grid-column: 1 / -1; margin: .34rem 0 0 }
 #memory:checked ~ .memory, #cpu:checked ~ .cpu, #elapsed:checked ~ .elapsed { display: block }
 .pages .metrics { margin: 1.4rem 0 1rem }
+.repeat { border-top: 1px solid var(--line); margin-top: 1.3rem; padding-top: 1.2rem }
+.repeat h3 { margin: 0 0 .4rem; font-size: 1.06rem; font-weight: 600; letter-spacing: -.02em }
+.repeat .note { margin-top: .65rem }
+.repeat a { display: inline-block; padding-block: .32rem; color: var(--ink) }
 .site-data { display: none; grid-column: 1 / -1 }
 .site-data th a { display: block; text-decoration-color: var(--subtle); padding-block: .4em; margin-block: -.4em }
 .site-data th a:hover { text-decoration-thickness: 2px; text-decoration-color: currentColor }

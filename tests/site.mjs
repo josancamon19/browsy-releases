@@ -35,7 +35,8 @@ const types=new Map([['index.html','text/html'],['credits.html','text/html'],['b
   ['benchmark/benchmark.js','text/javascript'],['benchmark/worker.js','text/javascript'],
   ['benchmark/typescript.js','text/javascript'],['benchmark/LICENSE.txt','text/plain'],
   ['benchmark/ThirdPartyNoticeText.txt','text/plain'],['licenses.txt','text/plain'],
-  ['trials/engines/index.html','text/html'],['trials/index.html','text/html'],
+  ['trials/engines/index.html','text/html'],['trials/sites/index.html','text/html'],
+  ['trials/index.html','text/html'],
   ['trials/comparison.js','text/javascript'],['trials/comparison.css','text/css'],
   ['style.css','text/css'],[filename,'application/x-apple-diskimage'],[filename+'.sha256','text/plain']]);
 const server=createServer(async(req,res)=>{
@@ -336,6 +337,41 @@ async function trialControls(page) {
   assert.deepEqual(clipped,[]);
 }
 
+async function checkSiteRepeat(page,base) {
+  const data=prepare(JSON.parse(await readFile('docs/comparison-repeat.json','utf8')));
+  assert.equal(data.siteVisit,'repeat');
+  await click(page,'.pages summary');
+  await follow(page,'a.repeat-data',base+'/trials/sites/');
+  assert.deepEqual(JSON.parse(await page.evaluate('document.querySelector("#report").textContent')),data);
+  assert.equal(await page.evaluate('document.title'),'Coding sites · Repeat · Browsy');
+  assert.equal(await page.evaluate('document.querySelector("#metric").value'),'medianMiB');
+  await screenshot(page,'trials-repeat-320','main');
+  await click(page,'#toggle');
+  const format=new Intl.NumberFormat('en-US',{maximumFractionDigits:4});
+  for(const [width,scheme] of [[320,'dark'],[1280,'light']]) {
+    await resize(page,width,820,scheme);
+    for(const job of data.jobs) {
+      const shown=await page.evaluate(`(()=>{
+        const el=document.querySelector('#job');
+        el.value=${JSON.stringify(job.name)};
+        el.dispatchEvent(new Event('change'));
+        const first=document.querySelector('#first-visitor');
+        const cells=[...document.querySelectorAll('#chart ol li')];
+        return [first.getClientRects().length>0 && first.innerText,
+          document.querySelector('#visit-link').href,
+          cells.filter(c=>c.getClientRects().length).map(c=>c.lastChild.data),
+          document.documentElement.scrollWidth-document.documentElement.clientWidth];
+      })()`);
+      const memory=job.metrics.find(m=>m.key==='medianMiB').series;
+      assert.deepEqual(shown,[job.firstVisitor+' visited first.',
+        base+'/trials/#'+encodeURIComponent(job.name)+'/medianMiB/Chrome%20159',
+        memory.flatMap(s=>s.values.map(n=>format.format(n)+' MiB')),0]);
+    }
+  }
+  await follow(page,'a.back',base+'/performance.html');
+  console.log('✓ All 80 repeat visits match the recorded memory readings and first visitors at two widths');
+}
+
 async function checkTrialLinks(page,base) {
   const state=()=>page.evaluate(`['#job','#metric','#compare'].map(id=>document.querySelector(id).value)`);
   const performance=base+'/performance.html';
@@ -364,6 +400,17 @@ async function checkTrialLinks(page,base) {
   await page.evaluate('location.hash='+JSON.stringify(saved));
   await until(async()=>JSON.stringify(await state())===JSON.stringify(['GitHub source','cpuMs','ArcCore (engine only)']),
     'restoring the workload, metric and comparison from a link');
+  const verifyPage=async(first,patch)=>{
+    assert.deepEqual(await state(),['GitHub source','cpuMs','ArcCore (engine only)']);
+    assert.equal(await page.evaluate('document.querySelector("#first-visitor").innerText'),first+' visited first.');
+    assert.equal(await page.evaluate('document.querySelector("#chart>li:nth-child(3) small").innerText'),patch);
+  };
+  await verifyPage(trials.engines[0].name,'159.0.8154.59');
+  await follow(page,'#visit-link',base+'/trials/sites/'+saved);
+  await verifyPage('Chrome 159','159.0.8154.108');
+  await screenshot(page,'trials-repeat-github-320','main');
+  await follow(page,'#visit-link',base+'/trials/'+saved);
+  await verifyPage(trials.engines[0].name,'159.0.8154.59');
   await follow(page,'a.back',performance);
   const task='Four tabs · Restart · 120s idle';
   const memory=trials.jobs.find(j=>j.name===task).metrics.find(m=>m.key==='idleMiB');
@@ -371,6 +418,7 @@ async function checkTrialLinks(page,base) {
   for(const index of [0,trials.comparator+1]) assert.ok(note.includes(memory.series[index].median.toFixed(1)+' MiB'));
   await follow(page,'a.restart-data',base+'/trials/#'+encodeURIComponent(task)+'/idleMiB');
   assert.deepEqual(await state(),[task,'idleMiB','Chrome 159']);
+  assert.ok(await page.evaluate('document.querySelector("#visit").hidden && !document.querySelector("#visit-link").hasAttribute("href")'));
   await screenshot(page,'trials-pause-320','main');
   await follow(page,'a.back',performance);
   console.log('✓ Opened the coding site and restart charts and restored a shared CPU comparison');
@@ -388,6 +436,7 @@ async function comparisons(page,base,version) {
   await checkMetrics(page);
   await layouts(page,'performance','.run-test');
   await checkTrialLinks(page,base);
+  await checkSiteRepeat(page,base);
   await click(page,'#engines summary');
   await follow(page,'a.engine-data',base+'/trials/engines/');
   await checkIcon();

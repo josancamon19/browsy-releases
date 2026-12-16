@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {Script} from 'node:vm';
-import {comparisonRelease,measuredRelease,prepare,viewer,hostedViewer} from '../scripts/comparison-view.mjs';
+import {comparisonRelease,measuredRelease,siteStudy,prepare,viewer,hostedViewer} from '../scripts/comparison-view.mjs';
 import {prepareTrials} from '../scripts/prepare-benchmark.mjs';
 import {engineSources} from './compare/browsers.mjs';
 
@@ -31,6 +31,126 @@ function compilerFixture(rounds=8) {
     measurements:{TypeScript:rows}}];
   return data;
 }
+
+function siteFixture(repeat) {
+  const data=fixture();
+  data.chip='Apple M1 Max';
+  data.revision=(repeat?siteStudy:measuredRelease).revision;
+  const versions=['159.1.101.63','144.0.7559.97',repeat?'159.0.8154.108':'159.0.8154.59','159.0.8154.59'];
+  data.browsers.forEach((b,i)=>b.version=versions[i]);
+  const measurements={};
+  for(const title of ['Rust Vec','React Learn','GitHub source','Rust Playground','MDN Array.map']) {
+    const offset=repeat?Object.keys(measurements).length:0;
+    measurements[title]=[0,1,2,3].flatMap(i=>[0,1,3,2].map(position=>{
+      const browser=data.browsers[(position+i+offset)%4];
+      return [browser.name,i+1,10000,900,240,300,120,180,41000,12];
+    }));
+  }
+  const sites={mode:'sites',timestamp:new Date(0).toISOString(),measurements,
+    columns:['browser','round','ms','cpuMs','medianMiB','peakMiB','paintMs','largestMs','bytes','requests']};
+  if(repeat)sites.siteOrder='rotating';
+  data.tests=repeat?[sites]:[...data.tests,sites];
+  return data;
+}
+
+test('the two site studies preserve the recorded first visitors and Chrome patch versions',()=>{
+  assert.equal(siteStudy,comparisonRelease('2b50d4cb0935ee95724dc818cfedc85b82b34ca6','159.1.101.63'));
+  assert.ok(Object.isFrozen(siteStudy));
+  const original=prepare(siteFixture(false)),repeat=prepare(siteFixture(true));
+  assert.equal(original.siteVisit,'original');
+  assert.equal(repeat.siteVisit,'repeat');
+  assert.deepEqual(original.engines[2],{name:'Chrome 159',version:'159.0.8154.59'});
+  assert.deepEqual(repeat.engines[2],{name:'Chrome 159',version:'159.0.8154.108'});
+  assert.deepEqual(repeat.jobs.map(j=>j.firstVisitor),
+    ['Browsy 0.1.10','Chrome 144','Chrome 159','ArcCore (engine only)','Browsy 0.1.10']);
+  for(const job of original.jobs)
+    assert.equal(job.firstVisitor,job.mode==='sites'?'Browsy 0.1.10':undefined);
+});
+
+test('unrelated reports have no paired site charts',()=>{
+  for(const change of [
+    d=>d.revision='b'.repeat(40),d=>d.browsers[0].version='159.1.101.64',
+    d=>d.browsers[2].version='159.0.8154.59',d=>delete d.tests[0].siteOrder,
+    d=>delete d.tests[0].measurements['MDN Array.map'],
+  ]) {
+    const data=siteFixture(true);
+    change(data);
+    const report=prepare(data);
+    assert.ok(!report.siteVisit && report.jobs.every(j=>!j.firstVisitor),String(change));
+  }
+});
+
+// Exercise the shared script with synthetic controls and no browser or network.
+function openChart(html,script,hash,protocol='https:') {
+  function element() {
+    return {
+      style:{},append(){},setAttribute(key,value){this[key]=value;},removeAttribute(key){delete this[key];},
+      replaceChildren(...options){this.options=options;this.selectedIndex=0;},
+      get value(){return this.options?.[this.selectedIndex]?.value??'';},
+      set value(value){this.selectedIndex=this.options.findIndex(o=>o.value===value);},
+    };
+  }
+  const nodes=Object.fromEntries(Array.from(html.matchAll(/ id="([\w-]+)"/g),m=>[m[1],element()]));
+  nodes.report.textContent=html.match(/id="report">([\s\S]*?)<\/script>/)[1];
+  const location={hash,protocol},frames=[];
+  new Script(script).runInNewContext({
+    document:{createElement:element,getElementById:id=>nodes[id]},location,addEventListener(){},
+    Option:class {constructor(label,value=label){this.value=value;}},
+    requestAnimationFrame:fn=>frames.push(fn),
+    history:{replaceState(_state,_title,next){location.hash=next;}},
+  });
+  function select(id,value) {
+    const target=nodes[id];
+    target.value=value;
+    target.onchange({target});
+    frames.shift()?.();
+  }
+  return {nodes,location,select};
+}
+
+test('a hosted visit link keeps the chart, metric and comparison in both directions',async()=>{
+  const original=await hostedViewer(siteFixture(false)),repeat=await hostedViewer(siteFixture(true));
+  for(const filename of ['comparison.css','comparison.js'])assert.equal(original[filename],repeat[filename]);
+  const script=original['comparison.js'],html=repeat['index.html'];
+  assert.match(html,/<title>Coding sites · Repeat · Browsy<\/title>/);
+  assert.match(html,/<h1>Coding sites · Repeat<\/h1>/);
+  assert.match(html,/id="visit-link" hidden>View original chart/);
+  assert.match(original['index.html'],/id="visit-link" hidden>View repeat chart/);
+  assert.doesNotMatch((await hostedViewer(fixture()))['index.html'],/id="visit-link"/);
+  const one=openChart(original['index.html'],script,'#GitHub%20source/paintMs');
+  assert.equal(one.nodes['first-visitor'].textContent,'Browsy 0.1.10 visited first.');
+  assert.equal(one.nodes['visit-link'].href,'/trials/sites/#GitHub%20source/paintMs/Chrome%20159');
+  one.select('metric','cpuMs');
+  one.select('compare','ArcCore (engine only)');
+  const hash='#GitHub%20source/cpuMs/ArcCore%20(engine%20only)';
+  assert.equal(one.location.hash,hash);
+  assert.equal(one.nodes['visit-link'].href,'/trials/sites/'+hash);
+  const two=openChart(html,script,hash);
+  assert.equal(two.nodes['visit-link'].href,'/trials/'+hash);
+  assert.equal(two.nodes['first-visitor'].textContent,'Chrome 159 visited first.');
+  assert.equal(two.nodes.visit.hidden,false);
+  two.select('job','Rust Playground');
+  assert.equal(two.nodes['first-visitor'].textContent,'ArcCore (engine only) visited first.');
+  assert.equal(two.nodes['visit-link'].href,'/trials/#Rust%20Playground/cpuMs/ArcCore%20(engine%20only)');
+  assert.match(two.nodes.method.textContent,/ArcCore measures the engine alone/);
+  one.select('job','Four tabs · Fresh · 15s idle');
+  assert.equal(one.nodes.visit.hidden,true);
+  assert.equal(one.nodes['visit-link'].href,undefined);
+});
+
+test('downloaded charts identify first visits without linking away or editing local URLs',async()=>{
+  for(const repeat of [false,true]) {
+    const html=await viewer(siteFixture(repeat));
+    assert.doesNotMatch(html,/id="visit-link"|\b(?:src|href)=|@@/);
+    const script=html.match(/<script>([\s\S]+?)<\/script>/)[1];
+    const hash='#React%20Learn/medianMiB/Chrome%20144';
+    const chart=openChart(html,script,hash,'file:');
+    assert.equal(chart.nodes['first-visitor'].textContent,(repeat?'Chrome 144':'Browsy 0.1.10')+' visited first.');
+    chart.select('metric','paintMs');
+    assert.equal(chart.nodes.title.textContent,'First contentful paint');
+    assert.equal(chart.location.hash,hash);
+  }
+});
 
 test('supplemental viewers label the selected Chrome and each engine separately',async()=>{
   const data=compilerFixture();
@@ -160,6 +280,8 @@ for(const [version,revision] of [
   ['0.1.9','90043522e8af5e38279b21f00fdff5fb73c643c2'],
   ['0.1.10','e56f316a5ea9bd10b2ed36389aa3da21b7521ae2'],
   ['0.1.10','59b6e94e8d4eab31b5e13aa538bd81730f2cda57'],
+  ['0.1.11','5ace4224ceeae7deb4c382b5e71e88e09ffb057d'],
+  ['0.1.10','2b50d4cb0935ee95724dc818cfedc85b82b34ca6'],
 ]){
   test('both viewers require the source and engine for Browsy '+version,async()=>{
     const data=fixture();

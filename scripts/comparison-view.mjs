@@ -4,13 +4,15 @@ import {createHash} from 'node:crypto';
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {isDeepStrictEqual} from 'node:util';
 import {engineSources,frameworkVersion} from '../tests/compare/browsers.mjs';
 import {median,order} from '../tests/compare/results.mjs';
 
 // A comparison identifies the source that ran it. The current website
 // can point at a newer release without changing those labels.
 const measuredTag=Object.freeze({version:'0.1.10',revision:'e56f316a5ea9bd10b2ed36389aa3da21b7521ae2',engine:'159.1.101.63'});
-export const engineStudy=Object.freeze({version:'0.1.10',revision:'59b6e94e8d4eab31b5e13aa538bd81730f2cda57',engine:'159.1.101.63'});
+export const engineStudy=Object.freeze({version:'0.1.11',revision:'5ace4224ceeae7deb4c382b5e71e88e09ffb057d',engine:'159.1.101.63'});
+export const siteStudy=Object.freeze({version:'0.1.10',revision:'2b50d4cb0935ee95724dc818cfedc85b82b34ca6',engine:'159.1.101.63'});
 const releases=[
   {version:'0.1.2',revision:'312d6bdde0637852b6c837cbe751366e4bcc611e',engine:'159.1.101.63'},
   {version:'0.1.6',revision:'36e2043c1afca40717e5bf8ef9a01661f5294eb6',engine:'159.1.101.63'},
@@ -18,7 +20,9 @@ const releases=[
   {version:'0.1.8',revision:'a8f5d3ebcd7957b65b65315d1cff455a43ea2bfe',engine:'159.1.101.63'},
   {version:'0.1.9',revision:'90043522e8af5e38279b21f00fdff5fb73c643c2',engine:'159.1.101.63'},
   measuredTag,
+  {version:'0.1.10',revision:'59b6e94e8d4eab31b5e13aa538bd81730f2cda57',engine:'159.1.101.63'},
   engineStudy,
+  siteStudy,
 ].map(Object.freeze);
 // Publishing a newer app does not relabel existing measurements.
 export const measuredRelease=measuredTag;
@@ -36,6 +40,25 @@ const frameworkNames={
   'ArcCore (engine only)':'Arc (engine only)','Dia (engine only)':'Dia (engine only)',
 };
 export const compilerMetrics=Object.freeze(['ms','cpuMs','medianMiB','peakMiB','compileMs','p95FrameMs']);
+export const siteNames=Object.freeze(['Rust Vec','React Learn','GitHub source','Rust Playground','MDN Array.map']);
+export const siteMetrics=Object.freeze(['ms','cpuMs','medianMiB','peakMiB','paintMs','largestMs','bytes','requests']);
+
+// Only offer a companion chart when both published studies have the same
+// page, metric and browser choices. Other exports still work independently.
+function siteVisitFor({chip,macOS,browsers,rounds,tests},source) {
+  if(source!==measuredRelease && source!==siteStudy)return;
+  if(chip!=='Apple M1 Max' || macOS!=='15.7.3' || rounds!==4)return;
+  const repeat=source===siteStudy;
+  const sites=tests.filter(t=>t.mode==='sites');
+  if(sites.length!==1 || (repeat && tests.length!==1))return;
+  const [test]=sites;
+  if(test.siteOrder!==(repeat?'rotating':undefined) ||
+      !isDeepStrictEqual(Object.keys(test.measurements),siteNames) ||
+      !isDeepStrictEqual(test.columns,['browser','round',...siteMetrics]))return;
+  const chrome=repeat?'159.0.8154.108':'159.0.8154.59';
+  if(!isDeepStrictEqual(browsers.map(b=>b.version),[source.engine,'144.0.7559.97',chrome,frameworkVersion]))return;
+  return repeat?'repeat':'original';
+}
 
 // Both hosts report the same framework version. Require the complete signed
 // build identities in raw and portable reports before using the vendor names.
@@ -96,6 +119,7 @@ export function prepare(report,{requireOrder=false}={}) {
     parseInt(engines[2].version,10)>parseInt(engines[1].version,10);
   const source=comparisonRelease(revision,browsers[0].version);
   if(source)engines[0].name+=' '+source.version;
+  const siteVisit=siteVisitFor(report,source);
   const chrome=engines.filter(engine=>engine.name.startsWith('Chrome '));
   if(chrome.length===2 && parseInt(chrome[0].version,10)!==parseInt(chrome[1].version,10)) {
     for(const engine of chrome)engine.name='Chrome '+parseInt(engine.version,10);
@@ -121,7 +145,7 @@ export function prepare(report,{requireOrder=false}={}) {
       assert.ok(Array.isArray(rows) && rows.length===rounds*ids.length,'Missing trials');
       // Check acquisition order before grouping by browser erases it. Unmarked
       // pilot runs can arrive in any order, unlike the published comparison.
-      if(requireOrder || rotating) {
+      if(requireOrder || rotating || (siteVisit && mode==='sites')) {
         const sequence=Array.from({length:rounds},(_,i)=>
           order(ids,i,rotating?index:0).map(id=>[id,i+1])).flat();
         assert.deepEqual(rows.map(r=>r.slice(0,2)),sequence,'Expected balanced browser order for '+title);
@@ -142,17 +166,29 @@ export function prepare(report,{requireOrder=false}={}) {
           return {values,median:median(values),min:Math.min(...values),max:Math.max(...values)};
         }),
       }));
-      jobs.push({name,mode,timestamp,metrics,preferred:verified?'medianMiB':defaults[mode]});
+      const job={name,mode,timestamp,metrics,preferred:verified?'medianMiB':defaults[mode]};
+      if(siteVisit && mode==='sites')job.firstVisitor=engines[ids.indexOf(rows[0][0])].name;
+      jobs.push(job);
     }
   }
   assert.ok(jobs.length,'No workloads to display');
   return {revision,chip,macOS,engines,rounds,jobs,comparator:(verified||newerChrome)?1:0,
-    ...(verified?{engineSources:verified}:{})};
+    ...(siteVisit?{siteVisit}:{}),...(verified?{engineSources:verified}:{})};
+}
+
+async function comparisonTemplate(data,hosted=false) {
+  const html=await readFile(new URL('comparison-view.html',import.meta.url),'utf8');
+  const repeat=data.siteVisit==='repeat';
+  const link=hosted && data.siteVisit?
+    ' <a id="visit-link" hidden>'+(repeat?'View original chart':'View repeat chart')+'</a>':'';
+  return html.replaceAll('@@HEADING@@',repeat?'Coding sites · Repeat':'Browser comparison')
+    .replace('@@VISIT_LINK@@',link);
 }
 
 export async function viewer(report) {
-  const data=JSON.stringify(prepare(report)).replaceAll('<','\\u003c');
-  const html=await readFile(new URL('comparison-view.html',import.meta.url),'utf8');
+  const prepared=prepare(report);
+  const data=JSON.stringify(prepared).replaceAll('<','\\u003c');
+  const html=await comparisonTemplate(prepared);
   const script=html.match(/<script>([\s\S]+?)<\/script>/)[1];
   const hash=createHash('sha256').update(script).digest('base64');
   // Keep the downloadable report self-contained and usable offline.
@@ -167,7 +203,7 @@ export async function viewer(report) {
 // against executable inline code, inline styles or third-party requests.
 export async function hostedViewer(report) {
   const data=prepare(report);
-  const template=await readFile(new URL('comparison-view.html',import.meta.url),'utf8');
+  const template=await comparisonTemplate(data,true);
   const script=template.match(/<script>([\s\S]+?)<\/script>/)[1];
   const style=template.match(/<style>([\s\S]+?)<\/style>/)[1];
   const html=template.replace(/<meta http-equiv="Content-Security-Policy"[^>]+>/,

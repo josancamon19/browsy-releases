@@ -8,7 +8,8 @@ import {isDeepStrictEqual,parseArgs} from 'node:util';
 import {tasks,viewport} from '../tests/compare/fixture.mjs';
 import {projectMetrics,checkDocuments} from '../tests/compare/project.mjs';
 import {metrics,order,summarize} from '../tests/compare/results.mjs';
-import {singleMetrics,sites} from '../tests/compare/single.mjs';
+import {singleMetrics} from '../tests/compare/single.mjs';
+import {minimumRequests,sites} from '../tests/compare/evidence.mjs';
 import {timeline} from '../tests/compare/timeline.mjs';
 import {checkPreparation,tabTiming} from '../tests/compare/trial.mjs';
 import {compilerEngines,compilerMetrics} from './comparison-view.mjs';
@@ -140,7 +141,7 @@ function checkDocument(e,site,first) {
     Math.abs(e.bytes-first.bytes)<=first.bytes*.01,'Public document changed');
   assert.ok(Number.isFinite(e.paintMs) && e.paintMs>0 && e.paintMs<=10000 &&
     Number.isFinite(e.largestMs) && e.largestMs>0 && e.largestMs<=10000 &&
-    Number.isFinite(e.area) && e.area>0 && Number.isSafeInteger(e.requests) && e.requests>0,
+    Number.isFinite(e.area) && e.area>0 && Number.isSafeInteger(e.requests) && e.requests>=minimumRequests(site),
     'Invalid public page evidence');
 }
 

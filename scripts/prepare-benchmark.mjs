@@ -5,7 +5,7 @@ import {lstat,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {assets} from '../tests/compare/assets.mjs';
 import {comparisonRelease,hostedViewer,measuredRelease} from './comparison-view.mjs';
-import {engineCopy} from './performance-site.mjs';
+import {engineCopy,siteRepeatCopy} from './performance-site.mjs';
 
 async function compiler() {
   const cache='.build/compare';
@@ -33,10 +33,16 @@ export async function prepareTrials(report,version=process.env.BROWSY_VERSION) {
   return files;
 }
 
-// The two reports share the same viewer script and stylesheet. Keep their
+// The reports share the same viewer script and stylesheet. Keep their
 // source checks and workloads independent, just as on the performance page.
 export async function prepareEnginePage(report,version=process.env.BROWSY_VERSION) {
   engineCopy(report);
+  const files=await hostedViewer(report);
+  return versionedIcons(files['index.html'],version);
+}
+
+export async function prepareSiteRepeatPage(report,version=process.env.BROWSY_VERSION) {
+  siteRepeatCopy(report);
   const files=await hostedViewer(report);
   return versionedIcons(files['index.html'],version);
 }
@@ -77,7 +83,12 @@ if(process.argv[1] && realpathSync(process.argv[1])===import.meta.filename) {
   const dir=join(root,'trials');
   await mkdir(dir);
   for(const [name,data] of Object.entries(files))await writeFile(join(dir,name),data,{flag:'wx'});
-  const engines=JSON.parse(await readFile('docs/comparison-engines.json','utf8'));
-  await mkdir(join(dir,'engines'));
-  await writeFile(join(dir,'engines','index.html'),await prepareEnginePage(engines),{flag:'wx'});
+  for(const [route,report,render] of [
+    ['engines','docs/comparison-engines.json',prepareEnginePage],
+    ['sites','docs/comparison-repeat.json',prepareSiteRepeatPage],
+  ]) {
+    const trials=JSON.parse(await readFile(report,'utf8'));
+    await mkdir(join(dir,route));
+    await writeFile(join(dir,route,'index.html'),await render(trials),{flag:'wx'});
+  }
 }

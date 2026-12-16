@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@@HASH@@'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Browser comparison · Browsy</title>
+<title>@@HEADING@@ · Browsy</title>
 <style>
 :root{color-scheme:light dark;--page:#fff;--ink:#161618;--sub:#58585d;--line:#dcdce0;--track:#ededf0;--bar:#77777e}
 @media(prefers-color-scheme:dark){
@@ -29,7 +29,8 @@ button:hover{background:var(--line)}
 @media(min-width:801px){.filters.single{grid-template-columns:1fr 1fr}}
 .summary{border-top:1px solid var(--line);padding:23px 0 18px}
 #difference{font-size:16px;margin-top:4px}
-#context{margin-top:4px}
+#context,#visit{margin-top:4px}
+#visit-link{color:var(--ink);text-underline-offset:2px;white-space:nowrap}
 .tools{margin-top:8px;padding-bottom:10px;border-bottom:1px solid var(--line)}
 li{list-style:none;min-width:0;overflow-wrap:anywhere}
 #chart>li{display:grid;align-items:center;grid-template-columns:1fr 1.5fr 1fr;gap:16px;padding:17px 0;border-bottom:1px solid var(--line)}
@@ -63,7 +64,7 @@ footer{margin-top:22px;line-height:1.65}
     <b>@@MARK@@Browsy</b>
     <small id="run"></small>
   </header>
-  <h1>Browser comparison</h1>
+  <h1>@@HEADING@@</h1>
   <p id="machine" class="muted"></p>
   <div class="filters">
     <label>Workload<select id="job"></select></label>
@@ -74,6 +75,7 @@ footer{margin-top:22px;line-height:1.65}
     <h2 id="title"></h2>
     <p id="difference"></p>
     <p id="context" class="muted"></p>
+    <p id="visit" class="muted" hidden><span id="first-visitor"></span>@@VISIT_LINK@@</p>
   </section>
   <div class="tools">
     <p id="legend" class="muted"></p>
@@ -90,7 +92,7 @@ footer{margin-top:22px;line-height:1.65}
 <script>
 'use strict';
 const byId=id=>document.getElementById(id);
-const {engines,jobs,chip,macOS,revision,rounds,comparator,engineSources}=JSON.parse(byId('report').textContent);
+const {engines,jobs,chip,macOS,revision,rounds,comparator,engineSources,siteVisit}=JSON.parse(byId('report').textContent);
 const job=byId('job'),metric=byId('metric'),compare=byId('compare'),chart=byId('chart');
 const text=(id,value)=>byId(id).textContent=value;
 function add(parent,tag,value='',style=''){
@@ -101,6 +103,19 @@ function add(parent,tag,value='',style=''){
   return el;
 }
 const number=new Intl.NumberFormat('en-US',{maximumFractionDigits:4});
+const webPage=['http:','https:'].includes(location.protocol);
+function fragment(){
+  return '#'+[job.value,metric.value,compare.value].map(encodeURIComponent).join('/');
+}
+function showVisit({firstVisitor}){
+  byId('visit').hidden=!firstVisitor;
+  text('first-visitor',firstVisitor?firstVisitor+' visited first.':'');
+  const link=byId('visit-link');
+  if(!link)return;
+  link.hidden=!firstVisitor || !webPage;
+  if(link.hidden)link.removeAttribute('href');
+  else link.setAttribute('href',(siteVisit==='repeat'?'/trials/':'/trials/sites/')+fragment());
+}
 function draw(){
   const task=jobs[job.selectedIndex];
   const {key,label,unit,series}=task.metrics[metric.selectedIndex];
@@ -128,6 +143,7 @@ function draw(){
     task.mode==='sites' && key==='ms'?'Duration of the fixed observation window.':
     key.startsWith('p95') || key==='resumeP95LagMs'?'95th percentile across actions or frames in each round.':
     seconds?'Elapsed time in seconds.':'Elapsed time in milliseconds.');
+  showVisit(task);
   text('run',task.timestamp.slice(0,10)+' UTC');
   text('legend',rounds===1?'One observed value per browser':'Bars show medians. Ranges show the lowest and highest rounds.');
   chart.replaceChildren();
@@ -193,10 +209,10 @@ let pending;
 function changed(event){
   if(event.target===job)choose(metric.value);
   else draw();
-  if(pending || !['http:','https:'].includes(location.protocol))return;
+  if(pending || !webPage)return;
   pending=requestAnimationFrame(()=>{
     pending=0;
-    const next='#'+[job.value,metric.value,compare.value].map(encodeURIComponent).join('/');
+    const next=fragment();
     if(next!==location.hash)history.replaceState(null,'',next);
   });
 }

@@ -1,5 +1,19 @@
 import assert from 'node:assert/strict';
 
+export const sites=[
+  {name:'Rust Vec',url:'https://doc.rust-lang.org/1.86.0/std/vec/struct.Vec.html',minBytes:900000},
+  {name:'React Learn',url:'https://react.dev/learn',minBytes:230000},
+  {name:'GitHub source',url:'https://github.com/rust-lang/rust/blob/1.86.0/library/std/src/lib.rs',minBytes:500000},
+  {name:'Rust Playground',url:'https://play.rust-lang.org/',minBytes:880,scriptRoot:'https://play.rust-lang.org/assets/'},
+  {name:'MDN Array.map',url:'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map',
+    minBytes:160000},
+];
+
+// A portable report retains request counts, but no trace URLs. The live
+// check below also verifies the actual scripts, their responses and sizes.
+const minimumScripts=2;
+export const minimumRequests=site=>site.scriptRoot?1+minimumScripts:1;
+
 // Extract only comparable measurements from the ephemeral startup trace.
 // No URL history, HTTP headers or trace contents go into the results.
 export function validateLoad({url,minBytes,scriptRoot},events,renderers) {
@@ -37,7 +51,7 @@ export function validateLoad({url,minBytes,scriptRoot},events,renderers) {
       if(script?.statusCode===200 && script.mimeType?.includes('javascript') &&
           bodySize(request)>0) scripts.add(path);
     }
-    assert.ok(scripts.size>=2,'Missing application scripts');
+    assert.ok(scripts.size>=minimumScripts,'Missing application scripts');
   }
   const paint=name=>page.reduce((latest,e)=>
     e.name===name && measured(e) && e.args.data.navigationId===nav.args.data.navigationId &&

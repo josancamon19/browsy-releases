@@ -68,7 +68,8 @@
       <p class="note">Idle RAM is the median memory used during the pause. Idle CPU is a share of one core. Total CPU time includes all 456 actions, opening three more tabs, the pause and the checks. For each comparison we took the median of the six paired percentage differences.</p>
       <p>Compared with Chrome, Browsy @@TABS_BROWSY@@ used @@TABS_MEMORY_DELTA@@ during the pause and @@TABS_CPU_DELTA@@ across the full task. Browsy used less total CPU time than Chrome in @@TABS_CPU_ROUNDS@@.</p>
       <p class="note">@@TABS_END@@ Across six paired measurements, Browsy used @@TABS_END_DELTA@@.</p>
-      <p>Against Chrome, Browsy used @@TABS_ACTIVE_CPU@@ for the first 312 actions. Compared with Safari, Browsy used @@TABS_SAFARI_MEMORY@@ during the pause and @@TABS_SAFARI_CPU@@ across the full task. @@TABS_IDLE_LEADER@@</p>
+      <p>The opening phase included 312 actions and three more tabs. Compared with Chrome, Browsy used @@TABS_ACTIVE_CPU@@ and @@TABS_ACTIVE_TIME@@.</p>
+      <p>Compared with Safari, Browsy used @@TABS_SAFARI_MEMORY@@ during the pause and @@TABS_SAFARI_CPU@@ across the full task. @@TABS_IDLE_LEADER@@</p>
       <details class="phases">
         <summary>Compare memory and CPU time by phase</summary>
         <table class="footprints">
@@ -76,7 +77,7 @@
           <thead><tr><th scope="col">Browser</th><th scope="col">Work</th><th scope="col">At 30 s</th><th scope="col">Resume</th></tr></thead>
           <tbody>@@TABS_FOOTPRINTS@@</tbody>
         </table>
-        <p class="note">Work and Resume show each phase’s median. The middle column uses only the last reading of each pause.</p>
+        <p class="note">@@TABS_OPENING@@ Work and Resume show each phase’s median. The middle column uses only the last reading of each pause.</p>
         <table class="times">
           <caption>Seconds of CPU time in each phase</caption>
           <thead><tr><th scope="col">Round · App</th><th scope="col">Work</th><th scope="col">Pause</th><th scope="col">Resume</th></tr></thead>
@@ -106,7 +107,7 @@
           <thead><tr><th scope="col">Test</th><th scope="col">Memory</th><th scope="col">CPU time</th><th scope="col">Elapsed</th></tr></thead>
           <tbody>@@ENGINES_ROWS@@</tbody>
         </table>
-        <p class="note">One browser ran at a time in a fresh profile. Each ran in every position twice. Percentages compare median memory use during the edits. <a class="engine-data" href="/trials/engines/">View all 32 trials</a> · <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-engines.json">Trial summaries (JSON)</a></p>
+        <p class="note">We used Chrome @@ENGINES_CHROME@@. The Arc and Dia engines both reported Chromium @@ENGINES_ARCCORE@@. Each ran in a fresh profile, one at a time, twice in every position. Percentages compare median memory use during the edits. <a class="engine-data" href="/trials/engines/">View all 32 trials</a> · <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-engines.json">Trial summaries (JSON)</a></p>
       </details>
       <p>Try <a href="/benchmark/">the speed test</a> in your current browser on the same Mac. Your time stays on your device.</p>
     </section>
@@ -147,6 +148,12 @@
           </table>
         </fieldset>
         <p class="note">We opened each page in a fresh profile, checked its address, response, document size and paint timings, and measured the whole browser for ten seconds. Every browser went first in one round per site. @@SITE_ORDER@@ Page changes and tracing can also affect the results. Select a site name to see its four rounds.</p>
+        <aside class="repeat" aria-labelledby="repeat-title">
+          <h3 id="repeat-title">80 more page loads with @@REPEAT_BROWSY@@</h3>
+          <p>@@REPEAT_MEMORY@@ @@REPEAT_CPU@@ @@REPEAT_PAINT@@</p>
+          <p class="note">We rotated which browser visited each site first. Chrome also changed from @@MEASURED_CHROME@@ to @@REPEAT_CHROME@@. We can’t tell how much of the difference came from visit order alone. We compared medians rounded to 0.1 MiB for memory, 0.01 s for CPU time and 1 ms for paint.</p>
+          <p class="note"><a class="repeat-data" href="/trials/sites/">Explore the repeat visits</a> · <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-repeat.json">Trial summaries (JSON)</a></p>
+        </aside>
       </details>
     </section>
     <section>
