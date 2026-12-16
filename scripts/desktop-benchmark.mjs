@@ -15,8 +15,8 @@ import {order} from '../tests/compare/results.mjs';
 import {intervalMs,maxReadingMs,resources} from './desktop-resources.mjs';
 
 export const desktopRelease={
-  version:'0.1.8',
-  sha256:'16034ac93fb942f31254dd37e0803f9001c1f551a593fe4d50dd727365919d66',
+  version:'0.1.9',
+  sha256:'b98ffcc0efbf9c135ed05f3ab88c9df73bb5fdd0f90cc82e160d225d44ea7b43',
 };
 const settleMs=20000;
 const windowSettleMs=3000;
