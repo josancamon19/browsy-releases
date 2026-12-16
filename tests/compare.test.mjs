@@ -211,6 +211,21 @@ test('the trial order balances position and every pair of neighbors',()=>{
   assert.deepEqual(order(names.slice(0,2),1),['b','a']);
 });
 
+test('site offsets rotate the first visitor without shifting mirrored rounds',()=>{
+  for(const names of [['a','b'],['a','b','c'],['a','b','c','d']]) {
+    for(let site=0;site<5;site++) {
+      const first=site%names.length;
+      const rotated=names.slice(first).concat(names.slice(0,first));
+      assert.equal(order(names,0,site)[0],names[first]);
+      for(let round=0;round<names.length;round++) {
+        const row=order(rotated,round);
+        assert.deepEqual(order(names,round,site),row);
+        if(names.length%2)assert.deepEqual(order(names,round+names.length,site),row.reverse());
+      }
+    }
+  }
+});
+
 test('CPU, footprint and timing metrics keep initialization, work and idle separate',()=>{
   const point=(ms,cpuMs,mib)=>({ms,cpuMs,bytes:mib*1048576,count:6});
   const marks={first:point(100,300,100),inbox:point(1100,1900,160),worked:point(3100,2400,280),

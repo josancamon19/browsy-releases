@@ -36,6 +36,7 @@ const metadata={
   timestamp:new Date().toISOString(), revision:command('git','rev-parse','HEAD'),
   chip:command('sysctl','-n','machdep.cpu.brand_string'),macOS:command('sw_vers','-productVersion'),
   browsers:browsers.map(({name,version})=>({name,version})),rounds,warm,mode,jobs,idle,
+  ...(mode==='sites'?{siteOrder:'rotating'}:{}),
   ...(sources?{engineSources:sources}:{}),
   ...(tabs?tabTiming(warm):{}),
 };
@@ -47,10 +48,10 @@ const controller=new AbortController();
 for(const s of ['SIGINT','SIGTERM']) process.on(s,()=>controller.abort(Error('Stopped by '+s)));
 let count=0;
 const results={};
-for(const job of jobs) {
+for(const [index,job] of jobs.entries()) {
   const runs=[];
   for(let n=0;n<rounds;n++) {
-    for(const browser of order(browsers,n)) {
+    for(const browser of order(browsers,n,metadata.siteOrder==='rotating'?index:0)) {
       controller.signal.throwIfAborted();
       if(command('sysctl','-n','kern.memorystatus_vm_pressure_level')!=='1')
         throw Error('Memory pressure on the Mac, stopping before launch.');

@@ -44,7 +44,9 @@ The resize test changes two Chromium windows independently, including a burst of
 
 With a 5,000-link folder open, the benchmark changes a background tab’s title and loading indicator 40 times each, then repeats the changes with the live rows scrolled out of view. It checks the full and abbreviated labels, tooltip, accessibility text, scroll position and active editor. `make verify` requires zero full sidebar layouts during these changes. Timing varies by machine and has no pass threshold.
 
-Settings stays selected after restart. The inactive browser closes a test page from its sidebar. A background page updates its title and address without a reload. The test checks that the sidebar follows both changes, keeps the current tab selected and returns to the original background tab on click.\n\nA local server supplies two tabs with the same saved project URL. Clicking its home shortcut must open the root separately. With the sidebar collapsed and that home pinned first, ⌘1 must do the same. The test checks both project tab IDs, their URLs and the saved link, along with the other window’s tab count.
+Settings stays selected after restart. The inactive browser closes a test page from its sidebar. A background page updates its title and address without a reload. The test checks that the sidebar follows both changes, keeps the current tab selected and returns to the original background tab on click.
+
+A local server supplies two tabs with the same saved project URL. Clicking its home shortcut must open the root separately. With the sidebar collapsed and that home pinned first, ⌘1 must do the same. The test checks both project tab IDs, their URLs and the saved link, along with the other window’s tab count.
 
 The background build disables the About panel and native bookmark commands. The dedicated import test supplies its own profile paths, files and review responses. A rejected duplicate folder and a canceled text prompt must leave the helper running without activating the app. The startup test compares the build ID used by About with the macOS signature after the first page loads.
 

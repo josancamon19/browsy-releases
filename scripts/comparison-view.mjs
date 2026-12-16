@@ -5,7 +5,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {engineSources,frameworkVersion} from '../tests/compare/browsers.mjs';
-import {median} from '../tests/compare/results.mjs';
+import {median,order} from '../tests/compare/results.mjs';
 
 // A comparison identifies the source that ran it. The current website
 // can point at a newer release without changing those labels.
@@ -68,7 +68,9 @@ function unit(key) {
   return {score:'points',idleCorePct:'%',bytes:'bytes',requests:'requests'}[key];
 }
 
-export function prepare({revision,chip,macOS,browsers,rounds,tests,engineSources:sources}) {
+export function prepare(report,{requireOrder=false}={}) {
+  const {revision,chip,macOS,browsers,rounds,tests,engineSources:sources}=report;
+  assert.ok(!Object.hasOwn(report,'siteOrder'),'siteOrder belongs on the sites workload');
   const version=/^\d{1,8}(?:\.\d{1,8}){1,4}$/;
   assert.match(revision,/^[a-f0-9]{40}$/);
   assert.match(chip,/^Apple [AM]\d{1,2}(?: Pro| Max| Ultra)?$/);
@@ -100,7 +102,10 @@ export function prepare({revision,chip,macOS,browsers,rounds,tests,engineSources
   }
 
   const jobs=[];
-  for(const {mode,columns,measurements,timestamp,idleSeconds,warm} of tests) {
+  for(const test of tests) {
+    const {mode,columns,measurements,timestamp,idleSeconds,warm}=test;
+    const rotating=Object.hasOwn(test,'siteOrder');
+    if(rotating)assert.ok(mode==='sites' && test.siteOrder==='rotating','Invalid siteOrder');
     assert.ok(Object.hasOwn(defaults,mode),'Unknown workload');
     assert.equal(new Date(timestamp).toISOString(),timestamp,'Invalid timestamp');
     assert.deepEqual(columns.slice(0,2),['browser','round']);
@@ -108,11 +113,19 @@ export function prepare({revision,chip,macOS,browsers,rounds,tests,engineSources
     assert.ok(keys.length && new Set(keys).size===keys.length &&
       keys.every(k=>typeof k==='string' && Object.hasOwn(labels,k)),'Unexpected metric');
     if(mode==='tabs')assert.ok(typeof warm==='boolean' && Number.isFinite(idleSeconds) && idleSeconds>0);
-    for(const [title,rows] of Object.entries(measurements)) {
+    for(const [index,title] of Object.keys(measurements).entries()) {
+      const rows=measurements[title];
       assert.match(title,/^[\w .-]{1,80}$/);
       const name=mode==='tabs'?title+' · '+(warm?'Restart':'Fresh')+' · '+idleSeconds+'s idle':title;
       assert.ok(!jobs.some(j=>j.name===name),'Duplicate workload');
       assert.ok(Array.isArray(rows) && rows.length===rounds*ids.length,'Missing trials');
+      // Check acquisition order before grouping by browser erases it. Unmarked
+      // pilot runs can arrive in any order, unlike the published comparison.
+      if(requireOrder || rotating) {
+        const sequence=Array.from({length:rounds},(_,i)=>
+          order(ids,i,rotating?index:0).map(id=>[id,i+1])).flat();
+        assert.deepEqual(rows.map(r=>r.slice(0,2)),sequence,'Expected balanced browser order for '+title);
+      }
       // Trial order rotates by design. Display every series in round order.
       const groups=ids.map(()=>[]);
       for(const row of rows) {

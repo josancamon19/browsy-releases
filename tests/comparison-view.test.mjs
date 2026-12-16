@@ -78,6 +78,31 @@ test('separates restarts, preserves round order and computes the median from the
   assert.equal(prepare(fixture(3)).jobs[1].metrics[0].series[2].median,7);
 });
 
+test('only site workloads can declare a rotating first visitor',()=>{
+  const data=fixture(1);
+  const {timestamp}=data.tests[0];
+  const rows=indices=>indices.map(i=>[data.browsers[i].name,1,100+i]);
+  const sites={mode:'sites',timestamp,siteOrder:'rotating',columns:['browser','round','medianMiB'],
+    measurements:{'Rust Vec':rows([0,1,3,2]),'React Learn':rows([1,2,0,3])}};
+  data.tests=[sites];
+  const jobs=prepare(data).jobs;
+  assert.deepEqual(jobs[1].metrics[0].series.map(s=>s.median),[100,101,102,103]);
+  for(const siteOrder of ['fixed',true,null,undefined])
+    assert.throws(()=>prepare({...data,tests:[{...sites,siteOrder}]}),/siteOrder/);
+  assert.throws(()=>prepare({...data,siteOrder:'rotating'}),/siteOrder/);
+  for(const other of [fixture(),compilerFixture()]) {
+    other.tests[0].siteOrder='rotating';
+    assert.throws(()=>prepare(other),/siteOrder/);
+  }
+  sites.measurements['React Learn']=rows([0,1,3,2]);
+  assert.throws(()=>prepare(data),/browser order/);
+  // Unmarked viewer subsets can still be presented in any acquisition order.
+  delete sites.siteOrder;
+  sites.measurements['Rust Vec'].reverse();
+  assert.doesNotThrow(()=>prepare(data));
+  assert.throws(()=>prepare(data,{requireOrder:true}),/browser order/);
+});
+
 test('labels reflect the phase measured by each workload',()=>{
   const data=fixture(1);
   const {timestamp,measurements}=data.tests[0];

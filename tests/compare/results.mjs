@@ -10,9 +10,10 @@ export function median(values) {
 
 // Balanced Latin square. For an odd number of configurations the second
 // block reverses each order to balance which browser runs immediately before it.
-export function order(names,round) {
+// Offset the browser labels only, so every site starts in the same block.
+export function order(names,round,offset=0) {
   const n=names.length;
-  const row=names.map((_,i)=>names[(round+(i%2?(i+1)/2:n-i/2))%n]);
+  const row=names.map((_,i)=>names[(offset+round+(i%2?(i+1)/2:n-i/2))%n]);
   return n%2 && Math.floor(round/n)%2?row.reverse():row;
 }
 

@@ -52,7 +52,7 @@ function trial(mode,job,idle,warm) {
 }
 
 // Everything stays in memory. No browser, credentials or recorded runs.
-function folder(mode,{warm=false,small=false,dual=false,rounds=small?1:4}={}) {
+function folder(mode,{warm=false,small=false,dual=false,rotating=false,rounds=small?1:4}={}) {
   const names=dual?['Browsy','Chrome','ArcCore (engine only)','Dia (engine only)']:labels.slice(0,small?2:4);
   const browsers=names.map((name,i)=>({name,version:dual && i>1?'159.0.8154.59':'159.0.1.2',binary:privateField}));
   const idle=mode==='project'?60000:mode==='tabs'?(warm?120000:15000):0;
@@ -60,13 +60,16 @@ function folder(mode,{warm=false,small=false,dual=false,rounds=small?1:4}={}) {
     compiler:[{name:'TypeScript'}],speedometer:[{name:'Speedometer 3.1'}]}[mode];
   const config={mode,rounds,warm,idle,browsers,jobs,revision:'a'.repeat(40),timestamp:new Date(0).toISOString(),
     ...(dual?{engineSources:{...engineSources}}:{}),
+    ...(rotating?{siteOrder:'rotating'}:{}),
     ...(mode==='tabs'?{preparationMs:warm?150000:0,settle:20000}:{}),
     chip:'Apple M1 Max',macOS:'15.7.3',profile:privateField};
   const trials=[],medians={};
-  for(const job of jobs) {
+  for(const [index,job] of jobs.entries()) {
     const base=trial(mode,job,idle,warm);
     const runs=[];
-    for(let i=0;i<rounds;i++) for(const b of order(browsers,i)) runs.push({...base,...b,round:i+1});
+    const first=rotating?index%browsers.length:0;
+    const sequence=browsers.slice(first).concat(browsers.slice(0,first));
+    for(let i=0;i<rounds;i++) for(const b of order(sequence,i)) runs.push({...base,...b,round:i+1});
     trials.push(...runs);
     medians[job.name]=summarize(runs,mode==='tabs'?metrics:mode==='project'?projectMetrics:singleMetrics);
   }
@@ -87,12 +90,50 @@ test('full report checks six workloads and publishes only the long restarted gra
   const project=data.tests[2];
   assert.equal(project.measurements['Open project'][0][project.columns.indexOf('settleCpuMs')],5000);
   assert.equal(data.tests[5].measurements['Rust Vec'].length,16);
+  assert.ok(data.tests.every(t=>!Object.hasOwn(t,'siteOrder')));
+  assert.deepEqual(Object.values(data.tests[5].measurements).map(rows=>rows[0][0]),Array(5).fill('Browsy'));
   assert.deepEqual(data.tests.slice(0,2).map(t=>[t.warm,t.idleSeconds]),[[false,15],[true,120]]);
   assert.deepEqual(data.tests.slice(0,2).map(t=>[t.preparationSeconds,t.settleSeconds,t.initialViewportMismatches]),
     [[0,20,0],[150,20,0]]);
   await assert.rejects(collect(runs.slice(0,5)),/six workloads/);
   runs[0].config.browsers[3].name='Dia (engine only)';
   await assert.rejects(collect(runs),/Unexpected browser list/);
+});
+
+test('new site comparisons rotate first visits and export the order only on the sites workload',async()=>{
+  const runs=[folder('tabs'),folder('tabs',{warm:true}),folder('project'),folder('compiler'),
+    folder('speedometer'),folder('sites',{rotating:true})];
+  const {data,trialCount}=await collect(runs);
+  assert.equal(trialCount,160);
+  const report=JSON.parse(formatTrials(data));
+  assert.ok(!Object.hasOwn(report,'siteOrder'));
+  assert.deepEqual(report.tests.filter(t=>Object.hasOwn(t,'siteOrder')).map(t=>t.mode),['sites']);
+  const pages=report.tests.at(-1);
+  assert.equal(pages.siteOrder,'rotating');
+  assert.deepEqual(Object.values(pages.measurements).map(rows=>rows[0][0]),[...labels,'Browsy']);
+});
+
+test('the site order must match every trial and cannot be attached to another workload',async()=>{
+  const legacy=folder('sites');
+  legacy.config.siteOrder='rotating';
+  await assert.rejects(collect([legacy],subset),/Unexpected browser, version or round/);
+  const run=folder('sites',{rotating:true});
+  delete run.config.siteOrder;
+  await assert.rejects(collect([run],subset),/Unexpected browser, version or round/);
+  run.config.siteOrder='rotating';
+  const [a,b]=run.trials.splice(-2);
+  run.trials.push(b,a);
+  await assert.rejects(collect([run],subset),/Unexpected browser, version or round/);
+  for(const value of ['fixed','',false,null,undefined]) {
+    const bad=folder('sites',{small:true});
+    bad.config.siteOrder=value;
+    await assert.rejects(collect([bad],subset),/Unexpected site order/);
+  }
+  for(const mode of ['compiler','speedometer','project','tabs']) {
+    const bad=folder(mode,{small:true});
+    bad.config.siteOrder='rotating';
+    await assert.rejects(collect([bad],subset),/Unexpected site order/);
+  }
 });
 
 test('a separate TypeScript subset preserves both verified framework identities and every round',async()=>{

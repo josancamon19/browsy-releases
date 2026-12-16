@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {engineStudy,measuredRelease,prepare} from './comparison-view.mjs';
 import {desktopReport} from './desktop-report.mjs';
 import {desktopTabsReport} from './desktop-tabs-report.mjs';
-import {median,order} from '../tests/compare/results.mjs';
+import {median} from '../tests/compare/results.mjs';
 
 const sec=ms=>(ms/1000).toFixed(2)+' s';
 const mib=value=>value.toFixed(1)+' MiB';
@@ -40,7 +40,7 @@ const metrics={
 };
 
 function completeComparison(report,expected) {
-  const {revision,chip,macOS,engines,rounds,comparator,jobs}=prepare(report);
+  const {revision,chip,macOS,engines,rounds,comparator,jobs}=prepare(report,{requireOrder:true});
   assert.equal(revision,expected.revision);
   assert.equal(engines[0].name,'Browsy '+expected.version);
   assert.equal(chip,'Apple M1 Max');
@@ -48,8 +48,6 @@ function completeComparison(report,expected) {
   assert.equal(rounds,4);
   assert.equal(comparator,1);
   assert.deepEqual(engines.map(b=>b.version),['Engine '+expected.engine,'144.0.7559.97','159.0.8154.59','159.0.8154.59']);
-  const sequence=Array.from({length:rounds},(_,i)=>
-    order(report.browsers,i).map(b=>[b.name,i+1])).flat();
   assert.deepEqual(report.tests.map(t=>t.mode==='tabs' && t.warm?'restart':t.mode).sort(),
     ['compiler','project','restart','sites','speedometer','tabs']);
   let trials=0;
@@ -59,12 +57,9 @@ function completeComparison(report,expected) {
     if(t.mode==='tabs') {
       assert.deepEqual([t.idleSeconds,t.preparationSeconds,t.settleSeconds],t.warm?[120,150,20]:[15,0,20]);
       assert.ok(Number.isSafeInteger(t.initialViewportMismatches) && t.initialViewportMismatches>=0 &&
-        t.initialViewportMismatches<=sequence.length*4);
+        t.initialViewportMismatches<=rounds*engines.length*4);
     }
-    for(const rows of Object.values(t.measurements)) {
-      assert.deepEqual(rows.map(r=>r.slice(0,2)),sequence,'Expected balanced browser order');
-      trials+=rows.length;
-    }
+    for(const rows of Object.values(t.measurements))trials+=rows.length;
   }
   assert.equal(trials,160);
   for(const job of jobs) for(const {key,series} of job.metrics) {
@@ -155,6 +150,7 @@ export function performanceCopy(report,expected=measuredRelease) {
   const runs=series(typescript,'medianMiB');
   const saved=saving(runs,2),arc=saving(runs,3);
   const sites=jobs.filter(j=>j.mode==='sites');
+  const rotating=report.tests.find(t=>t.mode==='sites').siteOrder==='rotating';
   const project=jobs.find(j=>j.mode==='project');
   const restart=jobs.find(j=>j.mode==='tabs' && j.name.includes(' · Restart · '));
   const projectRows=[0,2,3].map(i=>{
@@ -187,6 +183,9 @@ export function performanceCopy(report,expected=measuredRelease) {
     SPEED_PEAK:mib(value(speedometer,'peakMiB',0)),SPEED_CHROME_PEAK:mib(value(speedometer,'peakMiB',2)),
     WORK:rows(typescript,'ms',[0,3,2]),SPEED:rows(speedometer,'score',[0,3,2,1]),
     PROJECT_ROWS:projectRows.join('\n'),SITE_CHROME:names[2],
+    SITE_ORDER:rotating?
+      'We rotated which browser visited each site first. Later visits may have benefited from cached network data.':
+      'Browsy made the first visit to each site, so other browsers may have benefited from cached network data.',
     RESTART_URL:chart(restart,'idleMiB'),RESTART_BROWSER:mib(value(restart,'idleMiB',0)),
     RESTART_CHROME:mib(value(restart,'idleMiB',2)),
     SITE_ROWS:pageRows('medianMiB',n=>n.toFixed(1)),
@@ -199,7 +198,7 @@ export function performanceCopy(report,expected=measuredRelease) {
 // The two ArcCore hosts have the same ABI and different signed builds.
 // These eight rounds never contribute to the separate four-round tables.
 export function engineCopy(report) {
-  const {revision,engines,chip,macOS,rounds,jobs,engineSources}=prepare(report);
+  const {revision,engines,chip,macOS,rounds,jobs,engineSources}=prepare(report,{requireOrder:true});
   assert.equal(revision,engineStudy.revision,'Unexpected source for the engine comparison');
   assert.equal(chip,'Apple M1 Max');
   assert.equal(macOS,'15.7.3');
@@ -208,8 +207,6 @@ export function engineCopy(report) {
   assert.deepEqual(engines.map(e=>e.version),['Engine '+engineStudy.engine,
     '159.0.8154.59','159.0.8154.59','159.0.8154.59']);
   const rows=report.tests[0].measurements.TypeScript;
-  assert.deepEqual(rows.map(row=>row.slice(0,2)),Array.from({length:rounds},(_,i)=>
-    order(report.browsers,i).map(b=>[b.name,i+1])).flat(),'Expected two balanced sets of four rounds');
   for(const [, ,elapsed,cpu,memory,peak,compile,frame] of rows) {
     assert.ok(elapsed>0 && cpu>0 && memory>0 && peak>=memory && compile>0 && compile<=elapsed &&
       frame>=0,'Invalid engine measurement');

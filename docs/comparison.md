@@ -58,7 +58,9 @@ Expect variation from other work, component updates, thermal state and the page 
 
 The browser waits on a local page for 20 seconds, navigates to the public URL and records the next ten seconds of CPU and memory. All engines run startup tracing for this test. The runner verifies the exact address, HTTP 200 response, HTML size, first contentful paint (FCP) and a largest contentful paint candidate for that navigation. Rust Playground also requires two distinct application scripts to download successfully. A document size change above 1% between trials stops the comparison. The temporary trace is deleted with its profile. Only timings, counts and sizes appear in saved results.
 
-The runner starts each site with Browsy, then rotates browser order across four rounds. Each browser runs first once per site. Only Browsy makes the first visit of the series. The fresh profiles do not isolate system or network caches, so first visits may affect paint times. We keep all four readings in the median.
+With four browsers and four rounds, each browser runs in every position once per site. The first browser to visit each new site also rotates. For example, with Browsy, installed Chrome, a second Chrome and ArcCore, the first visitors to the five sites are Browsy, installed Chrome, the second Chrome, ArcCore and Browsy. With three browsers, use six rounds to include the reverse orders as well.
+
+The [original 0.1.10 results](comparison-results.md) used the same order at the start of every site, so Browsy always made the first visit. A fresh profile does not isolate system or network caches. We kept all four readings per browser and site, including first visits. New runs record `siteOrder` as `rotating` in the configuration and exported site test. The report checks trial order against that setting. Older files omit it.
 
 Network latency, changing subresources and tracing overhead affect this test. The page checks cannot establish that all subresources are identical. Compare each site separately. These are page loads, with no typing or signed-in interactions.
 
@@ -74,7 +76,7 @@ All browsers use the same staging pages, dimensions and ten-second navigation in
 - **Edit CPU, memory and delay** cover 144 edits and scrolls in CodeMirror. The editor must still be visible at the same size and its output must match the reference digest.
 - **CPU after startup** (`wholeCpuMs`) includes all four phases. It excludes initial browser startup and the first 20 seconds on the controller page.
 
-The runner rejects sample gaps above two seconds and checks the elapsed time of fixed phases. All results use the same round ordering and process-tree accounting as the four-tab test.
+The runner rejects sample gaps above two seconds and checks the elapsed time of fixed phases. The project test uses the same round ordering and process-tree accounting as the four-tab test.
 
 ## Sustained TypeScript work
 

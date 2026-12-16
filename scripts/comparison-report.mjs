@@ -179,16 +179,19 @@ export async function collect(inputs,{subset=false}={}) {
     const meta=configuration(config,subset);
     common??=meta;
     assert.deepEqual(meta,common,'Revision, hardware, browser versions or rounds changed');
-    const {mode,warm,idle,timestamp,browsers,rounds}=config;
+    const {mode,warm,idle,timestamp,browsers,rounds,siteOrder}=config;
+    // Older site runs started each page with the same browser.
+    const rotating=Object.hasOwn(config,'siteOrder');
+    if(rotating) assert.ok(mode==='sites' && siteOrder==='rotating','Unexpected site order');
     const tabs=mode==='tabs',kind=tabs && warm?'restart':mode;
     assert.ok(!seen.has(kind),'Duplicate workload '+kind);
     seen.add(kind);
     assert.equal(trials.length,jobs[mode].length*browsers.length*rounds,'Incomplete trial count');
     const keys=columns[mode],measurements={},summaries={};
     let i=0;
-    for(const job of jobs[mode]) {
+    for(const [index,job] of jobs[mode].entries()) {
       const runs=[],values=[],rows=[];
-      for(let n=0;n<rounds;n++) for(const browser of order(browsers,n)) {
+      for(let n=0;n<rounds;n++) for(const browser of order(browsers,n,rotating?index:0)) {
         const t=trials[i++];
         assert.ok(t.round===n+1 && t.version===browser.version && t.name===browser.name,
           'Unexpected browser, version or round in trial '+i);
@@ -214,7 +217,7 @@ export async function collect(inputs,{subset=false}={}) {
       preparationSeconds:(config.preparationMs??(warm?20000:0))/1000,
       initialViewportMismatches:trials.flatMap(t=>t.steps).filter(s=>!isDeepStrictEqual(s.firstViewport,viewport)).length,
     }:{};
-    tests.push({mode,timestamp,...tabInfo,
+    tests.push({mode,timestamp,...tabInfo,...(rotating?{siteOrder}:{}),
       columns:['browser','round',...keys],measurements});
   }
   assert.ok(tests.length && (subset || seen.size===6),'Expected six workloads, or use --subset');

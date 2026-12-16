@@ -719,6 +719,55 @@ test('the coding table excludes startup and the site selector names first conten
   assert.match(coding,/<label for="site-paint"[^>]*>FCP<\/label>/);
 });
 
+function rotatedSites() {
+  const data=structuredClone(release);
+  const sites=data.tests.find(t=>t.mode==='sites');
+  sites.siteOrder='rotating';
+  const names=data.browsers.map(b=>b.name);
+  // Shift the archived browser positions without changing any measurements.
+  for(const [offset,title] of Object.keys(sites.measurements).entries()) {
+    const rows=sites.measurements[title];
+    sites.measurements[title]=rows.map(([browser,round])=>{
+      const next=names[(names.indexOf(browser)+offset)%names.length];
+      return rows.find(([name,n])=>name===next && n===round);
+    });
+  }
+  return data;
+}
+
+test('rotating the first visitor changes only the published site order disclosure',()=>{
+  const original='Browsy made the first visit to each site, so other browsers may have benefited from cached network data.';
+  const rotated='We rotated which browser visited each site first. Later visits may have benefited from cached network data.';
+  const legacy=m1Page(release);
+  assert.ok(legacy.includes('Every browser went first in one round per site. '+original+
+    ' Page changes and tracing can also affect the results. Select a site name to see its four rounds.'));
+  const data=rotatedSites();
+  const sites=data.tests.find(t=>t.mode==='sites');
+  assert.deepEqual(Object.values(sites.measurements).map(rows=>rows[0][0]),
+    ['Browsy','Chrome','Chrome additional','ArcCore (engine only)','Browsy']);
+  assert.equal(m1Page(data),legacy.replace(original,rotated));
+});
+
+test('the published site order must match the label and every round of visits',()=>{
+  const sites=data=>data.tests.find(t=>t.mode==='sites');
+  const mislabeled=structuredClone(release);
+  sites(mislabeled).siteOrder='rotating';
+  assert.throws(()=>archivedCopy(mislabeled),/browser order/);
+  const unmarked=rotatedSites();
+  delete sites(unmarked).siteOrder;
+  assert.throws(()=>archivedCopy(unmarked),/browser order/);
+  const tampered=rotatedSites();
+  const rows=sites(tampered).measurements['GitHub source'];
+  [rows[14],rows[15]]=[rows[15],rows[14]];
+  assert.throws(()=>archivedCopy(tampered),/browser order/);
+  const invalid=structuredClone(release);
+  sites(invalid).siteOrder='unknown';
+  assert.throws(()=>archivedCopy(invalid),/siteOrder/);
+  delete sites(invalid).siteOrder;
+  invalid.tests.find(t=>t.mode==='project').siteOrder='rotating';
+  assert.throws(()=>archivedCopy(invalid),/siteOrder/);
+});
+
 test('the memory range uses the losing browser as the baseline and drops misleading percentages',()=>{
   const data=structuredClone(release);
   const sites=data.tests.find(t=>t.mode==='sites');
