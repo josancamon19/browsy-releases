@@ -511,3 +511,106 @@ await fixture(site(),origin=>withProfile(async({directory,start})=>{
     browser.close();
   }
 }));
+
+// Simulate the window picker using only a generated canvas, even on hosted
+// runners. This fixture must never open a picker, read the desktop or touch
+// a default input. The real tab-sharing test runs separately on a fresh Mac.
+function simulatePicker() {
+  const lock=(object,key,value)=>Object.defineProperty(object,key,{value,writable:false,configurable:false});
+  const devices=navigator.mediaDevices;
+  lock(navigator.permissions,'query',async()=>({state:'prompt'}));
+  lock(devices,'getUserMedia',async()=>{throw new DOMException('Test input','OverconstrainedError');});
+  lock(devices,'getDisplayMedia',async options=>{
+    if(!navigator.userActivation.isActive || options.video?.displaySurface!=='window' ||
+       options.audio!==false || options.monitorTypeSurfaces!=='exclude' || options.systemAudio!=='exclude' ||
+       options.selfBrowserSurface!=='exclude' || options.surfaceSwitching!=='exclude')throw Error('Wrong request');
+    const outcome=window.choice;
+    if(outcome.endsWith('Error'))throw new DOMException('Test picker',outcome);
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=16;
+    const ctx=canvas.getContext('2d');
+    const stream=canvas.captureStream(0);
+    const [track]=stream.getTracks();
+    window.generated=track;
+    lock(track,'getSettings',()=>({displaySurface:outcome}));
+    if(outcome==='window') {
+      let frame=0;
+      const tick=setInterval(()=>{
+        if(track.readyState==='ended' || ++frame>60)return clearInterval(tick);
+        ctx.fillStyle=frame%2?'black':'white';
+        ctx.fillRect(0,0,16,16);
+        track.requestFrame();
+      },40);
+    }
+    return stream;
+  });
+  return ['getDisplayMedia','getUserMedia'].every(name=>{
+    const p=Object.getOwnPropertyDescriptor(devices,name);
+    return p && !p.configurable && !p.writable;
+  });
+}
+
+await fixture(site(),origin=>withProfile(async({directory,start})=>{
+  const url=origin+'/',app=await start({url,signal:AbortSignal.timeout(35000)});
+  const browser=await DevTools.connect(app.debug.webSocketDebuggerUrl);
+  let tab,check;
+  try {
+    await verifyHelper(browser,directory,url);
+    tab=await app.page(t=>t.url===url && t.title==='Synthetic media');
+    check=await callCheck();
+    await visitCallCheck(tab,check.url);
+    assert.equal(await tab.evaluate('('+simulatePicker+')()'),true);
+    function controlSizes() {
+      // Inner width can include a vertical scrollbar. Layout and the
+      // button bounds must fit in the remaining page area.
+      document.getElementById('share-window').scrollIntoView({block:'end'});
+      const page=document.documentElement;
+      const clipped=[];
+      for(const button of document.querySelectorAll('button')) {
+        const rect=button.getBoundingClientRect();
+        const range=document.createRange();
+        range.selectNodeContents(button);
+        const label=range.getBoundingClientRect();
+        if((button.id==='stop' || button.id==='share-window') &&
+           (rect.top<0 || rect.bottom>page.clientHeight ||
+            document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)!==button))
+          clipped.push(button.id);
+        if(!label.width || !label.height || rect.left<0 || rect.right>page.clientWidth ||
+           label.left<rect.left || label.right>rect.right || label.top<rect.top || label.bottom>rect.bottom)
+          clipped.push(button.id);
+      }
+      return {overflow:page.scrollWidth-page.clientWidth,clipped};
+    }
+    for(const width of [320,390,640]) {
+      await tab.send('Emulation.setDeviceMetricsOverride',{width,height:466,deviceScaleFactor:1,mobile:false});
+      await until(()=>tab.evaluate('innerWidth==='+width),'resized call check');
+      assert.deepEqual(await tab.evaluate('('+controlSizes+')()'),{overflow:0,clipped:[]},'Call controls at '+width+'px');
+    }
+    const expect=async(id,state,message)=>{
+      await click(tab,'#'+id);
+      const status='document.getElementById("'+id+'-status")';
+      assert.equal(await until(async()=>{
+        const actual=await tab.evaluate(status+'.dataset.state');
+        return ['failed','passed','stopped'].includes(actual) && actual;
+      },id+' to reach '+state,8000),state);
+      assert.match(await tab.evaluate(status+'.textContent'),message);
+      assert.ok(await tab.evaluate('document.getElementById("stop").disabled && !document.getElementById("'+id+'").disabled'));
+    };
+    await expect('camera','failed',/available camera/);
+    await expect('microphone','failed',/available microphone/);
+    for(const [choice,message] of [
+      ['NotAllowedError',/canceled or blocked/],['NotFoundError',/second window/],
+      ['InvalidStateError',/Share a window again/],['monitor',/single window/],
+      ['browser',/single window/],['window',/Window frames received/],
+    ]) {
+      await tab.evaluate('window.generated=null;window.choice='+JSON.stringify(choice));
+      await expect('share-window',choice==='window'?'passed':'failed',message);
+      assert.equal(await tab.evaluate('window.generated?.readyState??null'),choice.endsWith('Error')?null:'ended');
+    }
+    log('A generated window check rejected a tab and display, recovered after cancellation and stopped after two frames.');
+  } finally {
+    check?.close();
+    tab?.close();
+    browser.close();
+  }
+}));

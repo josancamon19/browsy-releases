@@ -126,7 +126,15 @@ If a site lists no devices, first try the call in its own tab. Developers can [c
 
 These optional checks use real devices and the share picker. To test without joining a call, run `make call-check` and open the printed address in Browsy within two minutes. It works once. The server listens only on this Mac and shuts down when it serves the page. Nothing opens automatically.
 
-Choose **Check** beside Camera or Microphone. For **Share a tab**, open a second tab with nonprivate moving content and select it in the picker. The page checks for two advancing frames or audio samples, closes the stream within five seconds of access and sends no results. Choose **Stop** to end a check early. If a prompt stays open, dismiss it. Close the page when done. Other sites still need their own permission.
+Use a test page with some movement and no private content. Choose one source at a time.
+
+- **Camera** and **Microphone** check the default input of each kind. If either is missing, check the selected device in Site Settings.
+- **Share a tab** tests a second browser tab.
+- **Share a window** tests one window. Close private tabs and hide notifications first. If the picker offers a full display, cancel or choose a single window. The check asks for video only and [prefers the requested source](https://developer.chrome.com/docs/web-platform/screen-sharing-controls). It stops a different source before reading any frames.
+
+The page checks for two advancing frames or audio samples, closes the stream within five seconds of access and sends no results. Choose **Stop** to end a check early. If a prompt stays open, dismiss it. Close the page when done. Other sites still need their own permission.
+
+The automated window check uses a generated canvas. Only the person at the Mac can confirm that their picker lists the expected window.
 
 To troubleshoot or test a site you use, follow these steps.
 

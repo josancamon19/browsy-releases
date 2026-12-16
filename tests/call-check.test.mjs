@@ -42,3 +42,20 @@ test('the Mac check serves one local top-level page and cannot receive results',
   }
   await assert.rejects(get(url),error=>['ECONNREFUSED','ECONNRESET'].includes(error.code));
 });
+
+test('the one-use page offers separate checks for a tab and a window',async t=>{
+  const {url,close}=await callCheck();
+  t.after(close);
+  const {status,body}=await get(url);
+  assert.equal(status,200);
+  const buttons=[...body.matchAll(/<button id="([^"]+)"[^>]*>([^<]+)<\/button>/g)];
+  assert.deepEqual(buttons.map(([,id,label])=>[id,label]),[
+    ['stop','Stop'],['camera','Check'],['microphone','Check'],
+    ['share','Share a tab'],['share-window','Share a window'],
+  ]);
+  for(const [tag,id] of buttons.slice(1)) {
+    assert.ok(tag.includes('aria-describedby="'+id+'-status"'));
+    assert.ok(body.includes('<output id="'+id+'-status" for="'+id+'" data-state="idle">'));
+  }
+  assert.match(body,/window with no private content/i);
+});
