@@ -64,6 +64,28 @@ export class DevTools {
     });
   }
 
+  // Read the page's policy without running page code, asking for access
+  // or enumerating devices. A policy can allow a request that macOS denies.
+  async mediaPolicy(frameId) {
+    const snapshot=async()=>{
+      const {frameTree}=await this.send('Page.getFrameTree');
+      const nodes=[frameTree];
+      for(const {frame,childFrames} of nodes) {
+        if(frameId===undefined || frame.id===frameId)return frame;
+        if(childFrames)nodes.push(...childFrames);
+      }
+      throw Error('Frame not found in this target');
+    };
+    const before=await snapshot();
+    const {states}=await this.send('Page.getPermissionsPolicyState',{frameId:before.id});
+    const after=await snapshot();
+    if(before.id!==after.id || before.loaderId!==after.loaderId)
+      throw Error('Page changed during the policy check');
+    const allowed=name=>states.find(s=>s.feature===name)?.allowed??null;
+    return {context:before.secureContextType??null,camera:allowed('camera'),
+      microphone:allowed('microphone'),displayCapture:allowed('display-capture')};
+  }
+
   async evaluate(expression, options = {}) {
     const {result,exceptionDetails} = await this.send('Runtime.evaluate', {
       expression, returnByValue:true, awaitPromise:true, ...options

@@ -7,7 +7,33 @@ import {createServer} from 'node:http';
 import {dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {launch,parseArguments,temporaryProfile} from '../scripts/agent.mjs';
-import {until} from '../scripts/cdp.mjs';
+import {DevTools,until} from '../scripts/cdp.mjs';
+
+test('the media policy check is read-only and keeps device, frame and page identities out of the result',async()=>{
+  const tab=new DevTools();
+  const main={id:'top',loaderId:'load',url:'https://example.org/private',secureContextType:'Secure'};
+  const frame={id:'other',loaderId:'2',secureContextType:'InsecureAncestor'};
+  const calls=[];
+  let navigate=false;
+  tab.send=async(method,params)=>{
+    calls.push(method);
+    if(method==='Page.getFrameTree')return {frameTree:{frame:{...main},childFrames:[{frame}]}};
+    assert.equal(method,'Page.getPermissionsPolicyState');
+    if(navigate)main.loaderId='next';
+    return {states:[
+      {feature:'microphone',allowed:true},
+      {feature:'camera',allowed:params.frameId==='top',locator:{frameId:'private'}},
+      {feature:'geolocation',allowed:true},
+    ]};
+  };
+  assert.deepEqual(await tab.mediaPolicy(),{context:'Secure',camera:true,microphone:true,displayCapture:null});
+  assert.deepEqual(await tab.mediaPolicy('other'),
+    {context:'InsecureAncestor',camera:false,microphone:true,displayCapture:null});
+  assert.deepEqual([...new Set(calls)],['Page.getFrameTree','Page.getPermissionsPolicyState']);
+  await assert.rejects(tab.mediaPolicy('missing'),/Frame not found/);
+  navigate=true;
+  await assert.rejects(tab.mediaPolicy(),/changed during/);
+});
 
 test('debug CLI accepts one URL and an optional unpacked extension',()=>{
   const url='http://localhost:8000/';

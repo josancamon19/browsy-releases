@@ -122,6 +122,8 @@ For a final manual check, use the installed app on an unlocked desktop. Try ⌘L
 
 ### Camera, microphone and screen sharing
 
+If a site lists no devices, first try the call in its own tab. Developers can [check which inputs the page allows](agents.md#when-a-site-cannot-see-an-input) without starting capture. The background suite checks each input independently on pages with the same origin and different policies.
+
 These optional checks use real devices and the share picker. To test without joining a call, run `make call-check` and open the printed address in Browsy within two minutes. It works once. The server listens only on this Mac and shuts down when it serves the page. Nothing opens automatically.
 
 Choose **Check** beside Camera or Microphone. For **Share a tab**, open a second tab with nonprivate moving content and select it in the picker. The page checks for two advancing frames or audio samples, closes the stream within five seconds of access and sends no results. Choose **Stop** to end a check early. If a prompt stays open, dismiss it. Close the page when done. Other sites still need their own permission.

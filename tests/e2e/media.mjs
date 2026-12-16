@@ -21,14 +21,25 @@ execFileSync('/usr/bin/codesign',['--verify','--strict','-R=identifier "com.brow
   {timeout:10000});
 
 function site() {
+  const policies=new Map([
+    ['/','camera=(self), microphone=(self)'],
+    ['/no-camera','camera=(), microphone=(self)'],
+    ['/no-mic','camera=(self), microphone=()'],
+    ['/embedded','camera=(self), microphone=(self)'],
+    ['/child','camera=(self), microphone=(self)'],
+  ]);
   return createServer((req,res)=>{
-    if(req.method!=='GET' || req.url!=='/' || req.headers.host!=='127.0.0.1:'+req.socket.localPort)
+    if(req.method!=='GET' || !policies.has(req.url) || req.headers.host!=='127.0.0.1:'+req.socket.localPort)
       return res.writeHead(404).end();
+    const embedded=req.url==='/embedded';
+    const frames=embedded?"frame-src 'self'; ":"";
+    const parent=req.url==='/child'?"'self'":"'none'";
+    const body=embedded?`<iframe allow="camera 'none'" src="/child"></iframe>`:'<video muted playsinline></video>';
     res.writeHead(200,{
       'Content-Type':'text/html','Cache-Control':'no-store',
-      'Content-Security-Policy':"default-src 'none'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'",
-      'Permissions-Policy':'camera=(self), microphone=(self), display-capture=()',
-    }).end('<!doctype html><title>Synthetic media</title><video muted playsinline></video>');
+      'Content-Security-Policy':"default-src 'none'; media-src 'self' blob:; "+frames+"frame-ancestors "+parent+"; base-uri 'none'",
+      'Permissions-Policy':policies.get(req.url)+', display-capture=()',
+    }).end('<!doctype html><title>Synthetic media</title>'+body);
   });
 }
 
@@ -186,6 +197,29 @@ await fixture(site(),origin=>fixture(site(),other=>withProfile(async({start,dire
     tab=await app.page(t=>t.url===url && t.title==='Synthetic media');
     await focus(tab);
     assert.equal(await tab.evaluate("typeof navigator.mediaDevices?.getDisplayMedia"),'function');
+    const policy=await tab.mediaPolicy();
+    assert.match(policy.context,/^Secure(?:Localhost)?$/);
+    assert.deepEqual(policy,{context:policy.context,camera:true,microphone:true,displayCapture:false});
+    assert.deepEqual(await states(tab),['prompt','prompt']);
+    // Before any DevTools override, compare the header with each input's
+    // actual permission state. An entry in enumerateDevices alone is not
+    // evidence that this document can request the device.
+    const restrictions=[['no-camera',false,true],['no-mic',true,false]];
+    for(const [path,camera,microphone] of restrictions) {
+      await visit(tab,url+path);
+      await focus(tab);
+      assert.deepEqual(await tab.mediaPolicy(),{...policy,camera,microphone});
+      assert.deepEqual(await states(tab),[camera?'prompt':'denied',microphone?'prompt':'denied']);
+    }
+    await visit(tab,url+'embedded');
+    const {frameTree}=await tab.send('Page.getFrameTree');
+    const child=frameTree.childFrames?.[0]?.frame;
+    assert.equal(child?.url,url+'child');
+    assert.deepEqual(await tab.mediaPolicy(),policy);
+    assert.deepEqual(await tab.mediaPolicy(child.id),{...policy,camera:false});
+    log('The call frame blocked camera access even though its parent page allowed requests.');
+    await visit(tab,url);
+    await focus(tab);
     assert.deepEqual(await states(tab),['prompt','prompt']);
     const set=(name,setting)=>browser.send('Browser.setPermission',{
       permission:{name},setting,origin,embeddedOrigin:origin,
@@ -201,6 +235,19 @@ await fixture(site(),origin=>fixture(site(),other=>withProfile(async({start,dire
     await tab.evaluate('('+selectInputs+')('+JSON.stringify(origin)+')');
     assert.equal(await tab.evaluate('('+playInputs+')()'),true);
     log('Synthetic camera and microphone frames arrived locally and over a same-page WebRTC call. Both inputs stopped. Screen sharing API is present.');
+    // The diagnostic reads the document policy independently of the
+    // synthetic overrides and does not remove the origin's grants.
+    for(const [path,camera,microphone] of restrictions) {
+      await visit(tab,url+path);
+      await focus(tab);
+      assert.deepEqual(await tab.mediaPolicy(),{...policy,camera,microphone});
+    }
+    await visit(tab,url);
+    await focus(tab);
+    assert.deepEqual(await tab.mediaPolicy(),policy);
+    assert.deepEqual(await states(tab),['granted','granted']);
+    await tab.evaluate('('+selectInputs+')('+JSON.stringify(origin)+')');
+    log('Document policy blocked each input independently and the diagnostic preserved both site grants.');
     for(const name of ['camera','microphone'])await set(name,'denied');
     assert.deepEqual(await states(tab),['denied','denied']);
     for(const kind of ['audio','video'])

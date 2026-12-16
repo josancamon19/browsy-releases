@@ -68,6 +68,22 @@ try {
 JS
 ```
 
+## When a site cannot see an input
+
+If a call works on one site but another site never asks, check the page that starts the call. In the Node example above, place this line after the navigation check and before closing the page.
+
+```js
+console.log(await page.mediaPolicy());
+```
+
+The [DevTools client](../scripts/cdp.mjs) reads Chromium’s [permissions policy for the frame](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-getPermissionsPolicyState). It does not run code on the page, list devices, change permissions or start a stream.
+
+- **`context`** shows how Chromium classifies the page. For development, use HTTPS or localhost. In an insecure context [the media API can be missing](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia#privacy_and_security).
+- **`camera`, `microphone` and `displayCapture`** report separate rules. A `false` value means the document blocks that feature. An entry in the [device list](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/enumerateDevices) alone cannot confirm access. A `true` value still requires user consent and the applicable Mac permissions. A `null` value means Chromium did not report the field.
+- For an embedded call, check the parent’s `Permissions-Policy` response header and the frame’s `allow` attribute. Pass a frame ID from `Page.getFrameTree` to `page.mediaPolicy(frameId)` to inspect a child in this target. A frame in a separate target needs its own connection.
+
+If the page navigates during the check, wait for it to settle and try again. [Sharing](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia#security) also needs a user action on the active page. To test actual hardware, use the [attended checks](testing.md#camera-microphone-and-screen-sharing).
+
 ## Playwright
 
 In a project with Playwright already installed, set `BROWSY_CDP` to the CLI’s `cdpURL`. Set `url` below to the page you expect after any redirects. The endpoint can be ready before the site loads, and a popup or DevTools can appear first in the tab list.
