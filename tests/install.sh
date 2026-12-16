@@ -171,6 +171,47 @@ rm "$scratch/shims/xcrun"
 [[ "$status" == 1 && "$(stat -f %i "$dest")" == "$first" ]] || mismatch "$LINENO"
 grep -Fxq "Quit $dest before replacing it." "$scratch/reopened.log" || mismatch "$LINENO"
 echo '✓ Refused an executable reopened during installer compilation'
+# Capture an idle lsof result, then reopen the old executable before the
+# installer receives that result. The swap can succeed, but cleanup must
+# leave the mapped bundle intact and explicitly report the late launch.
+for outcome in running unknown; do
+    cat > "$scratch/shims/lsof" <<'EOF'
+#!/bin/bash
+set -eu
+if [[ "${!#}" == "$HOME/Applications/Browsy.app/Contents/MacOS/Browsy" ]]; then
+    status=0
+    /usr/sbin/lsof "$@" || status=$?
+    if [[ "$CHECK_AFTER_SWAP" == running ]]; then
+        echo start >"$HOME/launch"
+        read -r ready <"$HOME/ready"
+        [[ "$ready" == ready ]] || exit 2
+    fi
+    exit "$status"
+fi
+[[ "$CHECK_AFTER_SWAP" != unknown ]] || exit 2
+exec /usr/sbin/lsof "$@"
+EOF
+    chmod 700 "$scratch/shims/lsof"
+    if [[ "$outcome" == running ]]; then
+        (read -r start <"$scratch/launch" && exec "$program" >"$scratch/ready") &
+        holder=$!
+    fi
+    status=0
+    CHECK_AFTER_SWAP="$outcome" "$installer" >"$scratch/late.log" 2>&1 || status=$?
+    rm "$scratch/shims/lsof"
+    [[ "$status" == 1 && "$(build_id "$dest")" == "$staged" ]] || mismatch "$LINENO"
+    retained=("$HOME/Applications"/.browsy.*/Browsy.app)
+    [[ ${#retained[@]} == 1 && "${retained[0]}/Contents/MacOS/Browsy" -ef "$scratch/standin" ]] || mismatch "$LINENO"
+    grep -Fq "Kept the previous copy at ${retained[0]}" "$scratch/late.log" || mismatch "$LINENO"
+    if [[ "$outcome" == running ]]; then
+        kill -0 "$holder" || mismatch "$LINENO"
+        stop_holder
+    fi
+    # Restore the stand-in for the next case, after the late process exits.
+    mv "$dest" "$scratch/after-$outcome.app"
+    mv "${retained[0]}" "$dest"
+done
+echo '✓ Preserved the previous bundle on a late launch or uncertain process check after the swap'
 # An open writer must still block an update, even alongside a reader.
 exec 4<>"$program"
 [[ "$(launcher_status)" == *"installed app is in use."* ]] || mismatch "$LINENO"
@@ -212,6 +253,9 @@ echo '✓ Preserved a different destination that appeared during the final proce
 exec 3<&-
 [[ "$(stat -f %i "$dest")" != "$first" ]] || mismatch "$LINENO"
 codesign --verify --strict --deep "$dest"
+for bundled in "$HOME/Applications"/.browsy.*/Browsy.app; do
+    [[ ! -e "$bundled" ]] || mismatch "$LINENO"
+done
 echo "✓ Refused a running executable and updated the closed bundle with a read-only handle still open"
 mv "$dest" "$scratch/test.app"
 mkdir "$dest"
