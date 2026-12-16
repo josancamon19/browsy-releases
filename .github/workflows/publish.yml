@@ -1,0 +1,69 @@
+name: Publish disk image
+
+on:
+  push:
+    branches: ['delivery/**']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event.created && !github.event.deleted && github.repository == 'josancamon19/browsy-releases'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the transfer commit
+        shell: bash
+        run: |
+          set -eu
+          [[ "$GITHUB_REF_NAME" =~ ^delivery/(v[0-9]+\.[0-9]+\.[0-9]+)/[0-9]+-[0-9]+$ ]] || exit 1
+          tag=${BASH_REMATCH[1]}
+          test "$(git diff --name-only origin/main HEAD)" = delivery.json
+          test "$(git rev-parse HEAD^)" = "$(git rev-parse origin/main)"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Receive and verify the disk image
+        env:
+          BROWSY_RECEIVER_KEY: ${{ secrets.BROWSY_RECEIVER_KEY }}
+        run: python3 -I receive.py
+      - name: Publish the verified bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c Browsy-arm64.dmg.sha256
+          digest=$(cut -d' ' -f1 Browsy-arm64.dmg.sha256)
+          channel=$(jq -er .channel delivery.json)
+          preview=false
+          case "$channel" in
+            local) status="Test build. This version is not notarized by Apple. macOS may block it."; preview=true ;;
+            notarized) status="Signed with Developer ID and notarized by Apple." ;;
+            *) exit 1 ;;
+          esac
+          marker="<!-- browsy $TAG $channel $digest -->"
+          if previous=$(gh release view "$TAG" --json isDraft,body 2>/dev/null); then
+            jq -e --arg marker "$marker" '.isDraft and (.body | contains($marker))' <<< "$previous" >/dev/null
+          else
+            printf 'For Apple silicon Macs running macOS 15 or later.\n\n%s\n\n[Installation instructions](https://getbrowsy.web.app)\n\nSHA-256  `%s`\n\n%s\n' "$status" "$digest" "$marker" > "$RUNNER_TEMP/notes.md"
+            gh release create "$TAG" --draft --target "$(git rev-parse origin/main)" \
+              --title "Browsy $TAG for Mac" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          gh release upload "$TAG" Browsy-arm64.dmg Browsy-arm64.dmg.sha256 --clobber
+          gh release view "$TAG" --json assets |
+            jq -e --arg hash "sha256:$digest" 'any(.assets[]; .name=="Browsy-arm64.dmg" and .digest==$hash)' >/dev/null
+          gh release edit "$TAG" --draft=false --prerelease="$preview"
+      - name: Retire this completed transfer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq '.object.sha')" = "$GITHUB_SHA"
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$GITHUB_REF_NAME"
