@@ -1,0 +1,75 @@
+name: Desktop TypeScript comparison
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: macos-15
+    timeout-minutes: 15
+    # No session restore or component state from an earlier round.
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        round: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Test the runner guard, workload and evidence checks
+        run: node --test tests/desktop*.test.mjs
+      - name: Build the hosted resource sampler
+        run: xcrun clang -arch arm64 -O2 -Wall -Wextra -Werror tests/compare/desktop-meter.c -o "$RUNNER_TEMP/desktop-meter"
+      - name: Reject a different executable owned by the same runner
+        run: |
+          if "$RUNNER_TEMP/desktop-meter" "$$" Browsy 2>"$RUNNER_TEMP/identity"; then
+            exit 1
+          fi
+          grep -Fx 'desktop-meter: browser executable suffix mismatch' "$RUNNER_TEMP/identity"
+      - name: Compare the published Browsy app, Google Chrome stable and Safari
+        env:
+          BROWSY_DESKTOP_ROUND: ${{ matrix.round }}
+        run: node scripts/desktop-benchmark.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-round-${{ matrix.round }}
+          overwrite: true
+          path: ${{ runner.temp }}/desktop-results/round-*.json
+          if-no-files-found: error
+          retention-days: 14
+
+  verify:
+    needs: desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-round-*
+          path: ${{ runner.temp }}/results
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Verify six complete rounds with the same apps, CPU count and memory
+        run: node scripts/desktop-report.mjs "$RUNNER_TEMP/results" > "$RUNNER_TEMP/comparison-release.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-report
+          overwrite: true
+          path: ${{ runner.temp }}/comparison-release.json
+          if-no-files-found: error
+          retention-days: 14
