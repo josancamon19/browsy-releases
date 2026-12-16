@@ -4,18 +4,26 @@ import {until} from '../../scripts/cdp.mjs';
 import {click,fixture,focus,home,log,visit,withProfile} from './session.mjs';
 
 async function checkSource(tab,browser) {
-  const [choice,text]=await tab.evaluate(`[
+  const [choice,text,version]=await tab.evaluate(`[
     document.querySelector('[role="radiogroup"][aria-label="Import from"] input:checked').value,
-    document.body.innerText
+    document.body.innerText,
+    chrome.runtime.getManifest().version
   ]`);
   assert.equal(choice,browser);
+  if(process.env.BROWSY_E2E_APP && process.env.BROWSY_VERSION)
+    assert.equal(version,process.env.BROWSY_VERSION,'The import guide must match the downloaded release');
   assert.ok(text.includes('CSV from Apple Passwords') && text.includes('don’t sync with iCloud'));
   for (const [source,menu] of [['arc','Import Arc Tabs and Folders…'],['chrome','Import Chrome Bookmarks…']]) {
     assert.equal(text.includes(source+'://password-manager/settings'),source===browser);
     assert.equal(text.includes(menu),source===browser);
   }
   assert.ok(text.includes('This Mac') && text.includes('Choose File…'));
-  assert.equal(text.includes('Include bookmarks'),browser==='arc');
+  for (const hint of ['Include bookmarks','Markdown export'])
+    assert.equal(text.includes(hint),browser==='arc');
+  // The published download suite also checks 0.1.4–0.1.6, before Arc backups.
+  const backups=!/^0\.1\.[4-6]$/.test(version);
+  for (const hint of ['StorableSidebar','JSON backup'])
+    assert.equal(text.includes(hint),browser==='arc' && backups,hint+' in the '+version+' '+browser+' guide');
   assert.equal(text.includes('Open history importer'),browser==='chrome');
   if (browser==='chrome') assert.ok(text.includes('Export bookmarks') && text.includes('HTML file'));
 }

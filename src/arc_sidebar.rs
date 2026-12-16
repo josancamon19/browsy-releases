@@ -72,16 +72,22 @@ impl<'a> Tree<'a> {
     fn append<'p>(
         &mut self,
         id: &'a Value,
-        parents: Vec<&'p str>,
+        mut path: Vec<&'p str>,
         output: &mut ImportIndex<'_>,
         root: Id,
     ) -> Result<()>
     where
         'a: 'p,
     {
-        // Iterate rather than recursing through potentially deep folder graphs.
-        let mut stack = vec![(id, parents)];
-        while let Some((key, mut path)) = stack.pop() {
+        // Borrow the remaining siblings and restore their shared path on return.
+        // A wide childrenIds list needs only one stack entry.
+        let mut stack = vec![(std::slice::from_ref(id), path.len())];
+        while let Some((pending, depth)) = stack.pop() {
+            let (key, siblings) = pending.split_first().ok_or(INVALID)?;
+            if !siblings.is_empty() {
+                stack.push((siblings, depth));
+            }
+            path.truncate(depth);
             let id = key.as_str().ok_or(INVALID)?;
             let item = *self.items.get(id).ok_or(INVALID)?;
             if !self.seen.insert(id) {
@@ -101,8 +107,13 @@ impl<'a> Tree<'a> {
             } else if path.len() < MAX_DEPTH - 1 && data.get("itemContainer").is_none() {
                 path.push(text(&item["title"]).unwrap_or("Untitled folder"));
             }
-            for child in children(item)?.iter().rev() {
-                stack.push((child, path.clone()));
+            let children = children(item)?;
+            // Every child must refer to a distinct, unvisited item.
+            if children.len() > self.items.len() - self.seen.len() {
+                return Err(INVALID.into());
+            }
+            if !children.is_empty() {
+                stack.push((children, path.len()));
             }
         }
         Ok(())
@@ -285,6 +296,38 @@ mod tests {
     }
 
     #[test]
+    fn links_after_a_nested_folder_keep_their_parent() {
+        let mut source = sample();
+        let pins = &mut source["sidebar"]["containers"][1]["items"][1];
+        assert_eq!(pins["id"], "pins");
+        pins["childrenIds"] = json!(["list", "gone", "bad"]);
+        let mut library = Library::default();
+        let summary = merge(&mut library, &source.to_string(), &[]).unwrap();
+        assert_eq!(summary.pages, 4);
+        let link = library
+            .entries()
+            .iter()
+            .find(|entry| entry.url.as_deref() == Some("https://unreferenced.test/"))
+            .unwrap();
+        assert_eq!(library.get(link.parent).unwrap().name, "Pinned");
+    }
+
+    #[test]
+    fn impossible_child_counts_are_rejected_before_visiting_children() {
+        let mut source = sample();
+        let current = &mut source["sidebar"]["containers"][1];
+        let top = &mut current["items"][13];
+        assert_eq!(top["id"], "top");
+        top["childrenIds"] = json!(vec!["pinned"; 64]);
+        let mut tree = Tree::new(current).unwrap();
+        let mut library = Library::default();
+        let mut output = ImportIndex::new(&mut library);
+        let id = &current["topAppsContainerIDs"][1];
+        assert!(tree.append(id, vec![], &mut output, ROOT).is_err());
+        assert_eq!(output.summary.pages, 0);
+    }
+
+    #[test]
     fn pinned_tabs_precede_open_tabs_in_either_dictionary_format() {
         let mut expected = Library::default();
         merge(&mut expected, &sample().to_string(), &[]).unwrap();
@@ -347,6 +390,39 @@ mod tests {
         let before = lib.clone();
         assert!(merge(&mut lib, &source, &profiles).is_err());
         assert_eq!(lib, before);
+    }
+
+    #[test]
+    fn preview_and_save_skip_urls_that_grow_too_long_when_encoded() {
+        use crate::sidebar::{Command, Sidebar};
+
+        let mut source = sample();
+        let open = &mut source["sidebar"]["containers"][1]["items"][11];
+        assert_eq!(open["id"], "open");
+        open["data"]["tab"]["savedURL"] =
+            json!(format!("https://example.test/{}", "é".repeat(3000)));
+        let import = |preview| Command::ImportArcSidebar {
+            json: source.to_string(),
+            preview,
+            bookmarks: vec![],
+        };
+        let path =
+            std::env::temp_dir().join(format!("browsy-snapshot-url-{}.json", std::process::id()));
+        let mut state = Sidebar::open(path.clone()).unwrap();
+        let preview = state.run(import(true)).unwrap();
+        assert!(!path.exists());
+        assert_eq!(preview["pages"], 2);
+        assert_eq!(preview["skipped"], 3);
+        assert_eq!(state.run(import(false)).unwrap(), preview);
+        drop(state);
+        let saved = Library::load(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert!(
+            saved
+                .entries()
+                .iter()
+                .any(|entry| entry.url.as_deref() == Some("https://a.test/file?x=1&y=2"))
+        );
     }
 
     #[test]

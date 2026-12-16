@@ -14,6 +14,7 @@ pub type Result<T> = std::result::Result<T, String>;
 pub const ROOT: Id = 0;
 pub const FAVORITES: Id = 1;
 const MAX_ITEMS: usize = 10_000;
+const MAX_URL_BYTES: usize = 16 * 1024;
 pub(crate) const MAX_DEPTH: usize = 12;
 pub(crate) const MAX_EXPORT_BYTES: usize = 4 * 1024 * 1024;
 
@@ -43,10 +44,14 @@ pub struct Library {
 }
 
 pub fn page_url(input: &str) -> Result<String> {
-    if input.len() > 16384 || input.chars().any(char::is_control) {
+    if input.len() > MAX_URL_BYTES || input.chars().any(char::is_control) {
         return Err("Invalid page address".into());
     }
     let url = Url::parse(input).map_err(|_| "Invalid web address")?;
+    // Percent-encoding can push the saved address over the input limit.
+    if url.as_str().len() > MAX_URL_BYTES {
+        return Err("Invalid page address".into());
+    }
     if !matches!(url.scheme(), "http" | "https")
         || !url.has_host()
         || !url.username().is_empty()

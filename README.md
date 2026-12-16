@@ -49,7 +49,8 @@ Choose **Browsy → Import Browser Data…** and select Arc or Chrome. The sideb
 
 | Data | Steps |
 | --- | --- |
-| Arc spaces, favorites, folders and tabs | Choose **Import Arc Tabs and Folders… → This Mac**. Browsy puts the current sidebar under **From Arc**. It also checks for separate bookmark files in Arc’s local profiles. Turn off **Include bookmarks** to read the sidebar alone. To use [Arc’s Markdown export](https://resources.arc.net/hc/en-us/articles/25583851606039-How-Do-I-Export-My-Data-from-Arc), use **Choose File…** instead. |
+| Arc spaces, favorites, folders and tabs | Choose **Import Arc Tabs and Folders… → This Mac**. Browsy puts the current sidebar under **From Arc**. It also checks for separate bookmark files in Arc’s local profiles. Turn off **Include bookmarks** to read the sidebar alone. |
+| An earlier Arc sidebar | Choose **Import Arc Tabs and Folders… → Choose File…**. Select a dated `StorableSidebar.*.json` from `~/Library/Application Support/Arc` or [Arc’s Markdown export](https://resources.arc.net/hc/en-us/articles/25583851606039-How-Do-I-Export-My-Data-from-Arc). Check the preview before importing. Browsy reads only the file you select and leaves the current Arc sidebar alone. |
 | Chrome bookmarks | Choose **Import Chrome Bookmarks… → This Mac**. If Chrome has several profiles, select one by folder. Find its name under **Profile Path** at `chrome://version`. Or use **Choose File…** with [Chrome’s HTML export](https://support.google.com/chrome/answer/96816?hl=en). Look under **From Chrome**. |
 | Chrome history | In **Import browser data**, choose **Chrome → Open history importer**. If your profile appears, select it and check **Browsing history**. Uncheck bookmarks to avoid also importing them into Chromium’s bookmark manager. |
 | Passwords | Export a CSV in Arc at `arc://password-manager/settings`, Chrome at `chrome://password-manager/settings`, or [Apple Passwords](https://support.apple.com/guide/passwords/mchl35b12625/mac). Choose **Import Passwords and Cookies… → Open password manager → Select file**. Choose the saved account on the matching sign-in page to fill the form. This makes a one-time copy. There’s no built-in iCloud password sync. |
@@ -57,7 +58,7 @@ Choose **Browsy → Import Browser Data…** and select Arc or Chrome. The sideb
 
 [Arc says the Mac app will stop opening on December 22, 2026](https://resources.arc.net/hc/en-us/articles/44412972248471-Arc-Sunset-Key-Dates-and-What-to-Expect). Make any exports you need before then. Keep password and cookie exports private and delete them after verifying the transfer.
 
-Browsy saves HTTP and HTTPS links, merges duplicates in the same folder and leaves out unsupported addresses, empty folders and archived items. Local bookmarks for History or New Tab become shortcuts to those controls. Only the separate history importer copies Chrome visits. The limits are 16 MiB for a local sidebar, 16 MiB total for local bookmarks, 4 MiB for HTML or Markdown, and 8 MiB for cookies. Arc history, passkeys, verification codes, cards, live tab state and installed extensions don’t transfer.
+Browsy saves HTTP and HTTPS links, merges duplicates in the same folder and leaves out unsupported addresses, empty folders and archived items. Local bookmarks for History or New Tab become shortcuts to those controls. Only the separate history importer copies Chrome visits. The limits are 16 MiB for a sidebar or JSON backup, 16 MiB total for local bookmarks, 4 MiB for HTML or Markdown, and 8 MiB for cookies. Arc history, passkeys, verification codes, cards, live tab state and installed extensions don’t transfer.
 
 ## Development and agents
 

@@ -5,7 +5,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static NSString *result, *url;
-static NSNumber *first, *second, *savedTab, *homeID;
+static NSNumber *first, *second, *savedTab, *watchTab, *homeID;
 static NSMutableString *logText;
 static __weak NSButton *originalCode;
 static BrowsyRail *closingRail;
@@ -14,7 +14,7 @@ static int step, tries;
 static CGFloat expandedLeft;
 static NSURL *exportFile;
 static int decisions;
-static BOOL readLocalSidebar;
+static enum { ExportFile, ArcBackup, LocalProfile } importSource;
 static BOOL sawRestoredSelection;
 static BOOL selectedOnNextTurn;
 static NSNumber *menuSelection;
@@ -34,14 +34,14 @@ NSModalResponse BrowsyChooseSource(NSAlert *choice) {
     if (![@[@"Import Arc tabs and folders",@"Import Chrome bookmarks"] containsObject:choice.messageText] ||
         ![[choice.buttons valueForKey:@"title"] isEqual:@[@"This Mac",@"Choose File…",@"Cancel"]])
         return NSAlertThirdButtonReturn;
-    if (readLocalSidebar && [choice.messageText isEqual:@"Import Arc tabs and folders"]) {
+    if ([choice.messageText isEqual:@"Import Arc tabs and folders"]) {
         NSButton *include=(id)choice.accessoryView;
         if (![include isKindOfClass:NSButton.class] || include.state!=NSControlStateValueOn ||
             ![include.title containsString:@"Include bookmarks"]) return NSAlertThirdButtonReturn;
         // Preview the sidebar alone first, cancel, then include both profiles.
-        if (!decisions) include.state=NSControlStateValueOff;
+        if (importSource==LocalProfile && !decisions) include.state=NSControlStateValueOff;
     }
-    return readLocalSidebar?NSAlertFirstButtonReturn:NSAlertSecondButtonReturn;
+    return importSource==LocalProfile?NSAlertFirstButtonReturn:NSAlertSecondButtonReturn;
 }
 
 NSURL *BrowsyLocalSource(BOOL chrome) {
@@ -55,15 +55,31 @@ NSURL *BrowsySelectExport(NSOpenPanel *panel) {
         if (![panel.allowedContentTypes isEqual:@[UTTypeHTML]]) return nil;
         return [exportFile.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Chrome Bookmarks.html"];
     }
+    UTType *markdown=[UTType typeWithFilenameExtension:@"md"] ?: UTTypePlainText;
+    if (![panel.allowedContentTypes containsObject:markdown]) return nil;
+    if (importSource==ArcBackup) {
+        if (![panel.allowedContentTypes containsObject:UTTypeJSON]) return nil;
+        return [exportFile.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"StorableSidebar.2026-01-02-03-04-05-006.JSON"];
+    }
     return exportFile;
 }
 
 BOOL BrowsyReviewExport(NSAlert *review) {
     BOOL chrome=[review.informativeText containsString:@"From Chrome"];
-    BOOL combined=!chrome && readLocalSidebar && decisions==1;
-    if (![review.messageText isEqual:combined?@"Import 6 saved pages?":@"Import 2 saved pages?"] ||
-        ![review.informativeText containsString:chrome?@"2 folders":combined?@"7 folders":@"3 folders"] ||
-        ![review.informativeText containsString:@"skip 2 duplicate"] ||
+    BOOL combined=!chrome && importSource==LocalProfile && decisions==1;
+    NSString *question=combined?@"Import 6 saved pages?":@"Import 2 saved pages?";
+    NSString *folders=chrome?@"2 folders":combined?@"7 folders":@"3 folders";
+    NSString *skipped=@"skip 2 duplicate";
+    if (importSource==ArcBackup) {
+        // The selected file lives next to both local bookmark profiles.
+        // Both previews must omit their four pages even with the box checked.
+        if (![review.informativeText containsString:@"From Arc"]) return NO;
+        question=@"Import 1 saved page?";
+        folders=@"2 folders";
+        skipped=@"skip 0 duplicate";
+    }
+    if (![review.messageText isEqual:question] || ![review.informativeText containsString:folders] ||
+        ![review.informativeText containsString:skipped] ||
         ![review.buttons.firstObject.title isEqual:@"Import"] ||
         ![review.buttons.lastObject.title isEqual:@"Cancel"]) return NO;
     return ++decisions==2;
@@ -1446,7 +1462,12 @@ static void runStep(void) {
                 finish(@"Chrome bookmark review, cancellation or import failed");return;
             }
             [logText appendString:@"✓ Review a Chrome HTML export, cancel, then save it without opening any tabs\n"];
-            readLocalSidebar=YES;
+            importSource=ArcBackup;
+            if (!importAfterCancel(@"Import Arc Tabs and Folders…")) {
+                finish(@"Selected Arc backup review, cancellation or import failed");return;
+            }
+            [logText appendString:@"✓ Review a dated Arc JSON backup, cancel, then import only the selected file\n"];
+            importSource=LocalProfile;
             if (!importAfterCancel(@"Import Arc Tabs and Folders…")) {
                 finish(@"Local Arc sidebar review, cancellation or import failed");return;
             }
@@ -1474,6 +1495,10 @@ static void runStep(void) {
             }
             for (id<BrowsyWindow> restored in wins) {
                 NSArray *folders=[[railFor(restored) valueForKey:@"view"][@"folders"] valueForKey:@"name"];
+                if (![folders containsObject:@"Recovery"] || ![folders containsObject:@"Open tabs"] ||
+                    button(railFor(restored),@"Open tabs")) {
+                    finish(@"The restored Arc backup was missing or expanded");return;
+                }
                 if (![folders containsObject:@"Development"] || ![folders containsObject:@"Pinned"] ||
                     ![folders containsObject:@"API reference"] || button(railFor(restored),@"API reference")) {
                     finish(@"The restored Arc sidebar was missing or expanded");return;
@@ -1590,7 +1615,8 @@ static void runStep(void) {
             advance(@"Refresh the other window's name on expansion without rebuilding unchanged tabs");
             id<BrowsyTab> selected=win.activeTab;
             savedTab=@(selected.uniqueID.longLongValue);
-            BrowsyOpen(first,[url stringByAppendingString:@"watch"]);
+            id<BrowsyTab> background=BrowsyOpen(first,[url stringByAppendingString:@"watch"]);
+            watchTab=@(background.uniqueID.longLongValue);
             win.activeTab=selected;
             break;
         }
@@ -1606,8 +1632,17 @@ static void runStep(void) {
                 finish(@"The sidebar missed a background page's new title, address or loading state");
                 return;
             }
+            // A row just below the viewport can already have a button.
+            // Scroll like a user before clicking through the real hit target.
+            [row scrollRectToVisible:row.bounds];
+            row=button(rail,@"Finished build");
+            if (!reachable(win.nativeHandle.contentView,row) ||
+                ![[row valueForKey:@"item"][@"tab"] isEqual:watchTab]) {
+                finish(@"The background tab was unreachable or changed identity after scrolling");return;
+            }
             clickRow(row,NO);
-            if (![win.activeTab.URL isEqual:route] || win.tabs.count!=4) {
+            if (win.activeTab.uniqueID.longLongValue!=watchTab.longLongValue ||
+                ![win.activeTab.URL isEqual:route] || win.tabs.count!=4) {
                 finish(@"The updated row did not select its original tab");return;
             }
             advance(@"Follow background title and address changes without switching tabs");

@@ -97,11 +97,11 @@ static void reviewExport(NSURL *source, NSString *operation, NSString *field, NS
     return;
 #endif
     if (!source) return;
-    BOOL local=[field isEqual:@"json"];
-    NSString *text=readExport(source,(local?16:4)*1024*1024);
+    BOOL json=[field isEqual:@"json"];
+    NSString *text=readExport(source,(json?16:4)*1024*1024);
     if (!text.length) {
-        BrowsyAlert(local?@"Couldn’t read local data of up to 16 MB. Try an export with Choose File…"
-                         :@"Choose a readable UTF-8 export of up to 4 MB.");
+        BrowsyAlert(json?@"Choose a readable sidebar or bookmarks file of up to 16 MB."
+                        :@"Choose a readable UTF-8 export of up to 4 MB.");
         return;
     }
     NSMutableDictionary *request=[@{@"op":operation,field:text,@"preview":@YES} mutableCopy];
@@ -148,10 +148,10 @@ static void importBookmarks(BOOL chrome) {
     choice.messageText=chrome?@"Import Chrome bookmarks":@"Import Arc tabs and folders";
     choice.informativeText=chrome?
         @"Review Chrome bookmarks on this Mac or choose an HTML export. Passwords and cookies are imported separately.":
-        @"Review Arc’s sidebar on this Mac or choose a Markdown export. Passwords and cookies are imported separately.";
+        @"This Mac reads Arc’s current sidebar. Choose File… lets you review a backup or Markdown export. Import passwords and cookies separately.";
     NSButton *include=nil;
     if (!chrome) {
-        include=[NSButton checkboxWithTitle:@"Include bookmarks from all Arc profiles" target:nil action:nil];
+        include=[NSButton checkboxWithTitle:@"Include bookmarks from all profiles (This Mac only)" target:nil action:nil];
         include.state=NSControlStateValueOn;
         [include sizeToFit];
         choice.accessoryView=include;
@@ -177,9 +177,19 @@ static void importBookmarks(BOOL chrome) {
         reviewExport(BrowsySelectExport(open),@"import_chrome",@"html",@"From Chrome",NO);
     } else {
         open.title = @"Import Arc tabs and folders";
-        open.message = @"In Arc, choose Settings → Advanced → Export Data. Select the Markdown file here.";
-        open.allowedContentTypes = @[[UTType typeWithFilenameExtension:@"md"] ?: UTTypePlainText, UTTypePlainText];
-        reviewExport(BrowsySelectExport(open),@"import_arc",@"markdown",@"From Arc",NO);
+        open.message = @"Select StorableSidebar.json, a dated sidebar backup or an Arc Markdown export. Only the selected file will be imported.";
+        open.allowedContentTypes = @[[UTType typeWithFilenameExtension:@"md"] ?: UTTypePlainText, UTTypePlainText, UTTypeJSON];
+        // Arc keeps dated snapshots in the normally hidden Library directory.
+        NSURL *directory=BrowsyLocalSource(NO).URLByDeletingLastPathComponent;
+        struct stat entry;
+        if (directory.isFileURL && lstat(directory.fileSystemRepresentation,&entry)==0 && S_ISDIR(entry.st_mode))
+            open.directoryURL=directory;
+        NSURL *file=BrowsySelectExport(open);
+        // A chosen backup does not authorize reading neighboring profiles.
+        if ([file.pathExtension.lowercaseString isEqual:@"json"])
+            reviewExport(file,@"import_arc_sidebar",@"json",@"From Arc",NO);
+        else
+            reviewExport(file,@"import_arc",@"markdown",@"From Arc",NO);
     }
 }
 

@@ -66,6 +66,16 @@ try {
   }
   await symlink(join(chromeRoot,'Default'),join(arcProfiles,'Profile 3'));
   const arcTab=(id,savedTitle,savedURL)=>[id,{id,data:{tab:{savedTitle,savedURL}}}];
+  // Selecting this backup must ignore the sibling User Data directory.
+  const backup=join(directory,'StorableSidebar.2026-01-02-03-04-05-006.JSON');
+  const snapshot=JSON.stringify({sidebar:{containers:[{global:{}},{
+    spaces:['archive',{id:'archive',title:'Recovery',newContainerIDs:[{unpinned:{}},'tabs']}],
+    items:[
+      'tabs',{id:'tabs',data:{itemContainer:{}},childrenIds:['note']},
+      ...arcTab('note','Recovered note',origin+'arc-backup')
+    ]
+  }]}});
+  await writeFile(backup,snapshot,{flag:'wx',mode:0o600});
   await writeFile(sidebar,JSON.stringify({
     sidebar:{containers:[{global:{}},{
       spaces:['work',{id:'work',title:'Development',newContainerIDs:[{pinned:{}},'pin-root']}],
@@ -108,6 +118,8 @@ try {
     if (phase) {
       await rm(phase===1?exported:bookmarks);
       if (phase===2) {
+        assert.equal(await readFile(backup,'utf8'),snapshot);
+        await rm(backup);
         await rm(sidebar);
         await rm(arcProfiles,{recursive:true});
         await rm(chromeRoot,{recursive:true});
@@ -170,6 +182,11 @@ try {
   assert.equal(shelf.entries.filter(item=>item.url===origin).length,1);
   assert.ok(!named('Ignored') && !named('Repeated link'));
   assert.equal(arcRequests,0,'import opened an Arc tab');
+  assert.equal(named('Recovery').parent,named('From Arc').id);
+  assert.equal(named('Recovery').collapsed,true);
+  assert.equal(named('Open tabs').parent,named('Recovery').id);
+  assert.equal(named('Recovered note').parent,named('Open tabs').id);
+  assert.equal(named('Recovered note').url,origin+'arc-backup');
   assert.equal(named('Development').parent,named('From Arc').id);
   assert.equal(named('Pinned').parent,named('Development').id);
   assert.equal(named('API reference').parent,named('Pinned').id);
