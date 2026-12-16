@@ -40,7 +40,7 @@ static BOOL panelCheck(void) {
         if ([element isKindOfClass:NSButton.class]) {
             NSButton *button=(NSButton *)element;
             if ([button.title isEqual:@"Done"]) done=button;
-            else if (button.enabled && [@[@"Ask macOS…",@"System Settings…",@"Site Settings…"] containsObject:button.title]) actions++;
+            else if (button.enabled && [@[@"Ask macOS…",@"System Settings…",@"Site Settings…",@"Check Again"] containsObject:button.title]) actions++;
         }
         if ([element isKindOfClass:NSTextField.class] && [element.identifier hasSuffix:@"Status"] &&
             ((NSTextField *)element).stringValue.length) statuses++;

@@ -67,7 +67,7 @@ async function selectInputs(origin) {
 async function playInputs() {
   const video=document.querySelector('video');
   const stream=await navigator.mediaDevices.getUserMedia(window.inputs);
-  let timer,reader;
+  let timer,reader,sender,receiver,stage='starting media';
   try {
     const [mic]=stream.getAudioTracks(),[camera]=stream.getVideoTracks();
     if(stream.getTracks().length!==2 || !mic || !camera)throw Error('Missing media tracks');
@@ -78,8 +78,6 @@ async function playInputs() {
     // Decode only the camera track in the muted element. Drain the synthetic
     // microphone directly into memory without an audio destination.
     video.muted=true;
-    video.srcObject=new MediaStream([camera]);
-    reader=new MediaStreamTrackProcessor({track:mic}).readable.getReader();
     const audio=async()=>{
       const {value}=await reader.read();
       if(!value)throw Error('Microphone ended before producing samples');
@@ -90,16 +88,78 @@ async function playInputs() {
     };
     const frame=()=>new Promise(done=>video.requestVideoFrameCallback((_,info)=>done(info.mediaTime)));
     const check=async()=>{
+      video.srcObject=new MediaStream([camera]);
+      reader=new MediaStreamTrackProcessor({track:mic}).readable.getReader();
       await video.play();
       const [a,v]=await Promise.all([audio(),frame()]);
       const [b,w]=await Promise.all([audio(),frame()]);
       if(!(b>a && w>v && video.videoWidth && video.videoHeight))throw Error('Media did not advance');
     };
-    await Promise.race([check(),new Promise((_,reject)=>{
-      timer=setTimeout(()=>reject(Error('Timed out waiting for synthetic frames')),6000);
+    const call=async()=>{
+      stage='reading local tracks';
+      await check();
+      stage='creating local peers';
+      // Both endpoints live in this page. Exchange only their own complete
+      // descriptions, with no signaling service, STUN server or TURN relay.
+      const local={iceServers:[],bundlePolicy:'max-bundle'};
+      sender=new RTCPeerConnection(local);
+      receiver=new RTCPeerConnection(local);
+      for(const track of stream.getTracks())sender.addTrack(track,stream);
+      for(const [from,to] of [[sender,receiver],[receiver,sender]]) {
+        stage=from===sender?'gathering sender candidates':'gathering receiver candidates';
+        await from.setLocalDescription();
+        if(from.iceGatheringState!=='complete')await new Promise(done=>{
+          from.onicegatheringstatechange=()=>{if(from.iceGatheringState==='complete')done();};
+        });
+        const description=from.localDescription;
+        const candidates=description.sdp.match(/^a=candidate:.*$/gm);
+        if(!candidates?.every(line=>/\btyp host\b/.test(line)))
+          throw Error('Expected only local ICE candidates');
+        stage=from===sender?'setting offer':'setting answer';
+        await to.setRemoteDescription(description);
+      }
+      stage='releasing local reader';
+      await reader.cancel();
+      stage='decoding peer audio and video';
+      const received=new MediaStream(receiver.getReceivers().map(r=>r.track));
+      // Attach both received tracks to the muted player. The audio decoder
+      // needs a playout sink even when we only inspect its counters.
+      if(!received.getAudioTracks()[0] || !received.getVideoTracks()[0])
+        throw Error('Missing received media tracks');
+      video.srcObject=received;
+      stage='starting the muted remote stream';
+      await video.play();
+      stage='waiting for two decoded peer video frames';
+      const first=await frame();
+      if(!(await frame()>first && video.videoWidth && video.videoHeight))
+        throw Error('Remote video did not advance');
+      // Check two readouts after playback starts. Concealed samples by
+      // themselves cannot pass, and neither can a single frozen frame.
+      let initial;
+      for(let i=0;i<24;i++) {
+        const inbound=[...(await receiver.getStats()).values()].filter(s=>
+          s.type==='inbound-rtp' && s.packetsReceived>0 && s.bytesReceived>0);
+        const a=inbound.find(s=>s.kind==='audio'),v=inbound.find(s=>s.kind==='video');
+        const samples=(a?.totalSamplesReceived??0)-(a?.concealedSamples??0),frames=v?.framesDecoded??0;
+        stage='checking incoming WebRTC samples '+samples+' and frames '+frames;
+        if(samples>0 && frames>0) {
+          initial??={samples,frames};
+          if(samples>initial.samples && frames>initial.frames)return;
+        }
+        await new Promise(done=>setTimeout(done,100));
+      }
+      throw Error('No progress '+stage);
+    };
+    await Promise.race([call(),new Promise((_,reject)=>{
+      timer=setTimeout(()=>{
+        const describe=p=>p?[p.connectionState,p.iceConnectionState,p.iceGatheringState].join('/'):'n/a';
+        reject(Error('Timed out '+stage+', sender '+describe(sender)+', receiver '+describe(receiver)));
+      },8000);
     })]);
   } finally {
     clearTimeout(timer);
+    sender?.close();
+    receiver?.close();
     stream.getTracks().forEach(track=>track.stop());
     video.srcObject=null;
     await reader?.cancel();
@@ -139,7 +199,7 @@ await fixture(site(),origin=>fixture(site(),other=>withProfile(async({start,dire
     assert.deepEqual(await states(tab),['granted','granted']);
     await tab.evaluate('('+selectInputs+')('+JSON.stringify(origin)+')');
     assert.equal(await tab.evaluate('('+playInputs+')()'),true);
-    log('Named synthetic camera and microphone delivered frames and stopped. Screen sharing API is present.');
+    log('Synthetic camera and microphone frames arrived locally and over a same-page WebRTC call. Both inputs stopped. Screen sharing API is present.');
     for(const name of ['camera','microphone'])await set(name,'denied');
     assert.deepEqual(await states(tab),['denied','denied']);
     for(const kind of ['audio','video'])
@@ -221,3 +281,70 @@ await fixture(site(),origin=>withProfile(async({start,directory})=>{
   await check();
   log('Camera and microphone controls changed independently. Block and Ask both survived restart.');
 }));
+
+// Check a saved block separately from the global Ask and Block defaults.
+async function checkSite(tab,origin,expected) {
+  if(await tab.evaluate('location.origin')!==origin)await visit(tab,origin);
+  await until(async()=>{
+    const actual=await states(tab);
+    assert.deepEqual(actual,expected,'Camera and microphone at '+origin);
+    return true;
+  },'effective site permissions',3000);
+}
+
+// Use the visible dropdown for this exact origin, including its port. The
+// default option removes the exception and restores the browser's Ask rule.
+function permission(origin,category,root=document) {
+  for(const el of root.querySelectorAll('*')) {
+    if(!el.shadowRoot)continue;
+    if(el.localName==='site-details-permission' && el.category===category && el.site?.origin &&
+       new URL(el.site.origin).origin===origin) {
+      const select=el.shadowRoot.querySelector('select#permission');
+      if(select?.checkVisibility() && !select.disabled)return select;
+    }
+    const match=permission(origin,category,el.shadowRoot);
+    if(match)return match;
+  }
+}
+
+async function chooseSite(tab,origin,category,choice) {
+  const url='chrome://settings/content/siteDetails?site='+encodeURIComponent(origin);
+  assert.equal((await tab.send('Page.navigate',{url})).errorText,undefined);
+  const control='('+permission+')('+JSON.stringify(origin)+','+JSON.stringify(category)+')';
+  const before=choice==='block'?'default':'block';
+  await until(()=>tab.evaluate(control+'?.value==="'+before+'"'),category+' site rule '+before);
+  assert.equal(await tab.evaluate(`(()=>{
+    const select=${control};
+    select.value="${choice}";
+    if(select.value!=="${choice}")return false;
+    select.dispatchEvent(new Event("change",{bubbles:true}));
+    return true;
+  })()`),true);
+}
+
+await fixture(site(),origin=>fixture(site(),other=>withProfile(async({start,directory})=>{
+  const url=origin+'/',expected=['prompt','prompt'];
+  for(const choice of ['block','default',null]) {
+    const app=await start({url,signal:AbortSignal.timeout(35000)});
+    const browser=await DevTools.connect(app.debug.webSocketDebuggerUrl);
+    let tab;
+    try {
+      await verifyHelper(browser,directory,url);
+      tab=await app.page(t=>t.url===url && t.title==='Synthetic media');
+      await focus(tab);
+      await checkSite(tab,origin,expected);
+      if(choice) {
+        for(const [index,category] of ['media-stream-camera','media-stream-mic'].entries()) {
+          await chooseSite(tab,origin,category,choice);
+          expected[index]=choice==='block'?'denied':'prompt';
+          await checkSite(tab,origin,expected);
+        }
+      }
+      await checkSite(tab,other,['prompt','prompt']);
+    } finally {
+      tab?.close();
+      browser.close();
+    }
+  }
+  log('Camera and microphone blocks and resets to Ask survived restarts for just one loopback origin.');
+})));

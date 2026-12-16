@@ -9,6 +9,7 @@
 @public
     BrowsyMediaStatus statuses[3];
     NSInteger requests[3],checks[3];
+    NSUInteger microphones;
 }
 @property(copy) dispatch_block_t respond;
 @property(copy) void (^finishCamera)(NSUInteger);
@@ -27,7 +28,7 @@
 - (void)countDevices:(BrowsyMediaKind)kind completion:(void (^)(NSUInteger))completion {
     checks[kind]++;
     if (kind==BrowsyCamera) self.finishCamera=completion;
-    else completion(0);
+    else completion(microphones);
 }
 - (BOOL)openSystemSettings:(NSURL *)url {
     self.opened=url;
@@ -135,15 +136,37 @@ NSString *BrowsyCheckMediaPanel(NSMenu *app,NSData *(^render)(NSView *)) {
         mac->checks[2] || site || !validLayout(body))
         return @"Missing device, permission or presentation state";
     NSString *output=NSProcessInfo.processInfo.environment[@"BROWSY_UI_IMAGES"];
-    if (output.length) {
-        for (NSString *appearance in @[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]) {
-            body.appearance=[NSAppearance appearanceNamed:appearance];
-            [body layoutSubtreeIfNeeded];
+    for (NSString *appearance in @[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]) {
+        body.appearance=[NSAppearance appearanceNamed:appearance];
+        [body layoutSubtreeIfNeeded];
+        __block int readable=0;
+        [body.effectiveAppearance performAsCurrentDrawingAppearance:^{
+            BOOL dark=[appearance isEqual:NSAppearanceNameDarkAqua];
+            for (NSTextField *text in body.subviews) {
+                if (![text isKindOfClass:NSTextField.class] || text.font.pointSize!=12) continue;
+                NSColor *color=[text.textColor colorUsingColorSpace:NSColorSpace.genericGrayColorSpace];
+                if (color.alphaComponent>=0.70 && (dark?color.whiteComponent>0.9:color.whiteComponent<0.1)) readable++;
+            }
+        }];
+        if (readable!=4) return [@"Unreadable input status or help text in " stringByAppendingString:appearance];
+        if (output.length) {
             NSString *name=[NSString stringWithFormat:@"media-%@.png",appearance];
             if (![render(body) writeToFile:[output stringByAppendingPathComponent:name] atomically:YES])
                 return @"Could not render the synthetic permissions panel";
         }
     }
+    if (![mic.title isEqual:@"Check Again"]) return @"A missing microphone needs a recheck";
+    NSInteger lastCount=mac->checks[1];
+    mac->microphones=1;
+    if (!press(mic) || site || mac->requests[1]!=1 || mac->checks[1]!=lastCount+1 ||
+        ![status(body,@"microphoneStatus") containsString:@"1 microphone detected"] ||
+        ![mic.title isEqual:@"Site Settings…"]) return @"The reconnected microphone did not recover";
+    mac.finishCamera(0);
+    if (![camera.title isEqual:@"Check Again"] || !press(camera) || camera.enabled || site || mac->requests[0]!=1)
+        return @"Camera recheck opened settings, requested permission or remained active during discovery";
+    mac.finishCamera(1);
+    if (![camera.title isEqual:@"Site Settings…"] || !camera.enabled || !validLayout(body))
+        return @"Reconnected camera did not restore site settings";
     if (!press(mic) || ![site isEqual:@"chrome://settings/content/microphone"] || NSApp.active)
         return @"An authorized input did not open its site settings";
     return nil;

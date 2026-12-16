@@ -77,12 +77,21 @@ void BrowsyShowMediaPermissions(void (^showPage)(NSString *)) {
     BrowsyMediaStatus _shown[3];
     NSUInteger _revision;
     BOOL _waiting, _askedScreen;
+    BOOL _missing[2];
+}
+
+// Applying alpha directly to labelColor freezes the current appearance.
+static NSColor *detailColor(void) {
+    return [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
+        NSString *style=[appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]];
+        return [NSColor colorWithWhite:[style isEqual:NSAppearanceNameDarkAqua]?1:0 alpha:0.72];
+    }];
 }
 
 static NSTextField *label(NSView *parent,NSString *text,NSRect frame,BOOL detail) {
     NSTextField *view=[NSTextField labelWithString:text];
     view.font=[NSFont systemFontOfSize:detail?12:13 weight:detail?NSFontWeightRegular:NSFontWeightMedium];
-    if (detail) view.textColor=[NSColor.labelColor colorWithAlphaComponent:0.70];
+    if (detail) view.textColor=detailColor();
     view.frame=frame;
     [parent addSubview:view];
     return view;
@@ -119,10 +128,10 @@ static NSTextField *label(NSView *parent,NSString *text,NSRect frame,BOOL detail
         [body addSubview:line];
     }
     NSTextField *note=[NSTextField wrappingLabelWithString:
-        @"Sites still need permission. You can share a tab without screen recording. After a change, reload the site or reopen Browsy."];
+        @"Reconnect any missing device. In Site Settings, clear a block for the site and reload it. You can share a tab without screen recording."];
     note.frame=NSMakeRect(22,48,406,47);
     note.font=[NSFont systemFontOfSize:12];
-    note.textColor=[NSColor.labelColor colorWithAlphaComponent:0.70];
+    note.textColor=detailColor();
     [body addSubview:note];
     NSButton *done=[NSButton buttonWithTitle:@"Done" target:self action:@selector(close)];
     done.frame=NSMakeRect(346,13,85,32);
@@ -168,7 +177,8 @@ static NSTextField *label(NSView *parent,NSString *text,NSRect frame,BOOL detail
             else
                 [self describe:kind status:@"Screen recording not enabled" button:@"Ask macOS…"];
         } else if (status==BrowsyAllowed) {
-            [self describe:kind status:@"Allowed · Checking input…" button:@"Site Settings…"];
+            [self describe:kind status:@"Allowed · Checking input…" button:_missing[kind]?@"Check Again":@"Site Settings…"];
+            if (_missing[kind]) _action[kind].enabled=NO;
             __weak BrowsyMediaPanel *panel=self;
             [_access countDevices:kind completion:^(NSUInteger count) {
                 BrowsyMediaPanel *owner=panel;
@@ -177,7 +187,8 @@ static NSTextField *label(NSView *parent,NSString *text,NSRect frame,BOOL detail
                 NSString *detail=count ?
                     [NSString stringWithFormat:@"Allowed · %lu %@%@ detected",(unsigned long)count,device,count==1?@"":@"s"] :
                     [NSString stringWithFormat:@"Allowed · No %@ detected",device];
-                [owner describe:kind status:detail button:@"Site Settings…"];
+                owner->_missing[kind]=!count;
+                [owner describe:kind status:detail button:count?@"Site Settings…":@"Check Again"];
             }];
         } else if (status==BrowsyCanAsk) {
             [self describe:kind status:@"Not requested" button:@"Ask macOS…"];
@@ -209,6 +220,10 @@ static NSTextField *label(NSView *parent,NSString *text,NSRect frame,BOOL detail
             [owner refresh];
         }];
     } else if (kind!=BrowsyScreen && status==BrowsyAllowed) {
+        if (_missing[kind]) {
+            [self refresh];
+            return;
+        }
         void (^showPage)(NSString *)=_showPage;
         [self close];
         showPage(kind==BrowsyCamera ? @"chrome://settings/content/camera" : @"chrome://settings/content/microphone");
