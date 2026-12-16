@@ -145,36 +145,37 @@ Download the `desktop-report` artifact for all six rounds. To repeat verificatio
 
 ### Four tabs in the desktop apps
 
-We repeated the [four-tab task](comparison-tabs.json) with the published 0.1.8 download in six more Apple silicon sessions with macOS 15.8.3, Chrome 159.0.8154.108 and Safari 27.2. All 18 trials preserved the four pages through the 30-second pause and completed 144 more edits. The table shows per-browser medians. Idle CPU measures the share of one core during the pause. Total CPU includes the initial work, pause and resumed editing.
+We repeated the [four-tab task](comparison-tabs.json) with the published 0.1.9 download in six more Apple silicon sessions with macOS 15.8.3, Chrome 159.0.8154.108 and Safari 27.2. All 18 trials preserved the four pages through the 30-second pause and completed 144 more edits. The table shows per-browser medians. Idle CPU measures the share of one core during the pause. Total CPU includes the initial work, pause and resumed editing.
 
 | App | Active memory | Idle memory | Idle CPU | Resumed memory | Total CPU time |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Browsy 0.1.8 | 392.9 MiB | 347.2 MiB | 3.19% | 381.7 MiB | 10.55 s |
-| Chrome 159 | 484.2 MiB | 507.3 MiB | 6.17% | 403.4 MiB | 11.86 s |
-| Safari 27.2 | 290.8 MiB | 365.0 MiB | 0.81% | 380.4 MiB | 13.12 s |
+| Browsy 0.1.9 | 392.8 MiB | 347.3 MiB | 2.95% | 384.2 MiB | 10.16 s |
+| Chrome 159 | 480.7 MiB | 510.2 MiB | 6.33% | 414.1 MiB | 12.12 s |
+| Safari 27.2 | 296.1 MiB | 368.8 MiB | 0.67% | 389.8 MiB | 14.88 s |
 
-Browsy used less memory during the pause than Chrome in all six sessions and less total CPU time in five. The median paired differences were **31% less memory during the pause and 12% less CPU time for the full task**. Each percentage compares apps in the same session, then takes the median of the six changes.
+Browsy used less memory than Chrome during the pause in all six sessions and less CPU time for the full task in five. The median paired differences were **32% less memory during the pause and 16% less total CPU time**. We compared the apps within each session, then took the median of the six percentage changes.
 
-During the first 312 actions, Browsy used 19% less memory and 3% less CPU time than Chrome. It took 3% longer. Browsy used less CPU time in three of the six active phases. Its CPU savings were more consistent during the pause (45% less in the paired comparison) and after editing resumed (17% less).
+During the first 312 actions, Browsy used 18% less memory and 4% more CPU time than Chrome. These actions took 3% longer. Browsy used less CPU time in only two of those six active phases. It used 56% less CPU time during the pause and 32% less when editing resumed.
 
-At the 30-second mark, median memory was 345.8 MiB for Browsy, 361.7 MiB for Chrome and 357.9 MiB for Safari. The paired gap with Chrome narrowed to 4%. That last reading captures a single moment in each session. The 31% result uses the median of all readings during the pause.
+At 30 seconds, median memory was 346.7 MiB for Browsy, 367.2 MiB for Chrome and 363.9 MiB for Safari. The paired gap with Chrome narrowed to 5%. This last reading captures one moment in each session. The 32% result uses the median of all readings during the pause.
 
-Compared with Safari, Browsy used 4% less memory during the pause and 14% less total CPU time. Safari used the least CPU during the pause in every round. During the initial work Browsy used 35% more memory than Safari.
+Compared with Safari, Browsy used 5% less memory during the pause and 33% less total CPU time. Safari used the least CPU during the pause in every round. During the initial actions Browsy used 33% more memory than Safari.
 
-The [desktop comparison](https://github.com/josancamon19/browsy-releases/actions/runs/49772918340) used the first complete session in each of the six browser orders. We ran the [same sampler](https://github.com/josancamon19/browsy-releases/tree/0c37c0d48629a77ce12179b3d9394bf85336192c) as in the TypeScript test. The sampler rejected 4 sessions. A reading took at least 120 ms in 1 of them. In the other 3, the sampler could not confirm the browser executable on the first reading. We discarded every result from each incomplete session and repeated the entire order on a fresh Mac.
+The [desktop comparison](https://github.com/josancamon19/browsy-releases/actions/runs/49793538422) used the first complete session in each of the six browser orders. We ran the [same sampler](https://github.com/josancamon19/browsy-releases/tree/9f82d0655905805af6305824cd78039fdcd178b5) as in the TypeScript test. We discarded six incomplete sessions and repeated each affected order on a fresh Mac. At least one reading took 120 ms or more in each rejected session.
 
 <details>
 <summary>Review the rejected sessions by browser order</summary>
 
 | Order | Rejected attempts |
 | ---: | --- |
-| 1 | [1 · Browsy identity](https://github.com/josancamon19/browsy-releases/actions/runs/49772918340/job/153335995988), [2 · Browsy identity](https://github.com/josancamon19/browsy-releases/actions/runs/49772918340/job/153352714161) |
-| 2 | [1 · 120 ms limit](https://github.com/josancamon19/browsy-releases/actions/runs/49772918340/job/153335996634) |
-| 5 | [1 · Browsy identity](https://github.com/josancamon19/browsy-releases/actions/runs/49772918340/job/153335996410) |
+| 1 | [1 · 120 ms limit](https://github.com/josancamon19/browsy-releases/actions/runs/49793538422/job/153406991742) |
+| 2 | [1 · 120 ms limit](https://github.com/josancamon19/browsy-releases/actions/runs/49793538422/job/153406991148) |
+| 5 | [1 · 120 ms limit](https://github.com/josancamon19/browsy-releases/actions/runs/49793538422/job/153406991728) |
+| 6 | [1 · 120 ms limit](https://github.com/josancamon19/browsy-releases/actions/runs/49793538422/job/153406991738), [2 · 120 ms limit](https://github.com/josancamon19/browsy-releases/actions/runs/49793538422/job/153423623099), [3 · 120 ms limit](https://github.com/josancamon19/browsy-releases/actions/runs/49793538422/job/153435386453) |
 
 </details>
 
-The [0.1.7](comparison-017-tabs.json), [0.1.6](comparison-016-tabs.json) and [0.1.5](comparison-015-tabs.json) results use the same four-tab task.
+The [0.1.8](comparison-018-tabs.json), [0.1.7](comparison-017-tabs.json), [0.1.6](comparison-016-tabs.json) and [0.1.5](comparison-015-tabs.json) results use the same four-tab task.
 
 Select `tabs` in the same workflow. It tests the installed Browsy release, Chrome and Safari on separate fresh sessions from the TypeScript comparison. Leave **Check one round** off for results. Enabling that option runs the first order for diagnostics only, without producing a report.
 

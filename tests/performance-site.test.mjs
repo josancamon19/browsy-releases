@@ -218,8 +218,42 @@ test('the archived 0.1.6 four-tab results retain phase boundaries and paired tot
   assert.throws(()=>desktopTabsCopy({...report,rounds:report.rounds.slice(0,5)}));
 });
 
-test('the 0.1.8 four-tab results preserve the phase boundaries and paired totals',async()=>{
+test('the 0.1.9 four-tab results preserve the phase boundaries and paired totals',async()=>{
   const report=JSON.parse(await readFile('docs/comparison-tabs.json','utf8'));
+  assert.equal(report.versions.Browsy,'0.1.9');
+  assert.equal(report.browsyDmgSha256,'b98ffcc0efbf9c135ed05f3ab88c9df73bb5fdd0f90cc82e160d225d44ea7b43');
+  assert.equal(report.rounds.length,6);
+  const {medians,chrome,safari}=desktopTabsMetrics(report);
+  assert.deepEqual(medians.map(r=>[r.name,r.activeMemory.toFixed(1),r.memory.toFixed(1),r.idleCore.toFixed(2),
+    r.endMemory.toFixed(1),r.resumedMemory.toFixed(1),(r.cpu/1000).toFixed(2)]),[
+    ['Browsy','392.8','347.3','2.95','346.7','384.2','10.16'],
+    ['Chrome 159','480.7','510.2','6.33','367.2','414.1','12.12'],
+    ['Safari 27.2','296.1','368.8','0.67','363.9','389.8','14.88'],
+  ]);
+  assert.deepEqual(chrome.memory,{wins:6,percent:32});
+  assert.deepEqual(chrome.endMemory,{wins:5,percent:5});
+  assert.deepEqual(chrome.activeCPU,{wins:2,percent:-4});
+  assert.deepEqual(chrome.idleCPU,{wins:6,percent:56});
+  assert.deepEqual(chrome.resumedCPU,{wins:5,percent:32});
+  assert.deepEqual(chrome.cpu,{wins:5,percent:16});
+  assert.deepEqual(safari.memory,{wins:6,percent:5});
+  assert.deepEqual(safari.endMemory,{wins:6,percent:5});
+  assert.deepEqual(safari.activeCPU,{wins:6,percent:43});
+  assert.deepEqual(safari.idleCPU,{wins:0,percent:-379});
+  assert.deepEqual(safari.resumedCPU,{wins:5,percent:20});
+  assert.deepEqual(safari.cpu,{wins:5,percent:33});
+  const copy=desktopTabsCopy(report);
+  assert.equal(copy.TABS_END_DELTA,'5% less memory than Chrome');
+  assert.equal(copy.TABS_MEMORY_DELTA,'32% less memory');
+  assert.equal(copy.TABS_CPU_DELTA,'16% less CPU time');
+  assert.equal(copy.TABS_SAFARI_MEMORY,'5% less memory');
+  assert.equal(copy.TABS_SAFARI_CPU,'33% less CPU time');
+  assert.equal(copy.TABS_ACTIVE_CPU,'4% more CPU time');
+  assert.equal(copy.TABS_IDLE_LEADER,'Safari had the lowest median CPU use during the pause.');
+});
+
+test('the archived 0.1.8 four-tab results retain phase boundaries and paired totals',async()=>{
+  const report=JSON.parse(await readFile('docs/comparison-018-tabs.json','utf8'));
   assert.equal(report.versions.Browsy,'0.1.8');
   assert.equal(report.browsyDmgSha256,'16034ac93fb942f31254dd37e0803f9001c1f551a593fe4d50dd727365919d66');
   assert.equal(report.rounds.length,6);

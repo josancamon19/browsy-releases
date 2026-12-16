@@ -11,6 +11,7 @@ if browsy_is_desktop_app "$browsy_system_app"; then
     echo "Browsy is installed at $browsy_system_app. This installer writes only to $destination/Browsy.app." >&2
     echo 'The ./browsy launcher will prefer the home copy.' >&2
 fi
+browsy_warn_other_copies "$destination/Browsy.app" >&2
 mkdir -p "$destination"
 stage=$(mktemp -d "$destination/.browsy.XXXXXXXX")
 bundle="$stage/Browsy.app"

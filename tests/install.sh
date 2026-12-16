@@ -123,6 +123,23 @@ holder=$!
 read -r ready <"$scratch/ready"
 [[ "$ready" == ready ]] || mismatch "$LINENO"
 [[ "$(launcher_status)" == *"installed app is in use."* ]] || mismatch "$LINENO"
+# Treat our running stand-in as the system copy. A helper, an unrelated
+# folder or a symlink into that copy must not produce another warning.
+report=$(
+    source scripts/app-status.sh
+    browsy_system_app="$dest"
+    HOME="$scratch/other home"
+    helper="$HOME/Applications/.browsy.ABC12345/Browsy.app/Contents"
+    mkdir -p "$helper/MacOS" "$HOME/Applications/.browsy.Linked01"
+    cp "$dest/Contents/Info.plist" "$helper/Info.plist"
+    plutil -replace CFBundleIdentifier -string com.browsy.desktop.agent "$helper/Info.plist"
+    ln "$program" "$helper/MacOS/Browsy"
+    ln -s "$dest" "$HOME/Applications/.browsy.Linked01/Browsy.app"
+    ln -s "$dest/.." "$HOME/Applications/.browsy.Linked02"
+    browsy_warn_other_copies "$PWD/dist/Browsy.app"
+)
+[[ "$report" == *"Another copy of Browsy is in use at $dest."* && "$report" != *".browsy."* ]] || mismatch "$LINENO"
+echo '✓ Reported a separate running system copy and skipped helper and symlink lookalikes'
 # Simulate the previous release still running without starting a browser.
 old="$scratch/Applications/JBrowse.app/Contents"
 mkdir -p "$old/MacOS"
@@ -204,14 +221,39 @@ EOF
     [[ ${#retained[@]} == 1 && "${retained[0]}/Contents/MacOS/Browsy" -ef "$scratch/standin" ]] || mismatch "$LINENO"
     grep -Fq "Kept the previous copy at ${retained[0]}" "$scratch/late.log" || mismatch "$LINENO"
     if [[ "$outcome" == running ]]; then
+        warning="Another copy of Browsy is in use at ${retained[0]}."
+    else
+        warning="Could not check whether another copy of Browsy is in use at ${retained[0]}."
+        cat > "$scratch/shims/lsof" <<'EOF'
+#!/bin/bash
+[[ "${!#}" != "$HOME/Applications"/.browsy.*/Browsy.app/Contents/MacOS/Browsy ]] || exit 2
+exec /usr/sbin/lsof "$@"
+EOF
+        chmod 700 "$scratch/shims/lsof"
+    fi
+    report=$(launcher_status)
+    [[ "$report" == *"executables match."* && "$report" == *"$warning"* ]] || mismatch "$LINENO"
+    # An identical retry should still succeed and preserve both copies.
+    current=$(stat -f %i "$dest")
+    "$installer" >"$scratch/retry.log" 2>"$scratch/retry.err"
+    grep -Fq "$warning" "$scratch/retry.err"
+    grep -Fq "$dest is already up to date." "$scratch/retry.log"
+    [[ "$(stat -f %i "$dest")" == "$current" && "${retained[0]}/Contents/MacOS/Browsy" -ef "$scratch/standin" ]] ||
+        mismatch "$LINENO"
+    if [[ "$outcome" == running ]]; then
         kill -0 "$holder" || mismatch "$LINENO"
         stop_holder
+    else
+        rm "$scratch/shims/lsof"
     fi
+    report=$(launcher_status)
+    [[ "$report" != *"${retained[0]}"* ]] || mismatch "$LINENO"
     # Restore the stand-in for the next case, after the late process exits.
     mv "$dest" "$scratch/after-$outcome.app"
     mv "${retained[0]}" "$dest"
 done
 echo '✓ Preserved the previous bundle on a late launch or uncertain process check after the swap'
+echo '✓ Status and installer retries warned about retained copies until idle'
 # An open writer must still block an update, even alongside a reader.
 exec 4<>"$program"
 [[ "$(launcher_status)" == *"installed app is in use."* ]] || mismatch "$LINENO"

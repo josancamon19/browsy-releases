@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Browsy",
   "description": "A local new tab page and import tools for Browsy.",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu+osLcZTpqhzBbXqd7SBr5zm0HWemAw2em2puidrIZFCl6rpT9SSgtZDdLF5BLNoakf1bP41EPpQRBfj6DNbGVz3sg1J5rInalov1f5HwqJiz4ijKn62ImY7kC5Zb//r4qaxkoklTZsonINs1v86twFoRznzyRIEWwfT8lE+ewPHqZ8kAvNJ4r/4pby0ENXIrwpH1mdP5ToGuQsxlIxqnZXI6ZJO91AInbYohcWor6GGSx4RmeKHwq1xy/M93TtVNO76yZYIMnJ6bo/e5Nm9Cb8or2vgYN5+9c+MMYlsq2eWekJAW0BYKZvHDtAf5AUgY17duBiyo4ODoGQgt+NOVwIDAQAB",
   "permissions": ["declarativeNetRequest"],
   "optional_permissions": ["cookies"],

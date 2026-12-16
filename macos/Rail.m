@@ -448,7 +448,13 @@ static id<BrowsyTab> projectForHome(NSString *home, id<BrowsyWindow> win, NSArra
         candidate=page[@"tab"];
     }
     id<BrowsyTab> tab=candidate ? BrowsyFindTab(win,candidate) : nil;
-    return [tab.URL hasPrefix:home] ? tab : nil;
+    NSString *address=tab.URL;
+    if (![address hasPrefix:home]) return nil;
+    if ([address isEqual:home]) return tab;
+    // A duplicate can look unclaimed when the first copy fills a saved row.
+    // Check just this candidate, including links inside closed folders.
+    NSDictionary *match=BrowsyRequest(@{@"op":@"is_saved",@"url":address});
+    return [match[@"saved"] isEqual:@NO] ? tab : nil;
 }
 
 // Use the same navigation, duplicate handling and saved binding for the
@@ -606,10 +612,13 @@ static void configureRow(BrowsyRow *button,NSString *kind,NSString *name,NSStrin
         break;
     }
 }
-- (BOOL)selectionInView {
+- (BOOL)shouldFollowSelection {
     for (BrowsyRow *row in _buttons) {
-        if ([row.item[@"active"] boolValue])
-            return row.superview==self || NSContainsRect(_scroll.documentVisibleRect,row.frame);
+        if (![row.item[@"active"] boolValue]) continue;
+        // A fixed favorite stays visible even when the list is far below it.
+        // Keep that reading position when the header joins the scrolling list.
+        if (row.superview==self) return NSMinY(_scroll.documentVisibleRect)<=0;
+        return NSContainsRect(_scroll.documentVisibleRect,row.frame);
     }
     return NO;
 }
@@ -660,7 +669,7 @@ static void configureRow(BrowsyRow *button,NSString *kind,NSString *name,NSStrin
     // Restoring earlier tabs can also move a live row without changing
     // its ID. Follow only a selection the user hasn't scrolled away from.
     if (![_view[@"selected_item"] isEqual:next[@"selected_item"]] ||
-        ([_view[@"tabs"] count]!=[next[@"tabs"] count] && [self selectionInView])) _lastActive=nil;
+        ([_view[@"tabs"] count]!=[next[@"tabs"] count] && [self shouldFollowSelection])) _lastActive=nil;
     _view=next; _windows=windows;
     [self rebuild];
 }
@@ -684,7 +693,7 @@ static void configureRow(BrowsyRow *button,NSString *kind,NSString *name,NSStrin
 - (void)setFrameSize:(NSSize)size {
     // Keep a visible selection in reach if the list shrinks or the tiles
     // wrap. Leave a user who scrolled away at their current reading position.
-    if (_view && !NSEqualSizes(self.bounds.size,size) && [self selectionInView]) _lastActive=nil;
+    if (_view && !NSEqualSizes(self.bounds.size,size) && [self shouldFollowSelection]) _lastActive=nil;
     [super setFrameSize:size];
     if (!_scroll) return;
     if (_view) [self rebuild];

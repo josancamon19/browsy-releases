@@ -77,6 +77,7 @@ case "${1:-}" in
         else
             echo 'Browsy has not been built or installed.'
         fi
+        browsy_warn_other_copies "$installed"
         previous="$HOME/Applications/JBrowse.app/Contents"
         if [[ -x "$previous/MacOS/JBrowse" ]] &&
            [[ "$(plutil -extract CFBundleIdentifier raw "$previous/Info.plist" 2>/dev/null)" == com.jbrowse.desktop ]]; then

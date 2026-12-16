@@ -33,3 +33,30 @@ browsy_executable_status() {
         END { print (other || !descriptors || descriptors!=readers) ? "busy" : "idle" }
     ' <<<"$files"
 }
+
+# A successful swap can leave an older process in a retained bundle. Checking
+# just the new executable misses it, even on a retry that needs no replacement.
+# An alternate copy is advisory only. The publisher guards its own destination.
+browsy_warn_other_copies() {
+    local primary="$1" directory app state binary=Contents/MacOS/Browsy
+    local copies=("$browsy_system_app")
+    if [[ ! -L "$HOME/Applications" ]]; then
+        for directory in "$HOME/Applications"/.browsy.????????; do
+            [[ ! -L "$directory" && -d "$directory" && "${directory##*/}" =~ ^\.browsy\.[A-Za-z0-9]{8}$ ]] || continue
+            copies+=("$directory/Browsy.app")
+        done
+    fi
+    for app in "${copies[@]}"; do
+        [[ "$app" != "$primary" && ! -L "$app" && ! -L "$app/Contents" &&
+           ! -L "$app/Contents/Info.plist" && ! -L "$app/Contents/MacOS" && ! -L "$app/$binary" ]] || continue
+        browsy_is_desktop_app "$app" || continue
+        if [[ -n "$primary" && "$app/$binary" -ef "$primary/$binary" ]]; then continue; fi
+        state=$(browsy_executable_status "$app/$binary" 2>/dev/null) || state=unknown
+        case "$state" in
+            idle) continue ;;
+            busy) echo "Another copy of Browsy is in use at $app." ;;
+            *) echo "Could not check whether another copy of Browsy is in use at $app." ;;
+        esac
+        echo 'Quit Browsy before opening a different copy.'
+    done
+}

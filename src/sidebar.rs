@@ -504,6 +504,9 @@ pub enum Command {
     Forget {
         window: Id,
     },
+    IsSaved {
+        url: String,
+    },
     BoundTab {
         window: Id,
         id: Id,
@@ -614,6 +617,16 @@ impl Sidebar {
             Command::Forget { window } => {
                 self.windows.remove(&window);
                 return Ok(json!({}));
+            }
+            Command::IsSaved { url } => {
+                let outline = self
+                    .outline
+                    .get_or_insert_with(|| Outline::new(&self.library));
+                let saved = outline
+                    .matching(self.library.entries(), &url)
+                    .next()
+                    .is_some();
+                return Ok(json!({"saved":saved}));
             }
             Command::BoundTab { window, id } => {
                 let tab = self.windows.get(&window).and_then(|w| w.bound.get(&id));
@@ -784,6 +797,27 @@ mod tests {
         for &url in &links {
             assert!(crate::library::page_url(url).is_err());
         }
+    }
+
+    #[test]
+    fn project_lookup_finds_saved_pages_inside_collapsed_folders_until_removed() {
+        let path = std::env::temp_dir().join(format!("browsy-project-{}.json", std::process::id()));
+        let mut model = Sidebar::open(path.clone()).unwrap();
+        let project = "http://localhost:3000/editor?file=one";
+        let folder = model.library.add(0, "Project pages", None).unwrap();
+        let id = model.library.add(folder, "Editor", Some(project)).unwrap();
+        model.library.toggle(folder).unwrap();
+        let saved = |model: &mut Sidebar, url: &str| {
+            let command = serde_json::from_value(json!({"op":"is_saved","url":url})).unwrap();
+            model.run(command).unwrap()["saved"].as_bool().unwrap()
+        };
+        assert!(saved(&mut model, project));
+        assert!(!saved(&mut model, "http://localhost:3000/editor?file=two"));
+        assert!(!path.exists());
+        assert!(model.windows.is_empty());
+        model.run(Command::Remove { id }).unwrap();
+        assert!(!saved(&mut model, project));
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

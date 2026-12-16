@@ -52,12 +52,12 @@ test('the landing page has a single direct download and shows the actual release
     assert.match(performance,/GitHub source<\/th><td>370\.7/);
     assert.match(performance,/680 × 500 work area/);
     assert.match(performance,/all 456 actions/);
-    assert.match(performance,/31% less memory during the pause and 12% less CPU time across the full task/);
-    assert.match(performance,/4% less memory during the pause and 14% less CPU time across the full task/);
+    assert.match(performance,/32% less memory during the pause and 16% less CPU time across the full task/);
+    assert.match(performance,/5% less memory during the pause and 33% less CPU time across the full task/);
     assert.match(performance,/Safari had the lowest median CPU use during the pause/);
-    assert.match(performance,/Against Chrome, Browsy used 3% less CPU time for the first 312 actions/);
-    assert.match(performance,/30 seconds, median memory was 345\.8 MiB for Browsy, 361\.7 MiB for Chrome and 357\.9 MiB for Safari/);
-    assert.match(performance,/Across six paired measurements, Browsy used 4% less memory than Chrome/);
+    assert.match(performance,/Against Chrome, Browsy used 4% more CPU time for the first 312 actions/);
+    assert.match(performance,/30 seconds, median memory was 346\.7 MiB for Browsy, 367\.2 MiB for Chrome and 363\.9 MiB for Safari/);
+    assert.match(performance,/Across six paired measurements, Browsy used 5% less memory than Chrome/);
     assert.match(performance,/Each browser order appears once in the six valid rounds/);
     assert.match(performance,/Memory in MiB before and after the pause/);
     assert.match(performance,/36 variants of the same file five times/);

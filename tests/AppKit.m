@@ -6,6 +6,7 @@
 
 static NSString *result, *url;
 static NSNumber *first, *second, *savedTab, *watchTab, *homeID;
+static NSNumber *homeParent, *projectID, *projectTab, *projectCopy;
 static NSMutableString *logText;
 static __weak NSButton *originalCode;
 static BrowsyRail *closingRail;
@@ -109,6 +110,40 @@ static NSButton *button(BrowsyRail *rail,NSString *name) {
         if ([control.title isEqualToString:name]) return control;
     }
     return nil;
+}
+
+// Give an independent sidebar a selected favorite without navigating a
+// browser tab. The shared test library already has 1,200 visible links.
+static BOOL resizeWithSelectedFavorite(void) {
+    BrowsyRail *rail=[[BrowsyRail alloc] initWithFrame:NSMakeRect(0,0,217,600)];
+    rail.windowID=@0;
+    NSDictionary *tab=@{@"tab":@1,@"name":@"Test",@"url":@"https://claude.ai/new",@"active":@YES};
+    NSDictionary *view=BrowsyRequest(@{@"op":@"view",@"window":rail.windowID,@"tabs":@[tab]});
+    if (!view[@"revision"]) return NO;
+    [rail update:view windows:@[]];
+    NSScrollView *scroll=[rail valueForKey:@"scroll"];
+    [scroll.documentView scrollPoint:NSMakePoint(0,34*600)];
+    [rail layoutSubtreeIfNeeded];
+    NSButton *pin=button(rail,@"Claude"), *anchor=button(rail,@"Page 600");
+    CGFloat position=NSMinY(scroll.documentVisibleRect);
+    CGFloat distance=NSMinY(anchor.frame)-position;
+    BOOL kept=anchor && position>0 && pin.superview==rail && [[pin valueForKey:@"item"][@"active"] boolValue];
+    [rail setFrameSize:NSMakeSize(149,345)];
+    anchor=button(rail,@"Page 600");
+    kept=kept && anchor && NSMinY(scroll.frame)==0 &&
+        NSMinY(anchor.frame)-NSMinY(scroll.documentVisibleRect)==distance;
+    [rail setFrameSize:NSMakeSize(217,600)];
+    kept=kept && NSMinY(scroll.documentVisibleRect)==position && button(rail,@"Claude").superview==rail;
+
+    // At the very top, keep the selected tile visible when it wraps onto
+    // a second line below the bottom of a particularly short viewport.
+    [scroll.documentView scrollPoint:NSZeroPoint];
+    [rail setFrameSize:NSMakeSize(149,130)];
+    pin=button(rail,@"Claude");
+    BOOL revealed=pin.superview==scroll.documentView && NSContainsRect(scroll.documentVisibleRect,pin.frame);
+    if (!kept || !revealed) [logText appendFormat:@"Selected favorite, anchor kept %d, tile revealed %d\n",kept,revealed];
+    BrowsyRequest(@{@"op":@"forget",@"window":rail.windowID});
+    return kept && revealed;
 }
 
 // Inspect the actual destinations without displaying a popup menu.
@@ -360,6 +395,15 @@ static void advance(NSString *name) {
     [logText appendFormat:@"✓ %@\n",name];
     step++;
     tries=0;
+}
+
+static BOOL keptProjectCopies(id<BrowsyWindow> win) {
+    NSString *address=[url stringByAppendingString:@"first-project"];
+    return win.tabs.count==3 && BrowsyFindWindow(second).tabs.count==7 &&
+        [BrowsyFindTab(win,projectTab).URL isEqual:address] && [BrowsyFindTab(win,projectCopy).URL isEqual:address] &&
+        [BrowsyRequest(@{@"op":@"bound_tab",@"window":first,@"id":projectID})[@"tab"] isEqual:projectTab] &&
+        [BrowsyRequest(@{@"op":@"bound_tab",@"window":first,@"id":homeID})[@"tab"]
+            isEqual:@(win.activeTab.uniqueID.longLongValue)];
 }
 
 // Send the key equivalent directly to this temporary app's main menu.
@@ -1012,6 +1056,10 @@ static void runStep(void) {
                 finish(@"Resizing pulled the list back to a tab the user scrolled away from");return;
             }
             [logText appendString:@"✓ Preserve a manual scroll through 1,200 saved links during resize\n"];
+            if (!resizeWithSelectedFavorite()) {
+                finish(@"Resizing with a selected favorite lost the reading position or hid the tile at the top");return;
+            }
+            [logText appendString:@"✓ Keep the saved list anchored when a selected favorite starts scrolling\n"];
             [scroll.documentView scrollPoint:NSZeroPoint];
             [logText appendString:@"✓ Reuse offscreen rows without stale titles, tooltips or accessibility labels\n"];
             NSButton *source=button(rail,@"Page 1");
@@ -1543,6 +1591,7 @@ static void runStep(void) {
                 if (![page[@"url"] hasSuffix:@"-project"] || [page[@"loading"] boolValue]) ready=NO;
             if (!ready) break;
             homeID=[local valueForKey:@"item"][@"id"];
+            homeParent=[local valueForKey:@"item"][@"parent"];
             clickRow(local,NO);
             advance(@"Open the shortcut with two different projects on the same server");
             break;
@@ -1730,19 +1779,90 @@ static void runStep(void) {
         case 48: {
             if (!button(rail,@"Research") || win.activeTab.uniqueID.longLongValue!=
                 [[rail valueForKey:@"view"][@"selection"] longLongValue]) break;
-            if (!homeID || [rail.view[@"favorites"] count]>=9 ||
-                !pressTabToggle(win.nativeHandle.contentView,@"Minimize Tabs")) {
-                finish(@"Could not set up the last regular tab shortcut");return;
+            // Save the first project independently. Its second copy will
+            // be the only ordinary tab, but both have that saved address.
+            NSString *address=[url stringByAppendingString:@"first-project"];
+            for (id<BrowsyTab> tab in win.tabs)
+                if ([tab.URL isEqual:address]) projectTab=@(tab.uniqueID.longLongValue);
+            if (!projectTab || !homeID || !homeParent) {finish(@"Missing local project fixture");return;}
+            for (id<BrowsyTab> tab in win.tabs)
+                if (tab.uniqueID.longLongValue!=projectTab.longLongValue)
+                    BrowsyClose(first,@(tab.uniqueID.longLongValue));
+            BrowsyEdit(@{@"op":@"add",@"parent":homeParent,@"name":@"Saved project",@"url":address,
+                         @"window":first,@"tab":projectTab});
+            projectCopy=@(BrowsyOpen(first,address).uniqueID.longLongValue);
+            advance(@"Attach the restored sidebar on first expansion");
+            break;
+        }
+        case 49: {
+            NSDictionary *live=[rail.view[@"tabs"] firstObject];
+            if (win.tabs.count!=2 || [rail.view[@"tabs"] count]!=1 || ![live[@"tab"] isEqual:projectCopy] ||
+                ![live[@"url"] isEqual:[url stringByAppendingString:@"first-project"]] || [live[@"loading"] boolValue]) break;
+            [[rail valueForKey:@"list"] scrollPoint:NSZeroPoint];
+            NSButton *home=button(rail,@"Local test");
+            NSDictionary *root=[home valueForKey:@"item"];
+            NSDictionary *project=[button(rail,@"Saved project") valueForKey:@"item"];
+            projectID=project[@"id"];
+            if (!projectID || ![project[@"tab"] isEqual:projectTab] || [projectCopy isEqual:projectTab] ||
+                ![root[@"id"] isEqual:homeID] || ![root[@"url"] isEqual:url] || [root[@"tab"] longLongValue] ||
+                !reachable(win.nativeHandle.contentView,home)) {
+                finish(@"Expected a sleeping home, an open saved project and one ordinary copy");return;
             }
+            clickRow(home,NO);
+            if (win.tabs.count!=3) {
+                finish(@"The saved home reused a duplicate of an independently saved project");return;
+            }
+            advance(@"Open the saved home separately from two copies of a saved project");
+            break;
+        }
+        case 50: {
+            if (![win.activeTab.URL isEqual:url] || win.activeTab.loading.boolValue) break;
+            if (!keptProjectCopies(win)) {finish(@"Opening the home changed a saved project copy");return;}
+            BrowsyClose(first,@(win.activeTab.uniqueID.longLongValue));
+            NSNumber *before=[rail.view[@"favorites"] firstObject][@"id"];
+            if (!before || [rail.view[@"favorites"] count]>=9) {finish(@"Missing initial favorites");return;}
+            BrowsyEdit(@{@"op":@"move",@"id":homeID,@"parent":@1,@"before":before});
+            advance(@"Keep the saved project binding and its ordinary copy after opening the home");
+            break;
+        }
+        case 51: {
+            // Confirm the loopback URL occupies the first slot before
+            // sending the key through the hidden sidebar's shortcuts path.
+            NSDictionary *pin=[rail.view[@"favorites"] firstObject];
+            if (![pin[@"id"] isEqual:homeID] || ![pin[@"url"] isEqual:url] || [pin[@"tab"] longLongValue]) break;
+            if (!pressTabToggle(win.nativeHandle.contentView,@"Minimize Tabs")) {
+                finish(@"Could not collapse the panel with the local home pinned");return;
+            }
+            advance(@"Pin the local home first and collapse the sidebar");
+            break;
+        }
+        case 52: {
+            if (rail || win.tabs.count!=2 || contentLeft(win.nativeHandle.contentView)>=115) break;
+            NSEvent *key=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+                modifierFlags:NSEventModifierFlagCommand timestamp:NSProcessInfo.processInfo.systemUptime
+                windowNumber:win.nativeHandle.windowNumber context:nil characters:@"1"
+                charactersIgnoringModifiers:@"1" isARepeat:NO keyCode:0x12];
+            if (key.window!=win.nativeHandle || !BrowsyHandleNumberKey(key) || win.tabs.count!=3) {
+                finish(@"Collapsed ⌘1 failed to open the home separately from the duplicate saved project");return;
+            }
+            advance(@"Open the same home with ⌘1 while collapsed");
+            break;
+        }
+        case 53: {
+            if (![win.activeTab.URL isEqual:url] || win.activeTab.loading.boolValue) break;
+            if (rail || !keptProjectCopies(win)) {finish(@"Collapsed ⌘1 changed a saved project copy");return;}
+            savedTab=@(win.activeTab.uniqueID.longLongValue);
+            BrowsyEdit(@{@"op":@"move",@"id":homeID,@"parent":homeParent});
+            BrowsyEdit(@{@"op":@"remove",@"id":projectID});
             // Leave just the saved home. Closing the last tab avoids a
             // multi-tab confirmation sheet in the background application.
             for (id<BrowsyTab> tab in win.tabs)
                 if (tab.uniqueID.longLongValue!=savedTab.longLongValue)
                     BrowsyClose(first,@(tab.uniqueID.longLongValue));
-            advance(@"Attach the restored sidebar on first expansion");
+            advance(@"Keep both project tabs and their identities after using the pin");
             break;
         }
-        case 49: {
+        case 54: {
             if (rail || win.tabs.count!=1 || ![win.activeTab.URL isEqual:url]) break;
             // Recreate a window restored collapsed that has never rendered.
             extern BOOL BrowsyDetachCollapsedRail(NSWindow *window);
@@ -1762,7 +1882,7 @@ static void runStep(void) {
             advance(@"Resolve ⌘9 before a restored window's first expansion");
             break;
         }
-        case 50: {
+        case 55: {
             if (win || wins.count!=1) {
                 if (tries==90) [logText appendFormat:@"After closing the last tab, %tu windows, %tu remaining tabs\n",
                                 wins.count,win.tabs.count];
