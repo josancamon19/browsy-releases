@@ -1,6 +1,6 @@
 //! Translate a Chromium window snapshot into one sidebar per window.
 //! Nothing from the live tab list is written to the saved library implicitly.
-use crate::library::{FAVORITES, Id, Item, Library, Result};
+use crate::library::{FAVORITES, Id, ImportSummary, Item, Library, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -483,6 +483,7 @@ pub enum Command {
     },
     ImportChromeBookmarks {
         json: String,
+        account: Option<String>,
         preview: bool,
     },
     View {
@@ -543,12 +544,77 @@ pub enum Command {
     },
 }
 
+impl Command {
+    fn merge_import(self, target: &mut Library) -> Result<(ImportSummary, bool)> {
+        match self {
+            Self::ImportArc { markdown, preview } => {
+                Ok((crate::arc::merge(target, &markdown)?, preview))
+            }
+            Self::ImportChrome { html, preview } => {
+                Ok((crate::chrome::merge(target, &html)?, preview))
+            }
+            Self::ImportChromeBookmarks {
+                json,
+                account,
+                preview,
+            } => Ok((
+                crate::chrome::merge_bookmarks(target, &json, account.as_deref())?,
+                preview,
+            )),
+            Self::ImportArcSidebar {
+                json,
+                bookmarks,
+                preview,
+            } => Ok((
+                crate::arc_sidebar::merge(target, &json, &bookmarks)?,
+                preview,
+            )),
+            _ => Err("Choose a browser to import from.".into()),
+        }
+    }
+}
+
+// An import can parse tens of megabytes. The worker gets a private tree,
+// never the path, the live window bindings or a pointer to the sidebar.
+pub(crate) enum ImportDraft {
+    New(u64, Library),
+    Reviewed(u64, Library),
+    Closed,
+}
+
+impl ImportDraft {
+    pub(crate) fn review(&mut self, command: Command) -> Result<Value> {
+        let Self::New(revision, mut tree) = std::mem::replace(self, Self::Closed) else {
+            return Err("Start a new review.".into());
+        };
+        let before = tree.entries().len();
+        let (summary, preview) = command.merge_import(&mut tree)?;
+        if !preview {
+            return Err("Review your selection before importing.".into());
+        }
+        // Only return a few display names. The source files, including all
+        // unrelated browser metadata, can be released before showing the UI.
+        let mut result = json!(summary);
+        let examples: Vec<_> = tree.entries()[before..]
+            .iter()
+            .filter(|item| item.url.is_some())
+            .take(3)
+            .map(|item| item.name.as_str())
+            .collect();
+        result["examples"] = json!(examples);
+        *self = Self::Reviewed(revision, tree);
+        Ok(result)
+    }
+}
+
 pub struct Sidebar {
     path: PathBuf,
     library: Library,
     windows: HashMap<Id, Window>,
     outline: Option<Outline>,
     stamp: u64,
+    // Unlike window snapshots, this changes only on a saved edit.
+    edits: u64,
 }
 
 impl Sidebar {
@@ -559,9 +625,31 @@ impl Sidebar {
             windows: HashMap::new(),
             outline: None,
             stamp: 0,
+            edits: 0,
         })
     }
+    pub(crate) fn import_draft(&self) -> ImportDraft {
+        ImportDraft::New(self.edits, self.library.clone())
+    }
+    pub(crate) fn accept_import(&mut self, draft: &mut ImportDraft) -> Result<Value> {
+        let ImportDraft::Reviewed(revision, tree) = std::mem::replace(draft, ImportDraft::Closed)
+        else {
+            return Err("Review your selection before importing.".into());
+        };
+        if revision != self.edits {
+            return Err(
+                "Your sidebar changed. Review the import again to keep your latest edits.".into(),
+            );
+        }
+        // The merger only appends items, so all existing bindings stay valid.
+        tree.save(&self.path)?;
+        self.library = tree;
+        self.invalidate_rows();
+        Ok(json!({}))
+    }
+
     fn invalidate_rows(&mut self) {
+        self.edits = self.edits.wrapping_add(1);
         self.outline = None;
         for window in self.windows.values_mut() {
             window.revision = 0;
@@ -678,34 +766,12 @@ impl Sidebar {
                 }
                 response = json!({"id":id});
             }
-            Command::ImportArc { markdown, preview } => {
-                response = json!(crate::arc::merge(&mut candidate, &markdown)?);
-                if preview {
-                    return Ok(response);
-                }
-            }
-            Command::ImportChrome { html, preview } => {
-                response = json!(crate::chrome::merge(&mut candidate, &html)?);
-                if preview {
-                    return Ok(response);
-                }
-            }
-            Command::ImportChromeBookmarks { json, preview } => {
-                response = json!(crate::chrome::merge_bookmarks(&mut candidate, &json)?);
-                if preview {
-                    return Ok(response);
-                }
-            }
-            Command::ImportArcSidebar {
-                json,
-                bookmarks,
-                preview,
-            } => {
-                response = json!(crate::arc_sidebar::merge(
-                    &mut candidate,
-                    &json,
-                    &bookmarks
-                )?);
+            import @ (Command::ImportArc { .. }
+            | Command::ImportChrome { .. }
+            | Command::ImportChromeBookmarks { .. }
+            | Command::ImportArcSidebar { .. }) => {
+                let (summary, preview) = import.merge_import(&mut candidate)?;
+                response = json!(summary);
                 if preview {
                     return Ok(response);
                 }
@@ -778,7 +844,7 @@ mod tests {
         let source = json!({"roots":{"other":{"type":"folder","children":links.map(
             |url| json!({"type":"url","name":"Shortcut","url":url})
         )}}});
-        let summary = crate::chrome::merge_bookmarks(&mut lib, &source.to_string()).unwrap();
+        let summary = crate::chrome::merge_bookmarks(&mut lib, &source.to_string(), None).unwrap();
         assert_eq!((summary.pages, summary.skipped), (2, links.len() - 2));
         let shortcuts: Vec<_> = lib
             .entries()
@@ -817,6 +883,101 @@ mod tests {
         assert!(model.windows.is_empty());
         model.run(Command::Remove { id }).unwrap();
         assert!(!saved(&mut model, project));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    fn bookmarks(preview: bool) -> Command {
+        Command::ImportChromeBookmarks {
+            account: None,
+            json: json!({"roots":{"other":{"type":"folder","children":[
+                {"type":"url","name":"Project","url":"https://example.test/code"},
+                {"type":"url","name":"Personal","url":"file:///unavailable"},
+                {"type":"url","name":"Duplicate","url":"https://example.test/code"}
+            ]}}})
+            .to_string(),
+            preview,
+        }
+    }
+
+    #[test]
+    fn a_background_review_is_disposable_and_can_only_be_saved_once() {
+        let path = std::env::temp_dir().join(format!("browsy-review-{}.json", std::process::id()));
+        let mut sidebar = Sidebar::open(path.clone()).unwrap();
+        let before = sidebar.library.clone();
+        let review = |mut draft: ImportDraft| {
+            std::thread::spawn(move || {
+                let summary = draft.review(bookmarks(true)).unwrap();
+                assert_eq!(
+                    summary,
+                    json!({"pages":1,"folders":1,"skipped":2,"examples":["Project"]})
+                );
+                draft
+            })
+            .join()
+            .unwrap()
+        };
+        drop(review(sidebar.import_draft()));
+        let mut draft = review(sidebar.import_draft());
+        // Rendering a new tab during review is independent of the saved tree.
+        sidebar
+            .run(Command::View {
+                window: 8,
+                tabs: vec![],
+                revision: 0,
+            })
+            .unwrap();
+        assert!(!path.exists());
+        assert_eq!(sidebar.library, before);
+        sidebar.accept_import(&mut draft).unwrap();
+        let saved = Library::load(&path).unwrap();
+        assert_eq!(saved, sidebar.library);
+        assert_ne!(saved, before);
+        assert!(sidebar.accept_import(&mut draft).is_err());
+        assert!(sidebar.import_draft().review(bookmarks(true)).is_err());
+        assert_eq!(saved, Library::load(&path).unwrap());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_stale_or_incomplete_review_cannot_overwrite_newer_sidebar_edits() {
+        let path = std::env::temp_dir().join(format!("browsy-stale-{}.json", std::process::id()));
+        let mut sidebar = Sidebar::open(path.clone()).unwrap();
+        let mut draft = sidebar.import_draft();
+        assert!(sidebar.accept_import(&mut draft).is_err());
+        for invalid in [
+            bookmarks(false),
+            Command::ImportChromeBookmarks {
+                json: json!({"roots":{"other":{"type":"folder","children":[
+                    {"type":"url","name":"Local","url":"https://example.test/would-leak"}
+                ]}}})
+                .to_string(),
+                account: Some("{".into()),
+                preview: true,
+            },
+            Command::Remove { id: 2 },
+            Command::ImportArcSidebar {
+                json: "{".into(),
+                bookmarks: vec![],
+                preview: true,
+            },
+        ] {
+            let mut bad = sidebar.import_draft();
+            assert!(bad.review(invalid).is_err());
+            assert!(sidebar.accept_import(&mut bad).is_err());
+        }
+        assert!(!path.exists());
+        let mut draft = sidebar.import_draft();
+        draft.review(bookmarks(true)).unwrap();
+        sidebar
+            .run(Command::Rename {
+                id: 2,
+                name: "New name".into(),
+            })
+            .unwrap();
+        let saved = sidebar.library.clone();
+        assert!(sidebar.accept_import(&mut draft).is_err());
+        assert_eq!(sidebar.library, saved);
+        assert_eq!(Library::load(&path).unwrap(), saved);
         std::fs::remove_file(path).unwrap();
     }
 

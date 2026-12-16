@@ -15,6 +15,7 @@ cp -cR dist/Browsy.app "$app"
 plutil -replace CFBundleIdentifier -string com.browsy.desktop.migration-test "$app/Contents/Info.plist"
 ./scripts/link.sh "$app" --background -DBROWSY_TEST_BUILD=1 -DBROWSY_PICKER_TEST=1 -Imacos tests/Migration.m
 if [[ ${1:-} == --check-selection ]]; then
+    ./scripts/welcome-test.sh
     keyboard="$work/Browsy Account Test.app"
     cp -cR dist/Browsy.app "$keyboard"
     plutil -replace CFBundleIdentifier -string com.browsy.desktop.chooser-test "$keyboard/Contents/Info.plist"

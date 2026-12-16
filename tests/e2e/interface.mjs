@@ -3,18 +3,37 @@ import {createServer} from 'node:http';
 import {until} from '../../scripts/cdp.mjs';
 import {click,fixture,focus,home,log,visit,withProfile} from './session.mjs';
 
-// The download suite can also target releases from before the media controls.
+// The download suite can also target releases from before these controls.
 const legacyMedia=process.env.BROWSY_E2E_APP && /^0\.1\.(?:[4-9]|10)$/.test(process.env.BROWSY_VERSION);
+const legacyGuide=process.env.BROWSY_E2E_APP && /^0\.1\.(?:[4-9]|1[01])$/.test(process.env.BROWSY_VERSION);
 
 async function checkSource(tab,browser) {
-  const [choice,text,version]=await tab.evaluate(`[
+  const [choice,visible,version]=await tab.evaluate(`[
     document.querySelector('[role="radiogroup"][aria-label="Import from"] input:checked').value,
     document.body.innerText,
     chrome.runtime.getManifest().version
   ]`);
+  let text=visible;
   assert.equal(choice,browser);
   if(process.env.BROWSY_E2E_APP && process.env.BROWSY_VERSION)
     assert.equal(version,process.env.BROWSY_VERSION,'The import guide must match the downloaded release');
+  if (!legacyGuide) {
+    const [first,linked,hidden]=await tab.evaluate(`[document.querySelector("section").id,
+      ["#arc","#chrome"].includes(location.hash),!document.querySelector("#sidebar details").open]`);
+    assert.equal(first,linked?'credentials':'sidebar');
+    assert.equal(hidden,true);
+    assert.ok(visible.includes('Review… → Import') && visible.includes(browser==='arc'?'From Arc':'From Chrome'));
+    text=await tab.evaluate(`(()=>{
+      const extra=document.querySelector('#sidebar details');
+      extra.querySelector('summary').click();
+      const text=document.body.innerText;
+      extra.querySelector('summary').click();
+      return text;
+    })()`);
+    assert.ok(text.includes('Browsy → Import Browser Data…'));
+    assert.ok(text.includes(browser==='arc'?'Arc tabs and folders':'Chrome bookmarks and folders'));
+    assert.equal(text.includes('⇧⌘D'),browser==='chrome');
+  }
   assert.ok(text.includes('CSV from Apple Passwords') && text.includes('don’t sync with iCloud'));
   for (const [source,menu] of [['arc','Import Arc Tabs and Folders…'],['chrome','Import Chrome Bookmarks…']]) {
     assert.equal(text.includes(source+'://password-manager/settings'),source===browser);
@@ -31,8 +50,52 @@ async function checkSource(tab,browser) {
   if (browser==='chrome') assert.ok(text.includes('Export bookmarks') && text.includes('HTML file'));
 }
 
+async function checkGuideLink(tab) {
+  await visit(tab,home+'import.html#chrome','!!document.querySelector("#choose")?.onclick');
+  await checkSource(tab,'chrome');
+  // Exercise both copy outcomes without reading or replacing the Mac clipboard.
+  await tab.evaluate(`Object.defineProperty(navigator,'clipboard',{value:{
+    writeText:async text=>{window.copiedAddress=text;}
+  }});void 0`);
+  const feedback='document.querySelector("#copy-status").textContent';
+  const copy=async browser=>{
+    await click(tab,'#copy-address');
+    assert.deepEqual(await tab.evaluate('[window.copiedAddress,'+feedback+']'),
+      [browser+'://password-manager/settings','Copied.']);
+  };
+  await copy('chrome');
+  const length=await tab.evaluate('history.length');
+  await click(tab,'#sources input[value="arc"]');
+  await checkSource(tab,'arc');
+  assert.deepEqual(await tab.evaluate('[location.hash,history.length,'+feedback+']'),['#arc',length,'']);
+  await copy('arc');
+  await tab.evaluate('navigator.clipboard.writeText=async()=>{throw Error("Denied")};void 0');
+  await click(tab,'#copy-address');
+  assert.deepEqual(await tab.evaluate('[getSelection().toString(),'+feedback+']'),
+    ['arc://password-manager/settings','Press ⌘C to copy.']);
+  log('The welcome link and Copy address followed the selected browser, including manual copy on denial');
+}
+
 async function switchSource(tab) {
   await checkSource(tab,'arc');
+  if (!legacyGuide) {
+    for(const [navigate,hash,browser] of [
+      ['location.hash="chrome"','#chrome','chrome'],
+      ['location.hash="arc"','#arc','arc'],
+      ['history.back()','#chrome','chrome'],
+      ['history.forward()','#arc','arc'],
+      ['location.hash="chrome"','#chrome','chrome'],
+      ['location.hash="chrome-extra"','#chrome-extra','arc'],
+      ['location.hash=""','','arc']
+    ]) {
+      const result=await tab.evaluate(`new Promise(done=>{
+        window.addEventListener('hashchange',()=>done(location.hash),{once:true});
+        ${navigate};
+      })`);
+      assert.equal(result,hash);
+      await checkSource(tab,browser);
+    }
+  }
   await click(tab,'#sources input[value="chrome"]');
   await checkSource(tab,'chrome');
   await tab.evaluate('document.querySelector("#sources input:checked").focus()');
@@ -136,6 +199,7 @@ await withProfile(async({start})=>{
   const session=await start();
   const tab=await session.page();
   await focus(tab);
+  if (!legacyGuide) await checkGuideLink(tab);
   // CDP acknowledges the override before the renderer applies the new size.
   // A click spanning that resize can press and release on different controls.
   const afterLayout=()=>tab.evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))');

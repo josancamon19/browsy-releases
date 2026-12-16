@@ -1,0 +1,96 @@
+// The native test constructs an invisible panel in the background helper.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdir,readFile,rm,symlink,writeFile} from 'node:fs/promises';
+import {dirname,join} from 'node:path';
+import {until} from '../scripts/cdp.mjs';
+import {log,withProfile} from './e2e/session.mjs';
+
+const binary=process.argv[2];
+assert.equal(process.argv.length,3);
+assert.equal(execFileSync('/usr/bin/plutil',['-extract','LSBackgroundOnly','raw','-expect','bool',
+  join(dirname(binary),'../Info.plist')],{encoding:'utf8'}).trim(),'true');
+
+const base='https://sample.invalid/';
+const link=(name,path)=>({type:'url',name,url:base+path});
+const folder=(name,children)=>({type:'folder',name,children});
+const ignored=link('Outside the selection','ignored');
+async function fixtures(sources) {
+  const chrome=join(sources,'Chrome'),arc=join(sources,'Arc');
+  async function store(profile,file,name,...entries) {
+    await mkdir(profile,{recursive:true});
+    await writeFile(join(profile,file),JSON.stringify({roots:{
+      bookmark_bar:folder(name,entries),archived:folder('Archive',[ignored])
+    }}));
+  }
+  const selected=join(chrome,'Profile 2');
+  await store(selected,'Bookmarks','Projects',link('Build','build'),{...ignored,url:'file:///unsupported'});
+  // The native test moves this file into place while the chooser is open.
+  await store(selected,'Pending','Projects',link('Repeat','build'),link('Manual','manual'),
+    link('Guide','guide'),link('Roadmap','roadmap'));
+  await store(join(chrome,'Profile 10'),'AccountBookmarks','Other',ignored);
+  await store(join(chrome,'Profile 11'),'Bookmarks','Partial',ignored);
+  await writeFile(join(chrome,'Profile 11/EncryptedAccountBookmarks2'),'fixture');
+  for(const name of ['Default','Guest Profile','Profile 3 Backup','Profile 4\n','Profile '+'9'.repeat(90)])
+    await store(join(chrome,name),'Bookmarks','Other',ignored);
+  await symlink(join(chrome,'Default'),join(chrome,'Profile 5'));
+  await mkdir(join(chrome,'Profile 6'));
+  for(const file of ['Bookmarks','AccountBookmarks'])
+    await symlink(join(selected,file),join(chrome,'Profile 6',file));
+
+  await store(join(arc,'User Data/Default'),'Bookmarks','Library',link('Reading','reading'));
+  await store(join(arc,'User Data/Profile 2'),'AccountBookmarks','Shared',link('Team notes','notes'));
+  await writeFile(join(arc,'StorableSidebar.json'),JSON.stringify({sidebar:{containers:[{global:{}},{
+    spaces:['lab',{id:'lab',title:'Lab',newContainerIDs:[{pinned:{}},'pins']}],
+    items:['pins',{id:'pins',data:{itemContainer:{}},childrenIds:['brief']},
+           'brief',{id:'brief',data:{tab:{savedTitle:'Brief',savedURL:base+'brief'}}},
+           'retired',{id:'retired',data:{tab:{savedTitle:ignored.name,savedURL:ignored.url}}}]
+  }]}}));
+}
+
+await withProfile(async({directory,start,stop})=>{
+  const sources=join(directory,'Sources'),result=join(directory,'welcome-result');
+  const sidebar=join(directory,'Sidebar.json');
+  async function check(expected) {
+    const app=await start({binary});
+    const report=await until(()=>readFile(result,'utf8'),'native welcome workflow',10000);
+    assert.equal(report,expected);
+    assert.equal((await app.pages()).length,1,'Import opened a browser tab');
+    await stop();
+  }
+  await fixtures(sources);
+  await check('PASS');
+  const saved=await readFile(sidebar,'utf8');
+  const {entries}=JSON.parse(saved);
+  function item(name,parent) {
+    const matches=entries.filter(entry=>entry.name===name);
+    assert.equal(matches.length,1,name);
+    const entry=matches[0];
+    assert.equal(entry.parent,parent,name);
+    return entry;
+  }
+  item('Added while reviewing',0);
+  const arc=item('From Arc',0),chrome=item('From Chrome',0);
+  const projects=item('Projects',chrome.id);
+  const pages=[
+    ['Brief','brief',item('Pinned',item('Lab',arc.id).id)],
+    ['Reading','reading',item('Library',item('Bookmarks',arc.id).id)],
+    ['Team notes','notes',item('Shared',item('Bookmarks · Profile 2',arc.id).id)],
+    ['Build','build',projects],['Manual','manual',projects],
+    ['Guide','guide',projects],['Roadmap','roadmap',projects]
+  ];
+  for(const [name,path,parent] of pages) assert.equal(item(name,parent.id).url,base+path);
+  assert.equal(entries.filter(entry=>entry.url?.startsWith(base)).length,pages.length);
+  log('Reviewed Arc and Chrome, declined a stale preview and imported only the selected pages.');
+
+  await rm(sources,{recursive:true});
+  await rm(result);
+  await writeFile(join(directory,'Arc.md'),'# Arc Data Export\n## Personal\n- [Sketchbook]('+base+'export)\n');
+  await writeFile(join(directory,'Empty.html'),'<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL></DL>');
+  await writeFile(join(directory,'Bookmarks.html'),'<!DOCTYPE NETSCAPE-Bookmark-file-1>\n'+
+    '<DL><p><DT><A HREF="'+base+'export">Travel plans</A></DL><p>');
+  await writeFile(join(directory,'welcome-restart'),'1');
+  await check('RESTORED');
+  assert.equal(await readFile(sidebar,'utf8'),saved);
+  log('Restarted without source profiles and reviewed Arc Markdown and Chrome HTML, including recovery from an empty file.');
+});

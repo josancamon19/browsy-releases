@@ -9,17 +9,34 @@ const counts=new Map(), checked=new Set(), pageSize=50;
 let records=[], hosts=[], matches=[], first=0, busy=false;
 
 // Only the instructions change. Keep the cookie review and its selections intact.
-function showSource(browser) {
+const sources=byId('sources');
+const choices=[...sources.querySelectorAll('input')];
+const copyStatus=byId('copy-status');
+function showSource(choice) {
+  choice.checked=true;
+  copyStatus.textContent='';
   for (const item of document.querySelectorAll('[data-source]')) {
-    item.hidden=item.dataset.source!==browser;
+    item.hidden=item.dataset.source!==choice.value;
   }
 }
-byId('sources').onchange=event=>showSource(event.target.value);
-window.addEventListener('pageshow',()=>{
-  const initial=byId('sources').querySelector('[checked]');
-  initial.checked=true;
-  showSource(initial.value);
-});
+function followSource() {
+  const linked=choices.find(input=>'#'+input.value===location.hash);
+  showSource(linked??choices.find(input=>input.defaultChecked));
+  // Start with sidebar setup from Settings or New Tab. A source-specific
+  // link from the native panel leads with passwords and cookies instead.
+  const sidebar=byId('sidebar');
+  const next=linked?document.querySelector('footer'):byId('credentials');
+  if (sidebar.nextElementSibling!==next) next.before(sidebar);
+}
+sources.onchange=({target})=>{
+  // Keep a link from the welcome window current without adding a history
+  // entry for every arrow key. A plain guide still resets to Arc on reload.
+  if (location.hash) history.replaceState(null,'','#'+target.value);
+  showSource(target);
+};
+window.addEventListener('hashchange',followSource);
+window.addEventListener('pageshow',followSource);
+followSource();
 
 function clear() {
   file.value='';
@@ -84,6 +101,17 @@ function renderSites() {
   update();
 }
 
+byId('copy-address').onclick=async()=>{
+  const address=document.querySelector('.address code:not([hidden])');
+  try {
+    await navigator.clipboard.writeText(address.textContent);
+    if (!address.hidden) copyStatus.textContent='Copied.';
+  } catch {
+    if (address.hidden) return;
+    window.getSelection().selectAllChildren(address);
+    copyStatus.textContent='Press ⌘C to copy.';
+  }
+};
 byId('passwords').onclick=()=>chrome.tabs.create({url:'chrome://password-manager/settings'});
 byId('history').onclick=()=>chrome.tabs.create({url:'chrome://settings/importData'});
 choose.onclick=()=>file.click();

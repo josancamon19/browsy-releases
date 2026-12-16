@@ -58,6 +58,12 @@ The test presses **Minimize Tabs** and **Expand Tabs** in the test window’s to
 
 [Headless Chromium cancels native file dialogs](https://github.com/chromium/chromium/blob/main/components/headless/select_file_dialog/headless_select_file_dialog.cc). To exercise the native password and extension managers, the migration test launches its own background-only app with no startup window. A test extension with no website access provides an offscreen document. DevTools opens each manager in a hidden target and the test app supplies the generated file or folder. The harness checks for zero ordinary tabs before and after the selection, then restarts without the picker fixture to verify persistence.
 
+### First launch and migration
+
+`make verify` drives [the native welcome controls](../tests/Welcome.m) offscreen. Generated profiles cover Chrome profile selection, encrypted files, combined local and account bookmarks, Arc with and without separate bookmarks, cancellation and persistence after restart. A sidebar edit made during review must survive an attempted import. The guide tests switch between browsers and simulate both clipboard success and denial.
+
+On an isolated GitHub-hosted Apple silicon Mac, [the first-launch test](../scripts/welcome-test.sh) uses the regular desktop startup path with generated files under a temporary home. It checks Arc alone, Chrome alone, both browsers and neither. It exercises Skip, restart, reopening from the menu, both previews, encrypted profiles, browser-specific guide links and an incoming link. It replaces a bookmark file while the preview is open to check that Import saves only the reviewed pages. It captures only the panel’s own views.
+
 ## Release checks on disposable Macs
 
 Run [Check public Mac download](../.github/workflows/install.yml) with the release tag. For an example, see the [0.1.11 download test](https://github.com/josancamon19/browsy-releases/actions/runs/49883664404). The workflow pins the release asset’s digest, then downloads the public image and checksum without credentials. It checks both against that digest before launching the browser.

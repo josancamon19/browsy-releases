@@ -1,4 +1,5 @@
 #import "Browser.h"
+#import "Welcome.h"
 
 static NSColor *rgb(unsigned value) {
     return [NSColor colorWithSRGBRed:((value>>16)&255)/255.
@@ -888,7 +889,9 @@ static void configureRow(BrowsyRow *button,NSString *kind,NSString *name,NSStrin
     menuItem(menu,@"New folder…",^{BrowsyNewFolder(@0);});
     [menu addItem:NSMenuItem.separatorItem];
     menuItem(menu,@"Chrome Web Store",^{BrowsyOpen(self.windowID,@"https://chromewebstore.google.com/");});
-    menuItem(menu,@"Import browser data…",^{BrowsyShowPage(self.windowID,BrowsyImportURL);});
+    menuItem(menu,@"Import browser data…",^{
+        if (!BrowsyShowImport(self.windowID)) BrowsyShowPage(self.windowID,BrowsyImportURL);
+    });
     menuItem(menu,@"Passwords",^{BrowsyShowPage(self.windowID,@"chrome://password-manager/settings");});
     menuItem(menu,@"Settings",^{BrowsyShowPage(self.windowID,BrowsySettingsURL);});
     [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,0) inView:sender];

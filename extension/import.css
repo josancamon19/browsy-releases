@@ -12,7 +12,13 @@ section { padding: 21px 0; border-top: 1px solid var(--line); }
 #sources label { padding-inline: 0; gap: 7px; }
 #sources input { cursor: pointer; }
 section p { margin-bottom: 15px; }
-section[data-source] p:last-child { margin-bottom: 0; }
+section p:last-child { margin-bottom: 0; }
+summary { cursor:pointer; font-size:13px; font-weight:500; }
+details[open] summary { margin-bottom:10px; }
+.address { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; }
+.address button { padding-block: 5px; }
+.hint, #copy-status { font-size: 13px; }
+.hint { margin-top: 10px; }
 footer { border-top: 1px solid var(--line); padding-top: 18px; font-size: 13px; }
 code { font: 13px ui-monospace, monospace; color: var(--foreground); overflow-wrap:anywhere; user-select: all; }
 button { font-size: 13px; font-weight: 500; border-radius: 8px; padding: 8px 13px; background: var(--field); border: 1px solid var(--line); }

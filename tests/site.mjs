@@ -551,6 +551,18 @@ await fixture(server,local=>withProfile(async({directory,start})=>{
         const {data}=await page.send('Page.captureScreenshot',{format:'png'});
         await writeFile(join(preview,'site-'+width+'.png'),Buffer.from(data,'base64'));
       }
+      if(!publicSite || !/^0\.1\.(?:[0-9]|1[01])$/.test(version)) {
+        await click(page,'#migration summary');
+        const migration=await page.evaluate(`(() => {
+          const help=document.querySelector('#migration[open] .help');
+          const root=document.documentElement;
+          return [help?.innerText.includes('Browsy → Import Browser Data…'),
+            help?.getBoundingClientRect().height>0,root.scrollWidth-root.clientWidth];
+        })()`);
+        assert.deepEqual(migration,[true,true,0]);
+        await click(page,'#migration summary');
+        assert.equal(await page.evaluate('document.getElementById("migration").open'),false);
+      }
       await click(page,'summary');
       const help=await page.evaluate('[document.querySelector("details").open,document.documentElement.scrollWidth,document.documentElement.clientWidth]');
       assert.deepEqual(help,[true,help[2],help[2]]);

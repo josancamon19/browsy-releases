@@ -1,4 +1,5 @@
 #import "Browser.h"
+#import "Welcome.h"
 #import <Carbon/Carbon.h>
 #import <objc/runtime.h>
 
@@ -34,16 +35,62 @@ static NSNumber *numberID(NSString *key) {
     return @(key.longLongValue);
 }
 
-NSDictionary *BrowsyRequest(NSDictionary *command) {
-    NSCAssert(NSThread.isMainThread, @"The sidebar is owned by the main thread");
-    NSData *bytes = [NSJSONSerialization dataWithJSONObject:command options:0 error:nil];
-    char *result = browsy_request(model, bytes.bytes, bytes.length);
+static NSDictionary *readReply(char *result) {
     if (!result) return @{@"error":@"Saved pages are unavailable."};
     NSData *reply = [NSData dataWithBytesNoCopy:result length:strlen(result) freeWhenDone:NO];
     NSDictionary *output = [NSJSONSerialization JSONObjectWithData:reply options:0 error:nil];
     browsy_release(result);
     return output ?: @{@"error":@"Could not update the sidebar."};
 }
+
+NSDictionary *BrowsyRequest(NSDictionary *command) {
+    NSCAssert(NSThread.isMainThread, @"The sidebar is owned by the main thread");
+    NSData *bytes = [NSJSONSerialization dataWithJSONObject:command options:0 error:nil];
+    return readReply(browsy_request(model,bytes.bytes,bytes.length));
+}
+
+BOOL BrowsyCanReadLocalSources(void) {
+#ifdef BROWSY_ARC_FIXTURE
+    return model && !quitting;  // The test binary substitutes generated files.
+#elif defined(BROWSY_BACKGROUND)
+    return NO;
+#else
+    return model && !quitting && !isAgent;
+#endif
+}
+
+#if !defined(BROWSY_BACKGROUND) || defined(BROWSY_ARC_FIXTURE)
+extern void *browsy_import_begin(const void *sidebar);
+extern char *browsy_import_review(void *draft, const void *bytes, size_t size);
+extern char *browsy_import_accept(void *sidebar, void *draft);
+extern void browsy_import_drop(void *draft);
+
+@implementation BrowsyImportDraft {
+    void *_draft;
+}
+- (instancetype)init {
+    NSParameterAssert(NSThread.isMainThread);
+    if (!(self=[super init]) || !BrowsyCanReadLocalSources()) return nil;
+    _draft=browsy_import_begin(model);
+    return _draft?self:nil;
+}
+- (void)dealloc { browsy_import_drop(_draft); }
+- (NSDictionary *)review:(NSDictionary *)request {
+    NSData *bytes=[NSJSONSerialization dataWithJSONObject:request options:0 error:nil];
+    return readReply(browsy_import_review(_draft,bytes.bytes,bytes.length));
+}
+- (NSString *)accept {
+    NSParameterAssert(NSThread.isMainThread);
+    if (!BrowsyCanReadLocalSources()) return @"Saved pages are unavailable.";
+    NSString *error=readReply(browsy_import_accept(model,_draft))[@"error"];
+    if (!error) {
+        [snapshots removeAllObjects];
+        BrowsyRefresh();
+    }
+    return error;
+}
+@end
+#endif
 
 void BrowsyAlert(NSString *message) {
 #ifdef BROWSY_BACKGROUND
@@ -132,6 +179,7 @@ void BrowsyShowPage(NSNumber *windowID, NSString *address) {
     id<BrowsyWindow> window=BrowsyFindWindow(windowID);
     NSString *help=[BrowsySettingsURL stringByAppendingString:@"#shortcuts"];
     BOOL settings=[address isEqual:BrowsySettingsURL] || [address isEqual:help];
+    BOOL importing=[address hasPrefix:BrowsyImportURL];
     // Manager pages keep searches and details in their URLs. Prefer the
     // requested page, then resume an open subpage in this same window.
     NSString *manager=nil;
@@ -145,11 +193,16 @@ void BrowsyShowPage(NSNumber *windowID, NSString *address) {
             break;
         }
         if (!existing && ((manager && [current hasPrefix:manager]) ||
+            (importing && ([current isEqual:BrowsyImportURL] ||
+                [current hasPrefix:[BrowsyImportURL stringByAppendingString:@"#"]])) ||
             (settings && ([current isEqual:BrowsySettingsURL] || [current isEqual:help])))) existing=tab;
     }
     if (existing) {
         BrowsySelectTab(window,existing);
-        if (settings && ![existing.URL isEqual:address]) existing.URL=address;
+        // A same-page fragment change switches the instructions without
+        // duplicating the tab or throwing away a cookie selection.
+        if ((settings || (importing && ![address isEqual:BrowsyImportURL])) &&
+            ![existing.URL isEqual:address]) existing.URL=address;
         return;
     }
     BrowsyOpen(windowID,address);

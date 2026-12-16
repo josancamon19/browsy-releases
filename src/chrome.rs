@@ -106,10 +106,22 @@ pub(crate) fn append_bookmarks(
     Ok(())
 }
 
-pub fn merge_bookmarks(library: &mut Library, source: &str) -> Result<ImportSummary> {
+// Chrome can split one profile's saved pages between Bookmarks and
+// AccountBookmarks. Keep a single limit, duplicate index and preview.
+pub fn merge_bookmarks(
+    library: &mut Library,
+    source: &str,
+    account: Option<&str>,
+) -> Result<ImportSummary> {
+    if source.len().saturating_add(account.map_or(0, str::len)) > MAX_BOOKMARK_BYTES {
+        return Err("Chrome bookmarks exceed 16 MB. Try importing an HTML export.".into());
+    }
     let mut output = ImportIndex::new(library);
     let (root, _) = output.folder(ROOT, "From Chrome")?;
     append_bookmarks(&mut output, root, None, source)?;
+    if let Some(data) = account {
+        append_bookmarks(&mut output, root, None, data)?;
+    }
     if output.summary.pages == 0 {
         return Err("No new web links found in Chrome’s bookmarks.".into());
     }
@@ -228,7 +240,7 @@ mod tests {
         }}).to_string();
         let mut library = Library::default();
         assert_eq!(
-            merge_bookmarks(&mut library, &source).unwrap(),
+            merge_bookmarks(&mut library, &source, None).unwrap(),
             ImportSummary {
                 pages: 5,
                 folders: 4,
@@ -259,7 +271,7 @@ mod tests {
             ]
         );
         let before = library.clone();
-        assert!(merge_bookmarks(&mut library, &source).is_err());
+        assert!(merge_bookmarks(&mut library, &source, None).is_err());
         assert_eq!(library, before);
     }
 
@@ -273,7 +285,7 @@ mod tests {
             json!({"roots":{"bookmark_bar":node}}).to_string()
         };
         let mut library = Library::default();
-        merge_bookmarks(&mut library, &tree(20)).unwrap();
+        merge_bookmarks(&mut library, &tree(20), None).unwrap();
         assert_eq!(library.ordered().last().unwrap().1, MAX_DEPTH);
         let before = library.clone();
         for malformed in [
@@ -284,14 +296,47 @@ mod tests {
             tree(100),
         ] {
             assert_eq!(
-                merge_bookmarks(&mut library, &malformed).unwrap_err(),
+                merge_bookmarks(&mut library, &malformed, None).unwrap_err(),
                 INVALID_BOOKMARKS
             );
             assert_eq!(library, before);
         }
         let oversized = tree(1) + &" ".repeat(MAX_BOOKMARK_BYTES);
-        assert!(merge_bookmarks(&mut library, &oversized).is_err());
+        assert!(merge_bookmarks(&mut library, &oversized, None).is_err());
         assert_eq!(library, before);
+    }
+
+    #[test]
+    fn a_profile_has_one_limit_and_one_index_across_both_files() {
+        let store = |urls: &[&str]| {
+            json!({"roots":{"other":{"type":"folder","children":
+                urls.iter().map(|url| json!({"type":"url","url":url})).collect::<Vec<_>>()
+            }}})
+            .to_string()
+        };
+        let local = store(&["https://local.test/"]);
+        let account = store(&["https://local.test", "https://extra.test/"]);
+        let mut library = Library::default();
+        let too_large = " ".repeat(MAX_BOOKMARK_BYTES - local.len() + 1);
+        let before = library.clone();
+        assert!(merge_bookmarks(&mut library, &local, Some(&too_large)).is_err());
+        assert_eq!(library, before);
+        let summary = merge_bookmarks(&mut library, &local, Some(&account)).unwrap();
+        assert_eq!(
+            summary,
+            ImportSummary {
+                pages: 2,
+                folders: 1,
+                skipped: 1
+            }
+        );
+        let mut empty = Library::default();
+        assert_eq!(
+            merge_bookmarks(&mut empty, &store(&[]), Some(&account))
+                .unwrap()
+                .pages,
+            2
+        );
     }
 
     fn export(items: &str) -> String {

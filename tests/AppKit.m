@@ -1,6 +1,7 @@
 // Compiled only into a disposable test bundle. These exercise Browsy controls
 // in-process, without permission to control the user's desktop or other apps.
 #import "Browser.h"
+#import "ImportRoot.h"
 #import <objc/runtime.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -47,7 +48,8 @@ NSModalResponse BrowsyChooseSource(NSAlert *choice) {
 }
 
 NSURL *BrowsyLocalSource(BOOL chrome) {
-    return [exportFile.URLByDeletingLastPathComponent URLByAppendingPathComponent:chrome?@"Chrome":@"StorableSidebar.json"];
+    NSURL *root=fixtureRoot(exportFile.URLByDeletingLastPathComponent);
+    return [root URLByAppendingPathComponent:chrome?@"Chrome":@"StorableSidebar.json"];
 }
 
 NSURL *BrowsySelectExport(NSOpenPanel *panel) {

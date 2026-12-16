@@ -23,39 +23,26 @@
       </div>
       <p>Files stay on this Mac.</p>
     </div>
-    <section>
+    <section id="credentials">
       <h2>Passwords</h2>
-      <p><span data-source="arc">In Arc, visit <code>arc://password-manager/settings</code></span><span data-source="chrome" hidden>In Chrome, visit <code>chrome://password-manager/settings</code></span>
-        and export your passwords as a CSV. In Browsy’s password manager, choose
-        <strong>Select file</strong> under <strong>Import passwords</strong>.
-        You can also use a CSV from Apple Passwords.</p>
-      <p>Choose the saved account to fill a login. Imports are a one-time copy and don’t sync with iCloud.</p>
+      <p><strong data-source="arc">In Arc</strong><strong data-source="chrome" hidden>In Chrome</strong>,
+        open this address and export your passwords as a CSV.
+        <span class="address">
+          <code data-source="arc">arc://password-manager/settings</code>
+          <code data-source="chrome" hidden>chrome://password-manager/settings</code>
+          <button id="copy-address">Copy address</button>
+          <span id="copy-status" role="status"></span>
+        </span>
+      </p>
+      <p><strong>In Browsy</strong>, choose <strong>Import passwords → Select file</strong>
+        in the password manager. A CSV from Apple Passwords also works.</p>
       <button id="passwords">Open password manager</button>
-    </section>
-    <section data-source="arc">
-      <h2>Tabs and folders</h2>
-      <p>Choose <strong>File → Import Arc Tabs and Folders…</strong> and select <strong>This Mac</strong>
-        to review the current sidebar. Uncheck <strong>Include bookmarks</strong> to skip Arc bookmarks.</p>
-      <p>For an older sidebar, select <strong>Choose File…</strong> and pick a dated
-        <code>StorableSidebar</code> JSON backup. You can also choose a Markdown export
-        from Arc’s <strong>Settings → Advanced → Export Data</strong>.</p>
-    </section>
-    <section data-source="chrome" hidden>
-      <h2>Bookmarks and folders</h2>
-      <p>Choose <strong>File → Import Chrome Bookmarks…</strong> and select
-        <strong>This Mac</strong> to review a Chrome profile. To use an HTML file instead,
-        choose <strong>Export bookmarks</strong> in Chrome’s Bookmark Manager,
-        then <strong>Choose File…</strong> in Browsy.</p>
-    </section>
-    <section data-source="chrome" hidden>
-      <h2>Browsing history</h2>
-      <p>Choose your Chrome profile in the importer and select <strong>Browsing history</strong>.
-        Leave bookmarks unchecked if you’ve already added them to your sidebar.</p>
-      <button id="history">Open history importer</button>
+      <p class="hint">Choose a saved account to fill a login. Passwords are copied once and don’t sync with iCloud.</p>
     </section>
     <section>
       <h2>Cookies</h2>
-      <p>Choose your own JSON or Netscape cookies.txt export. You can review the sites before importing. Some sites will ask you to sign in again.</p>
+      <p>Choose your own JSON or Netscape <code>cookies.txt</code> export, then select the sites to import.
+        Some sites may still ask you to sign in.</p>
       <input type="file" id="file" accept=".txt,.json" hidden>
       <button id="choose">Choose cookie file…</button>
       <p id="status" role="status" aria-live="polite"></p>
@@ -72,12 +59,38 @@
           <button id="next">Next</button>
         </nav>
         <p id="outside" aria-live="polite"></p>
-        <p>Matching cookies on selected sites will be replaced. Close the site first, then reopen it after importing.</p>
+        <p>Matching cookies on selected sites will be replaced. Close those sites before importing and reopen them afterward.</p>
         <div class="actions">
           <button id="import" disabled>Import selected</button>
           <button id="cancel">Cancel</button>
         </div>
       </div>
+    </section>
+    <section data-source="chrome" hidden>
+      <h2>Browsing history</h2>
+      <p>Choose your Chrome profile in the importer and select <strong>Browsing history</strong>.
+        Leave bookmarks unchecked if you’ve already added them to your sidebar.</p>
+      <button id="history">Open history importer</button>
+    </section>
+    <section id="sidebar">
+      <h2><span data-source="arc">Arc tabs and folders</span><span data-source="chrome" hidden>Chrome bookmarks and folders</span></h2>
+      <p>In the Mac menu bar, choose <strong>Browsy → Import Browser Data…</strong>.
+        <span data-source="arc">Next to Arc, choose <strong>Review… → Import</strong>. Your pages stay closed in <strong>From Arc</strong>.</span>
+        <span data-source="chrome" hidden>Choose your Chrome profile, then <strong>Review… → Import</strong>. Look in <strong>From Chrome</strong> in the sidebar.</span></p>
+      <details>
+        <summary>Other import options</summary>
+        <div data-source="arc">
+          <p>In the welcome window or <strong>File → Import Arc Tabs and Folders…</strong>,
+            clear <strong>Include bookmarks</strong> to copy just the sidebar. In the File menu dialog, choose <strong>This Mac</strong>.</p>
+          <p>For an older sidebar, use <strong>Choose File…</strong> and pick a dated
+            <code>StorableSidebar</code> JSON backup or a Markdown export from Arc’s <strong>Settings → Advanced → Export Data</strong>.</p>
+        </div>
+        <p data-source="chrome" hidden>To bring over open tabs, press <strong>⇧⌘D</strong> in a Chrome window to save its tabs
+          in a bookmark folder. Then review that profile in Browsy.</p>
+        <p data-source="chrome" hidden>For encrypted bookmarks, choose <strong>Export bookmarks</strong> in Chrome’s Bookmark Manager,
+          then <strong>Choose File…</strong> in Browsy and select the HTML file. You can also review a local profile
+          under <strong>File → Import Chrome Bookmarks… → This Mac</strong>.</p>
+      </details>
     </section>
     <footer>Exported passwords and cookies can give access to your accounts. Keep the files private and remove them once you’ve verified the import.</footer>
   </main>

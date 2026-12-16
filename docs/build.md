@@ -38,6 +38,12 @@ After `make verify` succeeds, run the packaging and verification scripts from th
 
 This creates a locally signed build and a checksum. Developer ID signing and notarization require separate Apple credentials. The public download page states the signing status of the published build.
 
+## First launch and import
+
+On a fresh desktop profile, [the launcher](../macos/main.m) can offer setup when it creates a single blank window. Incoming links, restored sessions and agents skip the offer. [The welcome panel](../macos/Welcome.m) checks file metadata on a serial background queue and stops waiting if the user starts interacting. Later launches do no automatic source discovery. The app menu and sidebar can reopen setup.
+
+**Review…** makes an isolated draft of the sidebar. The worker reads the selected files once, combines local and account bookmarks and produces the counts and sample titles. **Import** applies that same draft on the main thread only if the sidebar is still current. Back, Cancel and closing the panel discard it. The original files stay in place. The optional password and cookie guide uses the browser name in a URL fragment and receives no profile data.
+
 ## Profile and recovery
 
 On first desktop launch Browsy looks for a closed `~/Library/Application Support/JBrowse` profile only if the Browsy folder is absent. It checks the bundled extension’s public key and moves the profile and tools in place. It refuses a profile lock, directory links or a destination that appeared during startup. A debug session skips this migration. If both folders exist Browsy uses its own and leaves the other one alone.

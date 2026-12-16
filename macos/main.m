@@ -1,4 +1,5 @@
 #import "Browser.h"
+#import "Welcome.h"
 #import <Cocoa/Cocoa.h>
 #import <objc/runtime.h>
 #include <stdbool.h>
@@ -101,16 +102,20 @@ static void deferLaunchLinks(void) {
 }
 #endif
 
+static BOOL newProfile;
+BOOL BrowsyIsFirstLaunch(void) { return newProfile; }
+
 // First run must process Chromium Initial Preferences. Ask the engine to defer
 // its window, then create a regular one without the upstream onboarding tab.
 static void openInitialWindow(int count,const char **args,BOOL agent) {
-    BOOL first=NO;
+    BOOL deferred=NO;
     NSMutableArray *addresses=[NSMutableArray array];
     for (int i=1;i<count;i++) {
-        if (!strcmp(args[i],"--no-startup-window")) first=YES;
+        if (!strcmp(args[i],"--no-startup-window")) deferred=YES;
         else if (args[i][0]!='-') [addresses addObject:@(args[i])];
     }
-    if (!first) {
+    newProfile=deferred && !agent;
+    if (!deferred) {
 #ifndef BROWSY_BACKGROUND
         if (!agent) deferLaunchLinks();
 #endif
@@ -125,6 +130,10 @@ static void openInitialWindow(int count,const char **args,BOOL agent) {
             if (addresses.count && win) {
                 win.activeTab.URL=addresses.firstObject;
                 for (NSUInteger i=1;i<addresses.count;i++) BrowsyOpen(@(win.uniqueID.longLongValue),addresses[i]);
+            } else if (win && BrowsyIsFirstLaunch()) {
+                // First ordinary launch only. Incoming links, restored windows,
+                // debugging and upgrades must retain their original selection.
+                BrowsyOfferWelcome(win);
             }
         });
     }];

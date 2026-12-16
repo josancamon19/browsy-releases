@@ -52,15 +52,22 @@ The launcher looks first in `~/Applications`, then in `/Applications` and finall
 
 ## Move from Arc or Chrome
 
-Choose **Browsy → Import Browser Data…** and select Arc or Chrome. The sidebar commands in **File** read the source after you choose **This Mac**. You can review the counts before saving. Imported pages stay closed.
+On your first launch, Browsy looks for an Arc sidebar and Chrome bookmark files on this Mac. If it finds either, you’ll see **Welcome to Browsy**.
+
+1. Choose **Review…** next to Arc or Chrome. If you have several Chrome profiles, pick one first.
+2. Check the page and folder counts, a few titles and any skipped links. Choose **Import** to save a copy in **From Arc** or **From Chrome** in the sidebar.
+3. Choose **Done** or **Import More…** to add another profile. Your original files stay untouched. Pages load only when you open them.
+
+You can **Skip for Now**. To start again, use **Browsy → Import Browser Data…**. This also works if you upgraded, opened a link on first launch or want to import an exported file.
 
 | Data | Steps |
 | --- | --- |
-| Arc spaces, favorites, folders and tabs | Choose **Import Arc Tabs and Folders… → This Mac**. Browsy puts the current sidebar under **From Arc**. It also checks for separate bookmark files in Arc’s local profiles. Turn off **Include bookmarks** to read the sidebar alone. |
-| An earlier Arc sidebar | Choose **Import Arc Tabs and Folders… → Choose File…**. Select a dated `StorableSidebar.*.json` from `~/Library/Application Support/Arc` or [Arc’s Markdown export](https://resources.arc.net/hc/en-us/articles/25583851606039-How-Do-I-Export-My-Data-from-Arc). Check the preview before importing. Browsy reads only the file you select and leaves the current Arc sidebar alone. |
-| Chrome bookmarks | Choose **Import Chrome Bookmarks… → This Mac**. If Chrome has several profiles, select one by folder. Find its name under **Profile Path** at `chrome://version`. Or use **Choose File…** with [Chrome’s HTML export](https://support.google.com/chrome/answer/96816?hl=en). Look under **From Chrome**. |
-| Chrome history | In **Import browser data**, choose **Chrome → Open history importer**. If your profile appears, select it and check **Browsing history**. Uncheck bookmarks to avoid also importing them into Chromium’s bookmark manager. |
-| Passwords | Export a CSV in Arc at `arc://password-manager/settings`, Chrome at `chrome://password-manager/settings`, or [Apple Passwords](https://support.apple.com/guide/passwords/mchl35b12625/mac). Choose **Import Passwords and Cookies… → Open password manager → Select file**. Choose the saved account on the matching sign-in page to fill the form. This makes a one-time copy. There’s no built-in iCloud password sync. |
+| Arc spaces, favorites, folders and tabs | Review the current sidebar. To leave out separate bookmark files from Arc profiles, turn off **Include bookmarks from all profiles**. |
+| An earlier Arc sidebar | Use **Choose File… → Arc sidebar or Markdown…** and select a dated `StorableSidebar.*.json` from `~/Library/Application Support/Arc` or [Arc’s Markdown export](https://resources.arc.net/hc/en-us/articles/25583851606039-How-Do-I-Export-My-Data-from-Arc). Browsy reads only the selected file. |
+| Chrome bookmarks | Profiles appear by folder name. To identify yours, look at the end of **Profile Path** in `chrome://version`. Browsy checks local and account bookmarks on this Mac. For encrypted profiles, choose **Use HTML…** with [Chrome’s bookmarks export](https://support.google.com/chrome/answer/96816?hl=en). You can also use **Choose File…** if a browser is missing. |
+| Open Chrome tabs | Before you review the profile, [press ⇧⌘D in each Chrome window](https://support.google.com/chrome/answer/157179?co=GENIE.Platform%3DDesktop&hl=en) to save its tabs in a bookmark folder. If the profile is missing, click the refresh arrow in Browsy to check again. |
+| Chrome history | After importing bookmarks, choose **Browsing history → Choose…**. If your profile appears, select it and check only **Browsing history**. You can also open the history importer from the Chrome guide. |
+| Passwords | Choose **Passwords & Cookies…** or **See How**. Export a CSV from `arc://password-manager/settings`, `chrome://password-manager/settings` or [Apple Passwords](https://support.apple.com/guide/passwords/mchl35b12625/mac). In Browsy choose **Open password manager → Import passwords → Select file**. Select a saved account on the matching sign-in page to fill the form. This is a one-time copy. There’s no built-in iCloud password sync. |
 | Cookies | Choose your own JSON or Netscape cookies.txt file on the same import page. Filter by domain and select the sites to import. Matching cookies are replaced. Some sites require a fresh sign-in. |
 
 [Arc says the Mac app will stop opening on December 22, 2026](https://resources.arc.net/hc/en-us/articles/44412972248471-Arc-Sunset-Key-Dates-and-What-to-Expect). Make any exports you need before then. Keep password and cookie exports private and delete them after verifying the transfer.

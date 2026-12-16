@@ -129,7 +129,12 @@ test('the landing page has a single direct download and shows the actual release
     assert.match(guide,/About Browsy/);
     assert.doesNotMatch(html.replace(guide,''),/JBrowse/);
     assert.match(html,/replace your existing copy/);
-    assert.match(html,/Import Browser Data/);
+    const migration=html.match(/<details id="migration">[\s\S]*?<\/details>/)?.[0];
+    assert.match(migration,/<summary>Move from Arc or Chrome<\/summary>/);
+    assert.match(migration,/first launch[\s\S]+Review…[\s\S]+Import[\s\S]+From Arc[\s\S]+From Chrome/);
+    assert.match(migration,/Passwords and cookies are separate, optional imports/);
+    assert.match(migration,/Browsy → Import Browser Data…[\s\S]+Choose File…/);
+    assert.doesNotMatch(migration,/<(?:form|input|iframe)\b/i);
     assert.doesNotMatch(html,/<script|@@|https?:\/\/(?:www\.)?(?:gstatic|googleapis|googletagmanager)\./i);
     assert.equal((await readFile(join(out,'Browsy-arm64.dmg.sha256'),'utf8')),checksum);
     assert.deepEqual(await readFile(join(out,'Browsy-arm64.dmg')),file);
