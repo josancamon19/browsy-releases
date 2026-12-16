@@ -253,8 +253,8 @@ test('the archived 0.1.7 four-tab results retain phase boundaries and paired tot
   assert.throws(()=>desktopTabsCopy({...report,rounds:report.rounds.slice(0,5)}));
 });
 
-test('the M1 Max page and the public trial viewer use the same release',async()=>{
-  const current=JSON.parse(await readFile('docs/comparison-trials.json','utf8'));
+const current=JSON.parse(await readFile('docs/comparison-trials.json','utf8'));
+test('the M1 Max page and the public trial viewer use the same release',()=>{
   assert.equal(current.revision,measuredRelease.revision);
   const copy=performanceCopy(current);
   assert.equal(copy.MEASURED,measuredRelease.version);
@@ -262,12 +262,46 @@ test('the M1 Max page and the public trial viewer use the same release',async()=
   for(const rows of [copy.SITE_ROWS,copy.SITE_CPU_ROWS,copy.SITE_PAINT_ROWS])
     assert.equal(rows.split('\n').length,5);
   assert.equal(copy.PROJECT_ROWS.split('\n').length,3);
-  assert.equal(copy.WORK.split('\n').length,3);
-  assert.equal(copy.SPEED.split('\n').length,4);
   assert.ok(!('HIGHLIGHT' in copy));
   if(measuredRelease!==archive) {
     assert.throws(()=>performanceCopy(release));
     assert.throws(()=>archivedCopy(current));
+  }
+});
+
+test('current TypeScript and Speedometer rows and leaders agree with the exported trials',()=>{
+  const copy=performanceCopy(current);
+  // Read the four observations directly, independently of the trial viewer and its median helper.
+  function expected(mode,job,browsers) {
+    const {columns,measurements}=current.tests.find(t=>t.mode===mode);
+    return browsers.map(name=>{
+      const rows=measurements[job].filter(row=>row[0]===name);
+      assert.equal(rows.length,4);
+      const middle=key=>{
+        const column=columns.indexOf(key);
+        assert.ok(column>=2,key);
+        const values=rows.map(row=>row[column]).sort((a,b)=>a-b);
+        return (values[1]+values[2])/2;
+      };
+      const {version}=current.browsers.find(b=>b.name===name);
+      const label=name.startsWith('Chrome')?'Chrome '+version.split('.')[0]:name.split(' ')[0];
+      const seconds=key=>(middle(key)/1000).toFixed(2)+' s';
+      return [label,middle('medianMiB').toFixed(1)+' MiB',seconds('cpuMs'),
+        mode==='compiler'?seconds('ms'):middle('score').toFixed(2)];
+    });
+  }
+  const cells=html=>html.split('\n').map(row=>Array.from(row.matchAll(/<t[hd]\b[^>]*>([^<]+)</g),m=>m[1]));
+  const browsers=['Browsy','ArcCore (engine only)','Chrome additional'];
+  assert.deepEqual(cells(copy.WORK),expected('compiler','TypeScript',browsers));
+  const scores=expected('speedometer','Speedometer 3.1',[...browsers,'Chrome']);
+  assert.deepEqual(cells(copy.SPEED),scores);
+
+  const best=Math.max(...scores.map(row=>Number(row[3])));
+  const leaders=scores.filter(row=>Number(row[3])===best).map(row=>row[0]);
+  if(leaders.length===scores.length)assert.match(copy.SPEED_LEAD,/All four median scores tied/);
+  else {
+    assert.match(copy.SPEED_LEAD,leaders.length===1?/had the highest median score/:/tied for the highest median score/);
+    for(const [label] of scores)assert.equal(copy.SPEED_LEAD.includes(label),leaders.includes(label),label);
   }
 });
 
@@ -301,13 +335,13 @@ test('each public coding page and the editor with reference tabs open have indep
   assert.match(copy.SITE_ROWS,/299\.4<\/td><td>369\.0<\/td><td>327\.2/);
   assert.match(copy.SITE_ROWS,/249\.8<\/td><td>309\.4<\/td><td>279\.2/);
   assert.equal(copy.SITE_COMPARE,'Browsy used less memory than Chrome 159 on all five pages.');
-  assert.equal(copy.FIRST_PAINT,'Chrome 159 reached first contentful paint sooner on four of five pages.');
+  assert.equal(copy.FIRST_PAINT,'Chrome 159 reached first contentful paint sooner than Browsy on four of five pages.');
   const project=release.tests.find(j=>j.mode==='project');
-  const readings=project.measurements['Open project'];
+  const projectRows=project.measurements['Open project'];
   for(const [i,app] of ['Browsy','Chrome additional','ArcCore (engine only)'].entries()) {
     const row=copy.PROJECT_ROWS.split('\n')[i];
     for(const key of ['idleMiB','editMiB','wholeCpuMs']) {
-      const values=readings.filter(r=>r[0]===app).map(r=>r[project.columns.indexOf(key)]).sort((a,b)=>a-b);
+      const values=projectRows.filter(r=>r[0]===app).map(r=>r[project.columns.indexOf(key)]).sort((a,b)=>a-b);
       const value=(values[1]+values[2])/2;
       assert.ok(row.includes(key==='wholeCpuMs'?(value/1000).toFixed(2)+' s':value.toFixed(1)+' MiB'));
     }
@@ -321,9 +355,9 @@ test('each public coding page and the editor with reference tabs open have indep
   for(const row of pages.measurements['React Learn'])
     if(row[0]==='Browsy')row[pages.columns.indexOf('medianMiB')]=800;
   assert.equal(archivedCopy(altered).SITE_COMPARE,'Browsy used less memory than Chrome 159 on four of five pages.');
-  for(const rows of Object.values(pages.measurements))
-    for(const row of rows)row[pages.columns.indexOf('paintMs')]=row[0]==='Browsy'?100:200;
-  assert.equal(archivedCopy(altered).FIRST_PAINT,'Browsy reached first contentful paint sooner on all five pages.');
+  // ArcCore paints first in every trial. The text compares only Browsy and Chrome 159.
+  readings(altered,'sites','paintMs',name=>name.startsWith('ArcCore')?50:name==='Browsy'?100:200);
+  assert.equal(archivedCopy(altered).FIRST_PAINT,'Browsy reached first contentful paint sooner than Chrome 159 on all five pages.');
   for(const rows of Object.values(pages.measurements))
     for(const row of rows)row[pages.columns.indexOf('paintMs')]=row[0]==='Browsy'?199.9:200.2;
   assert.equal(archivedCopy(altered).FIRST_PAINT,
@@ -411,6 +445,8 @@ test('the M1 Max page names the measured sources and describes the actual median
   assert.match(page,/Chrome 144<\/th><td>728\.1 MiB<\/td><td>25\.94 s<\/td><td>38\.59<\/td>/);
   assert.match(page,/Browsy 0\.1\.2 used 7% more memory than Chrome 159/);
   assert.match(page,/December 16, 2026/);
+  assert.match(page,/hardware acceleration enabled/);
+  assert.match(page,/set the offscreen viewport to 1,195 × 859/);
   assert.match(page,/ArcCore excludes Arc’s desktop interface, account and sync/);
   for(const {version} of release.browsers)assert.ok(page.includes(version));
 });

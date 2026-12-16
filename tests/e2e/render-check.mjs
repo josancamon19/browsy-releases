@@ -1,6 +1,6 @@
 // Run in a regular tab, without opening a debugging socket or inspecting
 // another page. The caller supplies a fresh path for each acknowledgement.
-export function renderCheck(reply,{close=false}={}) {
+export function renderCheck(reply,{close=false,reportPermission=false}={}) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Browsy</title>
   <style>
     :root { color-scheme:light dark }
@@ -11,6 +11,7 @@ export function renderCheck(reply,{close=false}={}) {
   <main><p>Checking Browsy…</p><canvas width="1" height="1"></canvas></main>
   <script>
     (async () => {
+      ${reportPermission?"const permission=Notification.permission;":""}
       const canvas=document.querySelector('canvas');
       const gl=canvas.getContext('webgl2');
       if (!gl) throw Error('WebGL 2');
@@ -22,7 +23,8 @@ export function renderCheck(reply,{close=false}={}) {
       if (getComputedStyle(document.body).display!=='grid' || canvas.offsetWidth!==137)
         throw Error('CSS layout');
       const response=await fetch(${JSON.stringify(reply)},{
-        method:'POST',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'
+        method:'POST',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',
+        ${reportPermission?"headers:{'x-notification-permission':permission}":""}
       });
       if (!response.ok) throw Error('loopback request');
       document.querySelector('p').textContent='Browsy is ready. You can close this tab.';

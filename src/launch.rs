@@ -57,7 +57,7 @@ pub(crate) fn seed(path: &Path, contents: serde_json::Value) -> io::Result<()> {
     result
 }
 
-const INITIAL: &str = "Chromium Initial Preferences";
+pub(crate) const INITIAL: &str = "Chromium Initial Preferences";
 // Chromium derives a stable search engine GUID from Google's prepopulate ID 1.
 const GOOGLE_GUID: &str = "485bf7d3-0215-45af-87dc-538868000001";
 
@@ -354,6 +354,88 @@ mod tests {
         fs::write(old.join("Sidebar.json"), "folders").unwrap();
         fs::write(old.join("Local State"), "browser").unwrap();
         (exe, old, support.join("Browsy"))
+    }
+
+    fn pending_first_run(home: &Path) -> (PathBuf, PathBuf, PathBuf) {
+        let (exe, _, profile) = previous_install(home);
+        prepare(&profile, true, false).unwrap();
+        let initial = profile.join(INITIAL);
+        let mut seed: serde_json::Value =
+            serde_json::from_slice(&fs::read(&initial).unwrap()).unwrap();
+        seed["profile"] = json!({"cookie_controls_mode": 1});
+        seed["other"] = json!({"preserve": true});
+        fs::write(&initial, seed.to_string()).unwrap();
+        let tools = profile.join(BUILTIN);
+        directory(&tools).unwrap();
+        let manifest = tools.join("manifest.json");
+        let mut old: serde_json::Value =
+            serde_json::from_str(include_str!("../extension/manifest.json")).unwrap();
+        old["version"] = "0.1.3".into();
+        fs::write(&manifest, old.to_string()).unwrap();
+        (exe, initial, manifest)
+    }
+
+    #[test]
+    fn notification_upgrade_repairs_an_interrupted_desktop_first_run() {
+        let home = scratch();
+        let (exe, initial, _) = pending_first_run(&home);
+        let mut expected: serde_json::Value =
+            serde_json::from_slice(&fs::read(&initial).unwrap()).unwrap();
+        expected["profile"]["default_content_setting_values"] = json!({"notifications": 2});
+        let launch = Launch::new(&exe, &home, &home, &[]).unwrap();
+        assert!(launch.first_run && !launch.agent);
+        launch.prepare().unwrap();
+        let actual: serde_json::Value =
+            serde_json::from_slice(&fs::read(&initial).unwrap()).unwrap();
+        assert_eq!(actual, expected);
+        assert!(!launch.profile.join("Default/Preferences").exists());
+        assert!(!launch.profile.join("First Run").exists());
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn notification_upgrade_only_repairs_our_pending_unlinked_seed() {
+        use std::os::unix::fs::{MetadataExt, symlink};
+        for case in [
+            "no manifest",
+            "other key",
+            "completed",
+            "preferences",
+            "locked",
+            "ask",
+            "symlink",
+            "hardlink",
+        ] {
+            let home = scratch();
+            let (exe, initial, manifest) = pending_first_run(&home);
+            let profile = initial.parent().unwrap();
+            let target = home.join("other");
+            match case {
+                "no manifest" => fs::remove_file(manifest).unwrap(),
+                "other key" => fs::write(manifest, r#"{"version":"0.1.3","key":"other"}"#).unwrap(),
+                "completed" => fs::write(profile.join("First Run"), "").unwrap(),
+                "preferences" => fs::write(profile.join("Default/Preferences"), "{}").unwrap(),
+                "locked" => symlink("test-1234", profile.join("SingletonLock")).unwrap(),
+                "ask" => fs::write(
+                    &initial,
+                    r#"{"profile":{"default_content_setting_values":{"notifications":3}}}"#,
+                )
+                .unwrap(),
+                "symlink" => {
+                    fs::rename(&initial, &target).unwrap();
+                    symlink(&target, &initial).unwrap();
+                }
+                "hardlink" => fs::hard_link(&initial, target).unwrap(),
+                _ => unreachable!(),
+            }
+            let original = fs::read(&initial).unwrap();
+            let inode = initial.symlink_metadata().unwrap().ino();
+            let launch = Launch::new(&exe, &home, &home, &[]).unwrap();
+            launch.prepare().unwrap();
+            assert_eq!(initial.symlink_metadata().unwrap().ino(), inode, "{case}");
+            assert_eq!(fs::read(initial).unwrap(), original, "{case}");
+            fs::remove_dir_all(home).unwrap();
+        }
     }
 
     #[test]

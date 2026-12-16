@@ -170,6 +170,7 @@ void BrowsyCheckStartup(int count,const char **args) {
     free(realHome);
     NSString *expected=[NSString stringWithFormat:@"--user-data-dir=%s/Library/Application Support/Browsy",getenv("BROWSY_TEST_HOME")];
     if (count<2 || ![expected isEqual:@(args[1])]) exit(2);
+    if (getenv("BROWSY_TEST_PREPARE_ONLY")) _exit(0);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,800*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
         checkWindow();
     });

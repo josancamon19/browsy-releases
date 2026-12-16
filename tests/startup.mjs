@@ -13,16 +13,31 @@ assert.match(basename(process.env.BROWSY_TEST_HOME),/^\.browsy-initial\.[a-zA-Z0
 const profile=join(process.env.BROWSY_TEST_HOME,'Library/Application Support/Browsy');
 const file=async name=>JSON.parse(await readFile(join(profile,'Default',name),'utf8'));
 const cookie='browsy_restore='+randomBytes(16).toString('hex');
+async function useEarlierDefaults(name) {
+  await unlink(join(profile,'.browsy-notifications-v1'));
+  const installed=join(profile,'Browsy Tools/manifest.json');
+  const tools=JSON.parse(await readFile(installed,'utf8'));
+  await writeFile(installed,JSON.stringify({...tools,version:'0.1.3'}));
+  const path=join(profile,name);
+  const preferences=JSON.parse(await readFile(path,'utf8'));
+  const settings=preferences.profile.default_content_setting_values;
+  assert.equal(settings.notifications,2);
+  delete settings.notifications;
+  if(!Object.keys(settings).length) delete preferences.profile.default_content_setting_values;
+  await writeFile(path,JSON.stringify(preferences));
+}
+
 let check;
 const fixture=createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   if (req.method==='GET' && req.url===check.path) {
     check.cookies.push(req.headers.cookie);
     if(!check.repeat) res.setHeader('Set-Cookie',cookie+'; Path=/; HttpOnly; SameSite=Lax; Max-Age=600');
-    res.writeHead(200,{'Content-Type':'text/html;charset=utf-8'}).end(renderCheck(check.reply));
+    res.writeHead(200,{'Content-Type':'text/html;charset=utf-8'}).end(renderCheck(check.reply,{reportPermission:true}));
   } else if (req.method==='GET' && req.url==='/') {
     res.end('<title>Previous tab</title>');
   } else if(req.method==='POST' && req.url===check.reply) {
+    check.permission=req.headers['x-notification-permission'];
     check.finished=true;
     res.writeHead(200,{'Content-Type':'text/plain'}).end(check.title);
   } else res.writeHead(404).end();
@@ -31,7 +46,8 @@ fixture.listen(0,'127.0.0.1');
 await once(fixture,'listening');
 const url='http://127.0.0.1:'+fixture.address().port+'/';
 try {
-  const initialLink=process.argv[3]==='--initial-link';
+  const interrupted=process.argv[3]==='--interrupted-link';
+  const initialLink=interrupted || process.argv[3]==='--initial-link';
   for(const layout of initialLink?['initial link']:['first','restored','collapsed','expanded','incoming']) {
     const repeat=layout!=='first' && !initialLink;
     const incoming=layout==='incoming' || initialLink;
@@ -40,6 +56,7 @@ try {
     check={repeat,title:'Browsy '+randomBytes(12).toString('hex'),reply:'/'+randomBytes(16).toString('hex'),
       path:target.pathname+target.search,cookies:[],finished:false};
     const env={...process.env,BROWSY_TEST_PAGE:address,BROWSY_TEST_TITLE:check.title};
+    delete env.BROWSY_TEST_PREPARE_ONLY;
     if (incoming && repeat) env.BROWSY_TEST_PREVIOUS=url;
     else delete env.BROWSY_TEST_PREVIOUS;
     if (incoming) env.BROWSY_TEST_DIRECT='1';
@@ -65,13 +82,7 @@ try {
     let inode;
     if(layout==='restored') {
       // A pre-upgrade profile has never recorded the new default.
-      await unlink(join(profile,'.browsy-notifications-v1'));
-      const installed=join(profile,'Browsy Tools/manifest.json');
-      const tools=JSON.parse(await readFile(installed,'utf8'));
-      await writeFile(installed,JSON.stringify({...tools,version:'0.1.3'}));
-      const preferences=await file('Preferences');
-      delete preferences.profile.default_content_setting_values.notifications;
-      await writeFile(join(profile,'Default','Preferences'),JSON.stringify(preferences));
+      await useEarlierDefaults('Default/Preferences');
       inode=(await stat(profile)).ino;
       await rename(join(profile,'Browsy Tools'),join(profile,'JBrowse Tools'));
       await rename(profile,previous);
@@ -84,6 +95,16 @@ try {
       await unlink(lock);
       console.log('✓ Left a locked previous profile in place and explained how to proceed');
     }
+    if(interrupted) {
+      // Prepare the isolated desktop files but exit before ChromeMain creates
+      // Preferences. Resume from the last release without a notification default.
+      await promisify(execFile)(binary,[address],{
+        env:{...env,BROWSY_TEST_PREPARE_ONLY:'1'},timeout:8000,
+      });
+      for(const name of ['First Run','Default/Preferences'])
+        await assert.rejects(()=>access(join(profile,name)),{code:'ENOENT'});
+      await useEarlierDefaults('Chromium Initial Preferences');
+    }
     const {stdout}=await promisify(execFile)(binary,incoming?[address]:[],{env,timeout:18000});
     if(layout==='restored') {
       assert.equal((await stat(profile)).ino,inode);
@@ -94,6 +115,8 @@ try {
     }
     assert.match(stdout,incoming ? /Opened incoming link/ : repeat ? /Restored local page/ : /First launch used the local new tab/);
     assert.equal(check.finished,true,'The renderer must complete the loopback handshake');
+    assert.equal(check.permission,'denied','The first page script must see notifications blocked');
+    if(interrupted) console.log('✓ First incoming page saw notifications denied after resuming an interrupted 0.1.3 setup');
     assert.deepEqual(check.cookies,repeat?[cookie]:[undefined]);
     const preferences=await file('Preferences');
     const secure=await file('Secure Preferences');

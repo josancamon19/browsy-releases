@@ -51,7 +51,7 @@ e2e-store: build
 	node tests/e2e/store.mjs --interactive
 
 verify: test e2e
-	BROWSY_CHECK_TAB_LAYOUT=1 ./scripts/ui-test.sh --bench
+	BROWSY_CHECK_TAB_LAYOUT=1 BROWSY_CHECK_SWITCHES=1 ./scripts/ui-test.sh --bench
 	python3 -I -B tests/branding.test.py
 	python3 -I -B tests/product-ui.test.py
 	./scripts/check-bundle.sh

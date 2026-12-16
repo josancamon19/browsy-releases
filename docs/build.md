@@ -50,6 +50,8 @@ The extension ID and Keychain service remain the same so an upgrade can reuse ex
 
 Starting with 0.1.4, site notifications are blocked by default. On the first closed-profile upgrade from Browsy 0.1.0 through 0.1.3, the app adds a missing notification default to the Default profile. Stored site exceptions and explicit defaults stay intact. Earlier versions can represent Ask with a missing key. To restore that choice, open **Settings → Site notifications** and let sites ask. Browsy retries on the next clean launch if another process holds the profile lock or changes the file during this update. A one-time marker keeps a later choice of Ask intact even if you reopen an older copy of the app. Linked and malformed preference files are left alone.
 
+If an older setup stopped before Chromium created its profile, 0.1.9 also checks the pending initial preferences. It adds the missing notification block only when the old Browsy extension identifies the profile and neither `First Run` nor `Default/Preferences` exists. The same checks for locks, explicit choices and linked files apply.
+
 If Browsy asks you to quit the old app after a crash and the move has not happened yet, open the old app once and quit it cleanly with ⌘Q. Then start Browsy. Leave the lock files alone and let Browsy create its own folder.
 
 The regular profile is in `~/Library/Application Support/Browsy`. It contains Chromium’s user data and three Browsy-specific pieces.

@@ -115,9 +115,9 @@ function pageSummary(pages,chrome,metric) {
     ' on all five pages at the precision shown.';
   const coverage=count===5?'all five pages':['','one','two','three','four'][count]+' of five pages';
   const [winner,opponent]=browsy>other?['Browsy',chrome]:[chrome,'Browsy'];
-  const tied=browsy===other;
-  const action=memory?'used less memory'+(tied?'':' than '+opponent):'reached first contentful paint sooner';
-  return (tied?subject+' each':winner)+' '+action+' on '+coverage+'.';
+  const action=memory?'used less memory':'reached first contentful paint sooner';
+  const comparison=browsy===other?subject+' each '+action:winner+' '+action+' than '+opponent;
+  return comparison+' on '+coverage+'.';
 }
 
 function scoreSummary(names,scores) {

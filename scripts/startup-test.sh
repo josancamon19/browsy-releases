@@ -18,4 +18,7 @@ BROWSY_TEST_HOME="$temporary" node tests/startup.mjs "$app/Contents/MacOS/Browsy
 # Run the same bundle with a fresh test profile and a link on its first launch.
 mv "$temporary/Library/Application Support/Browsy" "$temporary/previous-fixture"
 BROWSY_TEST_HOME="$temporary" node tests/startup.mjs "$app/Contents/MacOS/Browsy" --initial-link
+# A third home covers a first launch interrupted before Chromium starts.
+mv "$temporary/Library/Application Support/Browsy" "$temporary/link-fixture"
+BROWSY_TEST_HOME="$temporary" node tests/startup.mjs "$app/Contents/MacOS/Browsy" --interrupted-link
 codesign --verify --strict --deep "$app"

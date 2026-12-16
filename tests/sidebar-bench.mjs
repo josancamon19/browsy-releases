@@ -30,8 +30,16 @@ await withProfile(async({directory,start})=>{
     app.exit.then(()=>{throw Error('Sidebar benchmark stopped early. '+app.diagnostics());})
   ]);
   const data=JSON.parse(samples);
-  for(const [key,name] of Object.entries({
-    sameSnapshot:'Unchanged snapshot',inboxTitle:'Pinned inbox title change',pageTitle:'Ordinary page title change'
+  const checkLayout=process.env.BROWSY_CHECK_TAB_LAYOUT==='1';
+  const checkSwitches=process.env.BROWSY_CHECK_SWITCHES==='1';
+  for(const [key,[name,requireZero]] of Object.entries({
+    sameSnapshot:['Unchanged snapshot',checkLayout],
+    inboxTitle:['Pinned inbox title change',checkLayout],
+    pageTitle:['Ordinary page title change',checkLayout],
+    ordinarySwitch:['Switch between ordinary tabs',checkSwitches],
+    pinSwitch:['Switch between pinned Gmail and Calendar',checkSwitches],
+    mixedSwitch:['Switch between Gmail and an ordinary tab',checkSwitches],
+    ordinaryLoading:['Ordinary tab loading change',checkSwitches]
   })) {
     const times=data[key],requests=data[key+'Requests'];
     assert.equal(times?.length,40,name);
@@ -40,7 +48,7 @@ await withProfile(async({directory,start})=>{
     assert.ok(requests.every(n=>n===0 || n===1));
     const total=requests.reduce((a,b)=>a+b,0);
     summary(name+' in 100 generated records · '+total+' full model requests',times,4);
-    if(process.env.BROWSY_CHECK_TAB_LAYOUT==='1') assert.equal(total,0,name);
+    if(requireZero) assert.equal(total,0,name);
   }
   for (const [key,[label,count,trackRebuilds]] of Object.entries(labels)) {
     assert.equal(data[key]?.length,count,label);
@@ -52,7 +60,7 @@ await withProfile(async({directory,start})=>{
       assert.ok(rebuilds.every(n=>Number.isSafeInteger(n) && n>=0),label+' invalid rebuild count');
       const layouts=rebuilds.reduce((a,b)=>a+b,0);
       summary(label+' · '+layouts+' full rebuilds',data[key],4);
-      if(process.env.BROWSY_CHECK_TAB_LAYOUT==='1') assert.equal(layouts,0,label+' triggered a layout');
+      if(checkLayout) assert.equal(layouts,0,label+' triggered a layout');
     } else summary(label,data[key],2);
   }
 });

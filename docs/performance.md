@@ -1,5 +1,23 @@
 # Sidebar performance on Apple silicon
 
+## Switching tabs in Browsy 0.1.9
+
+When it builds the sidebar, Rust checks whether changing the selection could reassign any pinned site. If the assignments are stable, AppKit moves the highlight between pins and ordinary tabs without sending unchanged URLs and titles back to Rust. Loading indicators on ordinary tabs can also update directly. Navigation, saved rows, uncertain matches, and simultaneous changes still go through the full model.
+
+On December 16, 2026, we compared this change with 0.1.8 in two separate GitHub Actions jobs on Apple silicon. Each job used the same Mac for its four tests, in the order before, after, after, before. Each cell shows two medians in **milliseconds**. Each median covers 40 updates after one warm-up.
+
+| Sidebar operation | Job 1 before | Job 1 after | Job 2 before | Job 2 after |
+| --- | ---: | ---: | ---: | ---: |
+| Two ordinary tabs | 0.5505, 0.6815 | 0.1555, 0.1478 | 0.6554, 0.7200 | 0.1529, 0.1526 |
+| Gmail and Calendar pins | 0.5641, 0.6767 | 0.1245, 0.1207 | 0.6351, 0.6704 | 0.1250, 0.1247 |
+| Gmail pin and an ordinary tab | 0.5520, 0.7360 | 0.1510, 0.1474 | 0.6305, 0.5829 | 0.1559, 0.1482 |
+| Loading indicator on an ordinary tab | 0.5402, 0.6647 | 0.0979, 0.0969 | 0.6250, 0.6348 | 0.0983, 0.1020 |
+| Read the same 100 records | 0.0405, 0.0470 | 0.0401, 0.0402 | 0.0428, 0.0410 | 0.0411, 0.0423 |
+
+The first four cases made 640 full requests before the change and zero afterward. The fixture used 100 generated tab records alongside two actual browser tabs and 5,000 saved links. Timings start with reading the records and end after updating the AppKit sidebar. They exclude the browser’s work to activate a real tab, page rendering and display latency. The separate click measurement in `make bench` includes Chromium selection.
+
+To repeat this comparison, use two disposable checkouts of 0.1.9. In the baseline checkout, replace only `src/sidebar.rs` and `macos/Browser.m` with their 0.1.8 versions. In each checkout run `make build` and then `./scripts/ui-test.sh --bench`. Enable `BROWSY_CHECK_SWITCHES=1` only in the updated checkout to check that the first four cases make zero full requests.
+
 ## Updating busy tabs in Browsy 0.1.8
 
 A new mail count can change a page title without changing what the sidebar should show. Browsy keeps the saved label on a pinned page. For an ordinary web page it can update the title by tab ID. Both paths avoid serializing the other tabs when only titles changed. The browser still asks the Rust model to resolve changes in address, loading state, order, selection and saved pages.

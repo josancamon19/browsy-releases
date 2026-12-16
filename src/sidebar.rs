@@ -273,7 +273,7 @@ impl Window {
     ) -> Value {
         let full = revision == 0 || revision != self.revision;
         let previous = std::mem::take(&mut self.activity);
-        let (favorites, open) = self.refresh(entries, outline, tabs, true);
+        let (favorites, open, stable_bindings) = self.refresh(entries, outline, tabs, true);
         // An ordinary tab switch can reuse the native viewport, even when
         // the selected tab or a page title changed.
         if self.revision == 0 || previous != self.activity {
@@ -283,7 +283,13 @@ impl Window {
             .activity
             .iter()
             .find_map(|(&index, &(_, active, _))| active.then_some(index));
-        let selection = tabs.iter().find(|t| t.active).map_or(0, |t| t.tab);
+        let mut active = tabs.iter().filter(|t| t.active);
+        let selection = active.next().map_or(0, |t| t.tab);
+        // With the same snapshot and bindings, switching between two open
+        // rows or favorites cannot change a saved row or its revision.
+        // The caller must also find the new selection in those two lists.
+        let stable_selection =
+            stable_bindings && selected.is_none() && selection != 0 && active.next().is_none();
         let selected_item = self
             .bound
             .iter()
@@ -296,6 +302,7 @@ impl Window {
             "revision":self.revision,
             "selection":selection,
             "selected_item":selected_item,
+            "stable_selection":stable_selection,
         });
         if full {
             let folders: Vec<_> = outline
@@ -311,7 +318,7 @@ impl Window {
     // A hidden window still needs sticky, per-window tab bindings. The
     // saved rows and revision belong to the last rendered viewport.
     fn shortcuts(&mut self, entries: &[Item], outline: &Outline, tabs: &[Tab]) -> Value {
-        let (favorites, open) = self.refresh(entries, outline, tabs, false);
+        let (favorites, open, _) = self.refresh(entries, outline, tabs, false);
         // Only send data used by number keys. The app can resume an
         // unclaimed local project by URL without drawing any buttons.
         let pins: Vec<_> = favorites
@@ -332,8 +339,9 @@ impl Window {
         outline: &Outline,
         tabs: &'a [Tab],
         update_rows: bool,
-    ) -> (Vec<Row<'a>>, Vec<Row<'a>>) {
+    ) -> (Vec<Row<'a>>, Vec<Row<'a>>, bool) {
         let live: HashMap<_, _> = tabs.iter().map(|tab| (tab.tab, tab)).collect();
+        let mut stable_bindings = update_rows && live.len() == tabs.len() && !live.contains_key(&0);
         // Never leave an unrelated site under a trusted favorite's name. A
         // just-created tab can report an empty URL while the navigation starts.
         self.bound.retain(|saved, id| {
@@ -431,6 +439,12 @@ impl Window {
             };
             let pins = cursors.entry(home).or_insert(0..favorites.len());
             if let Some(i) = pins.find(|&i| favorites[i].tab == 0 && favorites[i].url == home) {
+                // An occupied exact link can leave a second copy for a home
+                // pin. The next retain pass drops that binding, so a new
+                // active tab could win the pin even with unchanged URLs.
+                if stable_bindings && outline.matching(entries, &tab.url).next().is_some() {
+                    stable_bindings = false;
+                }
                 let row = &mut favorites[i];
                 row.tab = tab.tab;
                 row.active = tab.active;
@@ -446,7 +460,7 @@ impl Window {
             .filter(|t| !claimed.contains(&t.tab))
             .map(Row::open)
             .collect();
-        (favorites, open)
+        (favorites, open, stable_bindings)
     }
 }
 
@@ -714,7 +728,7 @@ mod tests {
         fn view<'a>(&mut self, lib: &'a Library, tabs: &'a [Tab]) -> View<'a> {
             let outline = Outline::new(lib);
             self.activity.clear();
-            let (favorites, tabs) = self.refresh(lib.entries(), &outline, tabs, true);
+            let (favorites, tabs, _) = self.refresh(lib.entries(), &outline, tabs, true);
             let saved = self.rows(lib.entries(), &outline, 0, outline.saved.len());
             View {
                 favorites,
@@ -1022,6 +1036,118 @@ mod tests {
         let expanded = hidden.render(entries, &outline, &tabs, 0, 1);
         assert_eq!(expanded["favorites"], next["favorites"]);
         assert_eq!(expanded["tabs"], next["tabs"]);
+    }
+
+    #[test]
+    fn stable_selection_matches_repeated_full_refreshes() {
+        let mut library = Library::default();
+        let second = library
+            .add(0, "Work", Some("https://mail.google.com/"))
+            .unwrap();
+        library.relocate(second, FAVORITES, None).unwrap();
+        let entries = library.entries();
+        let outline = Outline::new(&library);
+        let mut tabs = vec![
+            page(1, "https://example.com/"),
+            page(2, "https://mail.google.com/mail/u/0/#inbox"),
+            page(3, "https://calendar.google.com/calendar/u/0/r/week"),
+            page(4, "https://mail.google.com/mail/u/1/"),
+            page(5, "https://mail.google.com/mail/u/2/"),
+            page(6, "https://github.com/"),
+            page(7, "https://chatgpt.com/"),
+        ];
+        tabs[5].loading = true;
+        tabs.extend((8..=100).map(|i| page(i, &format!("https://example.com/{i}"))));
+        let mut window = Window::default();
+        let mut cached = window.render(entries, &outline, &tabs, 0, 1);
+        assert_eq!(cached["stable_selection"], true);
+        assert_eq!(cached["favorites"][0]["tab"], 2);
+        assert_eq!(cached["favorites"][1]["tab"], 3);
+        let bindings = window.bound.clone();
+        let activity = window.activity.clone();
+        assert!(!activity.is_empty());
+        let revision = cached["revision"].as_u64().unwrap();
+        cached.as_object_mut().unwrap().remove("folders");
+        for (i, next) in [100, 2, 3, 4, 5, 7, 1, 5, 2, 100].into_iter().enumerate() {
+            for t in &mut tabs {
+                t.active = t.tab == next;
+            }
+            // Reproduce only the local edits available to the native sidebar.
+            let mut item = Value::Null;
+            let mut changed = 0;
+            for section in ["favorites", "tabs"] {
+                for row in cached[section].as_array_mut().unwrap() {
+                    let active = row["tab"] == next;
+                    if row["active"] != active {
+                        row["active"] = json!(active);
+                        changed += 1;
+                    }
+                    if active && section == "favorites" {
+                        item = row["id"].clone();
+                    }
+                }
+            }
+            assert_eq!(changed, 2);
+            cached["selection"] = json!(next);
+            cached["selected_item"] = item;
+            let full = window.render(entries, &outline, &tabs, revision, i as u64 + 2);
+            assert_eq!(full, cached, "switch to tab {next}");
+            assert_eq!(window.bound, bindings);
+            assert_eq!(window.activity, activity);
+        }
+    }
+
+    #[test]
+    fn unstable_selection_can_reassign_a_home_pin_behind_an_occupied_exact_link() {
+        let mut library = Library::default();
+        let starred = "https://mail.google.com/mail/u/0/#starred";
+        let saved = library.add(0, "Starred", Some(starred)).unwrap();
+        let entries = library.entries();
+        let outline = Outline::new(&library);
+        let mut tabs = [
+            page(2, starred),
+            page(1, starred),
+            page(3, "https://mail.google.com/mail/u/0/#inbox"),
+        ];
+        let mut window = Window::default();
+        let first = window.render(entries, &outline, &tabs, 0, 1);
+        assert_eq!(window.bound[&saved], 2);
+        assert_eq!(first["favorites"][0]["tab"], 1);
+        assert_eq!(first["tabs"][0]["tab"], 3);
+        assert_eq!(first["stable_selection"], false);
+        tabs[1].active = false;
+        tabs[2].active = true;
+        let switched = window.render(entries, &outline, &tabs, 1, 2);
+        assert_eq!(window.bound[&saved], 2);
+        assert_eq!(switched["favorites"][0]["tab"], 3);
+        assert_eq!(switched["tabs"][0]["tab"], 1);
+        assert_eq!(switched["stable_selection"], true);
+    }
+
+    #[test]
+    fn stable_selection_excludes_saved_rows_and_ambiguous_snapshots() {
+        let mut library = Library::default();
+        let folder = library.children(0).next().unwrap().id;
+        let visible = |library: &Library, tabs: &[Tab]| {
+            Window::default().render(library.entries(), &Outline::new(library), tabs, 0, 1)
+        };
+        let saved = [page(1, "https://github.com/")];
+        assert_eq!(visible(&library, &saved)["stable_selection"], false);
+        library.toggle(folder).unwrap();
+        assert_eq!(visible(&library, &saved)["stable_selection"], false);
+        let url = "https://example.com/";
+        let mut tabs = [page(1, url), page(2, url)];
+        assert_eq!(visible(&library, &tabs)["stable_selection"], true);
+        tabs[0].active = false;
+        assert_eq!(visible(&library, &tabs)["stable_selection"], false);
+        tabs[0].active = true;
+        tabs[1].active = true;
+        assert_eq!(visible(&library, &tabs)["stable_selection"], false);
+        tabs[1].active = false;
+        tabs[1].tab = 1;
+        assert_eq!(visible(&library, &tabs)["stable_selection"], false);
+        tabs[1].tab = 0;
+        assert_eq!(visible(&library, &tabs)["stable_selection"], false);
     }
 
     #[test]

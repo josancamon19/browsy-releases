@@ -314,28 +314,34 @@ NSNumber *BrowsyCurrentWindowID(void) {
     return nil;
 }
 
-// The model remembers bindings, selection and loading, but no page titles.
-// Its ordinary rows follow the snapshot in order, omitting tabs bound to a
-// saved link. A saved link always displays its own name. Match by ID because
-// several tabs can share a URL, including a second copy of a pinned page.
-static NSDictionary *retitle(BrowsyRail *rail, NSArray *previous, NSArray *latest) {
+// Ordinary rows follow the snapshot in order, omitting tabs bound to saved
+// links. Only Rust can change a saved row's loading state. Match by tab ID
+// because two pages can have the same URL but different names and states.
+static NSDictionary *updateTabLabels(BrowsyRail *rail, NSArray *previous, NSArray *latest) {
     NSArray *rows=rail.view[@"tabs"];
     if (!rail.revision || !rows) return nil;
     NSMutableArray *changed=nil;
     NSUInteger next=0;
-    for (NSUInteger i=0;i<latest.count && next<rows.count;i++) {
-        NSDictionary *row=rows[next];
-        if (![row[@"tab"] isEqual:previous[i][@"tab"]]) continue;
-        if (previous[i]!=latest[i]) {
-            // Let Rust choose the display name for internal pages, blank
-            // titles and any text that might require a fallback.
-            NSString *url=row[@"url"], *name=latest[i][@"name"];
-            if ((![url hasPrefix:@"https://"] && ![url hasPrefix:@"http://"]) ||
-                [name rangeOfCharacterFromSet:NSCharacterSet.alphanumericCharacterSet].location==NSNotFound ||
-                ![name canBeConvertedToEncoding:NSUTF8StringEncoding]) return nil;
-            if (!changed) changed=[rows mutableCopy];
+    for (NSUInteger i=0;i<latest.count;i++) {
+        NSDictionary *row=next<rows.count ? rows[next] : nil;
+        NSDictionary *before=previous[i], *after=latest[i];
+        if (![row[@"tab"] isEqual:before[@"tab"]]) {
+            // A saved link keeps its own title, even as the page changes.
+            if (before!=after && ![before[@"loading"] isEqual:after[@"loading"]]) return nil;
+            continue;
+        }
+        if (before!=after) {
             NSMutableDictionary *item=[row mutableCopy];
-            item[@"name"]=name;
+            if (![before[@"name"] isEqual:after[@"name"]]) {
+                // Preserve Rust's display name for blank and internal titles.
+                NSString *url=row[@"url"], *name=after[@"name"];
+                if ((![url hasPrefix:@"https://"] && ![url hasPrefix:@"http://"]) ||
+                    [name rangeOfCharacterFromSet:NSCharacterSet.alphanumericCharacterSet].location==NSNotFound ||
+                    ![name canBeConvertedToEncoding:NSUTF8StringEncoding]) return nil;
+                item[@"name"]=name;
+            }
+            item[@"loading"]=after[@"loading"];
+            if (!changed) changed=[rows mutableCopy];
             changed[next]=item;
         }
         next++;
@@ -347,6 +353,44 @@ static NSDictionary *retitle(BrowsyRail *rail, NSArray *previous, NSArray *lates
     return reply;
 }
 
+// Rust knows whether selecting another tab can change a binding. In a
+// stable view, switching between ordinary rows and pins only moves the
+// highlight. A move into or out of the saved tree still goes through Rust
+// so a collapsed folder can show its active child.
+static NSDictionary *moveHighlight(BrowsyRail *rail, NSNumber *target) {
+    NSDictionary *view=rail.view;
+    NSNumber *from=view[@"selection"];
+    if (!rail.revision || ![view[@"stable_selection"] boolValue] || !target.longLongValue ||
+        !from.longLongValue || [from isEqual:target] || view[@"selected_saved"]!=NSNull.null) return nil;
+    NSMutableDictionary *reply=[view mutableCopy];
+    BOOL entered=NO, left=NO;
+    for (NSString *group in @[@"favorites",@"tabs"]) {
+        NSArray *rows=view[group];
+        NSMutableArray *changed=nil;
+        for (NSUInteger i=0;i<rows.count;i++) {
+            NSDictionary *row=rows[i];
+            NSNumber *tab=row[@"tab"];
+            BOOL selected=[tab isEqual:target];
+            if (!selected && ![tab isEqual:from]) continue;
+            if ([row[@"active"] boolValue]==selected) return nil;
+            if (selected) {
+                entered=YES;
+                reply[@"selected_item"]=[row[@"id"] longLongValue] ? row[@"id"] : NSNull.null;
+            } else left=YES;
+            if (!changed) changed=[rows mutableCopy];
+            NSMutableDictionary *item=[row mutableCopy];
+            item[@"active"]=@(selected);
+            changed[i]=item;
+        }
+        if (changed) reply[group]=changed;
+        if (entered && left) break;
+    }
+    if (!entered || !left) return nil;
+    reply[@"selection"]=target;
+    reply[@"revision"]=rail.revision;
+    return reply;
+}
+
 static NSDictionary *readTabs(id<BrowsyWindow> win, BrowsyRail *rail, NSArray<id<BrowsyTab>> *live) {
     NSArray<NSDictionary *> *previous=rail ? [snapshots objectForKey:rail] : nil;
 #ifdef BROWSY_TEST_BUILD
@@ -354,7 +398,7 @@ static NSDictionary *readTabs(id<BrowsyWindow> win, BrowsyRail *rail, NSArray<id
 #endif
     NSUInteger active=win.activeTabIndex.unsignedIntegerValue;
     BOOL sameCount=previous && previous.count==live.count;
-    BOOL titlesOnly=sameCount;
+    BOOL samePages=sameCount, selectionChanged=NO, labelsChanged=NO;
     // Window notifications can arrive for every frame. Allocate a snapshot
     // only if a tab changed, and reuse unchanged rows in the common case.
     NSMutableArray *edits=sameCount ? nil : [NSMutableArray arrayWithCapacity:live.count];
@@ -365,11 +409,13 @@ static NSDictionary *readTabs(id<BrowsyWindow> win, BrowsyRail *rail, NSArray<id
         BOOL selected=active==i+1,loading=tab.loading.boolValue;
         if (sameCount) {
             NSDictionary *row=previous[i];
-            if ([row[@"tab"] longLongValue]==identifier &&
-                [row[@"active"] boolValue]==selected && [row[@"loading"] boolValue]==loading &&
-                [row[@"url"] isEqualToString:url]) {
-                if ([row[@"name"] isEqualToString:name]) continue;
-            } else titlesOnly=NO;
+            if ([row[@"tab"] longLongValue]==identifier && [row[@"url"] isEqualToString:url]) {
+                BOOL moved=[row[@"active"] boolValue]!=selected;
+                BOOL changed=[row[@"loading"] boolValue]!=loading || ![row[@"name"] isEqualToString:name];
+                if (!moved && !changed) continue;
+                selectionChanged|=moved;
+                labelsChanged|=changed;
+            } else samePages=NO;
             if (!edits) edits=[previous mutableCopy];
         }
         edits[i]=@{@"tab":@(identifier),@"name":name,@"url":url,
@@ -382,9 +428,12 @@ static NSDictionary *readTabs(id<BrowsyWindow> win, BrowsyRail *rail, NSArray<id
     if (!rail) {
         return BrowsyRequest(@{@"op":@"shortcuts",@"window":numberID(win.uniqueID),@"tabs":edits});
     }
-    // Edits to the library or a tab binding invalidate the snapshot, so a
-    // title change cannot hide an assignment the model still needs to make.
-    NSDictionary *response=titlesOnly ? retitle(rail,previous,edits) : nil;
+    // Library and binding edits invalidate the snapshot. Leave navigation,
+    // reordered tabs and combined selection and loading changes to Rust.
+    NSDictionary *response=nil;
+    if (samePages && !selectionChanged) response=updateTabLabels(rail,previous,edits);
+    else if (samePages && !labelsChanged && active && active<=edits.count)
+        response=moveHighlight(rail,edits[active-1][@"tab"]);
     if (!response) {
 #ifdef BROWSY_TEST_BUILD
         viewRequests++;

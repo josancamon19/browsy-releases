@@ -100,16 +100,32 @@ enum Outcome {
     Retry,
 }
 
+fn notification_target(profile: &Path) -> io::Result<Option<PathBuf>> {
+    let user = profile.join("Default");
+    if !directory(profile)? || !directory(&user)? {
+        return Ok(None);
+    }
+    let preferences = user.join("Preferences");
+    if exists(&preferences)? {
+        return Ok(Some(preferences));
+    }
+    // The old launcher may have provisioned its bundle before Chromium
+    // finished first run. Only then will Chromium still consume this seed.
+    let initial = profile.join(crate::launch::INITIAL);
+    if !exists(&profile.join("First Run"))? && exists(&initial)? {
+        return Ok(Some(initial));
+    }
+    Ok(None)
+}
+
 fn apply_default(profile: &Path) -> io::Result<Outcome> {
     let lock = profile.join("SingletonLock");
-    let user = profile.join("Default");
-    let file = user.join("Preferences");
     if exists(&lock)? {
         return Ok(Outcome::Retry);
     }
-    if !directory(profile)? || !directory(&user)? || !exists(&file)? {
+    let Some(file) = notification_target(profile)? else {
         return Ok(Outcome::Done);
-    }
+    };
     let metadata = file.symlink_metadata()?;
     if !metadata.is_file() || metadata.nlink() != 1 || metadata.len() > 32 * 1024 * 1024 {
         return Ok(Outcome::Done);
@@ -121,7 +137,7 @@ fn apply_default(profile: &Path) -> io::Result<Outcome> {
     else {
         return Ok(Outcome::Done);
     };
-    let tmp = user.join(format!(".browsy-notifications-{}", std::process::id()));
+    let tmp = file.with_file_name(format!(".browsy-notifications-{}", std::process::id()));
     let mut out = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -130,7 +146,8 @@ fn apply_default(profile: &Path) -> io::Result<Outcome> {
     let result = (|| {
         out.write_all(updated.as_bytes())?;
         out.sync_all()?;
-        if file.symlink_metadata()?.ino() != metadata.ino()
+        if notification_target(profile)?.as_ref() != Some(&file)
+            || file.symlink_metadata()?.ino() != metadata.ino()
             || fs::read(&file)? != original
             || exists(&lock)?
         {
