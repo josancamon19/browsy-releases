@@ -7,6 +7,7 @@ import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {DevTools,until} from '../scripts/cdp.mjs';
+import {downloadDigest} from '../scripts/check-release.mjs';
 import {fixture,withProfile,visit,focus,click} from './e2e/session.mjs';
 
 const publicSite=process.argv.includes('--public');
@@ -15,10 +16,13 @@ const staged=config.public;
 const filename='Browsy-arm64.dmg';
 const address='https://getbrowsy.web.app';
 const repository='https://github.com/josancamon19/browsy-releases';
-const proof=publicSite?await (await fetch(address+'/'+filename+'.sha256',{redirect:'error'})).text():
-  await readFile(join(staged,filename+'.sha256'),'utf8');
-assert.match(proof,/^[0-9a-f]{64}  Browsy-arm64\.dmg\n$/);
-const checksum=proof.split(' ')[0];
+async function publicProof() {
+  const response=await fetch(address+'/'+filename+'.sha256',{redirect:'error',signal:AbortSignal.timeout(30000)});
+  assert.equal(response.status,200,'Could not fetch the website checksum');
+  return response.text();
+}
+const proof=publicSite?await publicProof():await readFile(join(staged,filename+'.sha256'),'utf8');
+const checksum=downloadDigest(proof,publicSite?process.env.BROWSY_DIGEST:undefined);
 const size=publicSite?null:(await stat(join(staged,filename))).size;
 const preview=process.env.BROWSY_UI_IMAGES;
 const screens=[[1280,820,'light'],[1440,900,'dark'],[390,844,'light'],[320,570,'dark']];

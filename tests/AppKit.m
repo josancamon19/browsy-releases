@@ -1531,7 +1531,6 @@ static void runStep(void) {
                 finish(@"A project or a tab in the other window was lost");return;
             }
             advance(@"Keep both ambiguous projects intact and open the saved home separately");
-            tabsBeforeRename=[railFor(BrowsyFindWindow(second)) valueForKey:@"view"];
             if (!pressTabToggle(win.nativeHandle.contentView,@"Minimize Tabs")) {
                 finish(@"Could not collapse the research window");return;
             }
@@ -1540,6 +1539,20 @@ static void runStep(void) {
         case 40: {
             if (rail || contentLeft(win.nativeHandle.contentView)>=115) break;
             id<BrowsyWindow> other=BrowsyFindWindow(second);
+            BrowsyRail *build=railFor(other);
+            NSArray *live=other.tabs;
+            // Research can be ready while Build is still restoring. Let a
+            // complete refresh observe the seven finished tabs before using
+            // view identity to check that renaming does no extra work.
+            if (!build.view || live.count!=7 || [[live valueForKey:@"loading"] containsObject:@YES]) {
+                tabsBeforeRename=nil;
+                break;
+            }
+            if (tabsBeforeRename!=build.view) {
+                tabsBeforeRename=build.view;
+                BrowsyRefresh();
+                break;
+            }
             other.givenName=@"Code review";
             BrowsyRefresh();
             advance(@"Rename a window while the tab panel is collapsed");
@@ -1547,7 +1560,14 @@ static void runStep(void) {
         }
         case 41: {
             id<BrowsyWindow> other=BrowsyFindWindow(second);
-            if (![other.givenName isEqual:@"Code review"]) break;
+            BrowsyRail *renamed=railFor(other);
+            if (![other.givenName isEqual:@"Code review"] ||
+                ![button(renamed,@"Code review").accessibilityLabel isEqual:@"Code review"]) break;
+            if (tabsBeforeRename!=renamed.view) {
+                finish([tabsBeforeRename isEqual:renamed.view] ?
+                    @"A window rename rebuilt unchanged tabs" : @"The restored tab list changed during rename");
+                return;
+            }
             if (!pressTabToggle(win.nativeHandle.contentView,@"Expand Tabs")) {
                 finish(@"Could not expand the research window");return;
             }
@@ -1563,8 +1583,8 @@ static void runStep(void) {
             if (![button(changed,@"Code review").accessibilityLabel isEqual:@"Code review"]) {
                 finish(@"The renamed window missed its new title");return;
             }
-            if (tabsBeforeRename!=[changed valueForKey:@"view"]) {
-                finish(@"A window rename rebuilt unchanged tabs");return;
+            if (tabsBeforeRename!=changed.view) {
+                finish(@"Reopening the other sidebar replaced the renamed window's tab list");return;
             }
             advance(@"Refresh the other window's name on expansion without rebuilding unchanged tabs");
             id<BrowsyTab> selected=win.activeTab;

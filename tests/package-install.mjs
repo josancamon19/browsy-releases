@@ -73,6 +73,17 @@ try {
     run('codesign',['--verify','--strict','--deep','-R=identifier "com.browsy.desktop"',target]);
     assert.deepEqual(failures,[],'Installed app checks failed for '+failures.join(', '));
   }
+  if(process.env.BROWSY_CHECK_LIVE_SITE==='true') {
+    // Only a post-deployment job should check the live site. Use the copied
+    // app to follow the real button in a fresh profile. The inherited digest
+    // comes from the release API, independently of Firebase.
+    assert.equal(process.env.GITHUB_JOB,'check');
+    console.log('Checking the live website and its download in the installed release');
+    execFileSync(process.execPath,['tests/site.mjs','--public'],{
+      stdio:'inherit',timeout:420000,env:{...process.env,BROWSY_E2E_APP:target}
+    });
+    run('codesign',['--verify','--strict','--deep','-R=identifier "com.browsy.desktop"',target]);
+  }
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   const url='http://127.0.0.1:'+server.address().port+testPath;

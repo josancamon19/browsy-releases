@@ -4,6 +4,15 @@ import {realpathSync} from 'node:fs';
 const releases='https://api.github.com/repos/josancamon19/browsy-releases/releases';
 const image='Browsy-arm64.dmg';
 
+export function downloadDigest(proof,expected) {
+  const hash=typeof proof==='string' && proof.slice(0,64);
+  if(!hash || !/^[0-9a-f]{64}$/.test(hash) || proof!==hash+'  '+image+'\n')
+    throw Error('Invalid Browsy download checksum');
+  if(expected!==undefined && expected!==hash)
+    throw Error('Website checksum does not match the release asset');
+  return hash;
+}
+
 function version(tag) {
   const match=typeof tag==='string' && /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.exec(tag);
   if(!match)throw Error('Expected a Browsy tag in the form vX.Y.Z');

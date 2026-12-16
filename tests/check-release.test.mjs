@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {checkRelease} from '../scripts/check-release.mjs';
+import {checkRelease,downloadDigest} from '../scripts/check-release.mjs';
 
 const hash=text=>createHash('sha256').update(text).digest('hex');
 const digest=hash('disk image');
@@ -13,6 +13,18 @@ const release=tag_name=>({
 });
 const page=entries=>({ok:true,json:async()=>entries});
 const check=(tag,entries,channel='local')=>checkRelease(tag,digest,channel,async()=>page(entries));
+
+test('a website checksum must match the GitHub asset when the tag is pinned',()=>{
+  const line=digest+'  '+image+'\n';
+  assert.equal(downloadDigest(line),digest);
+  assert.equal(downloadDigest(line,digest),digest);
+  assert.throws(()=>downloadDigest(line,hash('different image')),/does not match/);
+  assert.throws(()=>downloadDigest(line,''),/does not match/);
+  for(const invalid of [line.trim(),line+line,line+'\n',line.replace(image,'another.dmg'),
+    line.replace(digest,digest.toUpperCase()),' '+line,null]) {
+    assert.throws(()=>downloadDigest(invalid,digest),/Invalid/);
+  }
+});
 
 test('the first release and numeric upgrades can publish',async()=>{
   await check('v0.1.0',[]);
