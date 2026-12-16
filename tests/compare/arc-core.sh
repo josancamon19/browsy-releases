@@ -52,6 +52,18 @@ if [[ $# == 2 ]]; then
     dia=${BROWSY_COMPARE_DIA:-}
     dia=${dia%/}
     [[ "$dia" == /* && -d "$dia" ]] || fail 'Set BROWSY_COMPARE_DIA to the absolute path of Dia.app.'
+    # A Finder custom icon adds metadata outside the signed Contents folder.
+    # Check the original bundle, then strictly verify the exact Contents tree
+    # in a fresh wrapper. Never modify the installed application.
+    if [[ -f "$arc/"$'Icon\r' ]] && /usr/bin/xattr -p com.apple.FinderInfo "$arc" >/dev/null 2>&1; then
+        codesign --verify --deep --architecture arm64 \
+            -R='anchor apple generic and certificate leaf[subject.OU] = "S6N382Y83G" and identifier "company.thebrowser.Browser"' "$arc"
+        check=$(mktemp -d "$(dirname "$1")/.signature.XXXXXXXX")
+        trap 'rm -r -- "$check"' EXIT
+        mkdir "$check/Arc.app"
+        cp -cR "$arc/Contents" "$check/Arc.app/Contents"
+        arc="$check/Arc.app"
+    fi
     verify_app "$arc" company.thebrowser.Browser 1.177.0
     verify_app "$dia" company.thebrowser.dia 1.62.0
     prepare_host "$1" "$arc" b11ca9a7f98bdd808bda867d50eb6992543c94c317ae6bb4d583070f36d123f4
