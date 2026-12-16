@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  pull_request:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify on Apple silicon
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      # Cache only source downloads. Cargo and scripts/engine.sh validate them
+      # against Cargo.lock and engine.json before building from scratch.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            .build/*/Brave-Browser-arm64.dmg
+          key: downloads-arm64-${{ hashFiles('engine.json', 'Cargo.lock') }}
+
+      - name: Run the background browser suite and installer checks
+        run: make verify
+      - name: Select saved Chrome and Apple Passwords logins in a disposable Mac session
+        run: ./scripts/migration-test.sh --check-selection
+      - name: Check packaging safeguards
+        run: ./tests/release.sh
+      - name: Exercise the download package without publishing
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          BROWSY_VERSION: '0.0.0'
+          BROWSY_RELEASE_CHANNEL: local
+        run: |
+          ./scripts/package-release.sh --local
+          ./scripts/stage-site.sh dist/Browsy-arm64.dmg
+          node tests/site.mjs
+          cd .build/hosting
+          shasum -a 256 -c Browsy-arm64.dmg.sha256
+          grep -qi 'not notarized' index.html
