@@ -29,12 +29,14 @@ def receive():
         key = Path(work) / "receiver.pem"
         key.write_text(os.environ.pop("BROWSY_RECEIVER_KEY") + "\n")
         cmd = ["openssl", "cms", "-decrypt", "-binary", "-inform", "DER", "-inkey", str(key)]
-        link = subprocess.run(cmd, check=True, input=base64.b64decode(message["ticket"], validate=True),
-                              capture_output=True).stdout.decode("ascii")
-    obj = urlsplit(link)
+        encrypted = base64.b64decode(message.pop("ticket"), validate=True)
+        payload = json.loads(subprocess.run(cmd, check=True, input=encrypted, capture_output=True).stdout)
+    # Only use the link if every public release field matches the encrypted copy.
+    require(payload.get("release") == message, "Release metadata does not match the ticket")
+    obj = urlsplit(payload["url"])
     require(obj.scheme == "https" and obj.netloc == "release-assets.githubusercontent.com" and
-            re.fullmatch(r"/github-production-release-asset/\d+/[a-zA-Z0-9-]+", obj.path) and
-            obj.query and not obj.fragment, "Expected a GitHub release object")
+            re.fullmatch(r"/github-production-release-asset/1497462109/[a-zA-Z0-9-]+", obj.path) and
+            obj.query and not obj.fragment, "Expected a release from the source repository")
     connection = http.client.HTTPSConnection(obj.netloc, timeout=90)
     try:
         connection.request("GET", obj.path + "?" + obj.query, headers={"User-Agent": "Browsy publisher"})
