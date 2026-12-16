@@ -5,8 +5,17 @@ set -euo pipefail
 launcher=$(realpath "$0")
 root=$(dirname "$launcher")
 app="$root/dist/Browsy.app"
-installed="$HOME/Applications/Browsy.app"
 binary="Contents/MacOS/Browsy"
+resolve_desktop() {
+    source "$root/scripts/app-status.sh"
+    home_app="$HOME/Applications/Browsy.app"
+    installed=
+    if browsy_is_desktop_app "$home_app" && [[ ! "$home_app" -ef "$browsy_system_app" ]]; then
+        installed="$home_app"
+    elif browsy_is_desktop_app "$browsy_system_app"; then
+        installed="$browsy_system_app"
+    fi
+}
 ensure_build() { if [[ ! -x "$app/Contents/MacOS/Browsy" ]]; then make -C "$root" build >&2; fi; }
 case "${1:-}" in
     debug|--agent)
@@ -20,16 +29,20 @@ case "${1:-}" in
         ;;
     --status)
         # Read only the app files. Never build, launch or open a profile here.
-        source "$root/scripts/app-status.sh"
+        resolve_desktop
         browsy_build_id() {
             local hash
             hash=$(codesign --display --verbose=4 --architecture arm64 "$1" 2>&1 |
                 awk -F= '/^CDHash=[0-9a-f]+$/ && length($2)>=10 {print substr($2,1,10)}') || hash=
             echo "${hash:-unavailable}"
         }
-        if [[ -x "$installed/$binary" ]]; then
+        if [[ -n "$installed" ]]; then
             echo "Desktop launches use $installed"
             echo "Installed build $(browsy_build_id "$installed")"
+            if [[ "$installed" != "$browsy_system_app" ]] && browsy_is_desktop_app "$browsy_system_app"; then
+                echo "A second copy is installed at $browsy_system_app (build $(browsy_build_id "$browsy_system_app"))."
+                echo 'This launcher prefers the home copy. The source installer updates only the home copy.'
+            fi
             state=$(browsy_executable_status "$installed/$binary")
             if [[ "$state" == busy ]]; then
                 echo 'The installed app is in use.'
@@ -38,6 +51,13 @@ case "${1:-}" in
                 echo "Staged build $(browsy_build_id "$app")"
                 if cmp -s "$installed/$binary" "$app/$binary"; then
                     echo 'The installed and staged executables match.'
+                elif [[ "$installed" == "$browsy_system_app" ]]; then
+                    echo "The staged build differs. dist/Install Browsy.command leaves $installed unchanged."
+                    if [[ -e "$home_app" || -L "$home_app" ]]; then
+                        echo "The home installation path is occupied at $home_app."
+                    else
+                        echo "The installer creates a separate copy at $home_app."
+                    fi
                 elif [[ "$state" == busy ]]; then
                     echo 'The staged build differs. To install it, quit Browsy and open dist/Install Browsy.command.'
                 else
@@ -72,7 +92,8 @@ case "${1:-}" in
                 exit 2
             fi
         done
-        if [[ -x "$installed/$binary" ]]; then
+        resolve_desktop
+        if [[ -n "$installed" ]]; then
             app="$installed"
         else
             ensure_build

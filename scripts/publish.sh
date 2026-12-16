@@ -18,6 +18,10 @@ codesign --verify --strict --deep -R="identifier \"$identifier\"" "$staged"
     { echo 'Expected the arm64 application.' >&2; exit 1; }
 mode=create
 if [[ -e "$destination" ]]; then
+    # Keep the original directory open through validation and compilation.
+    # The swap tool checks it again in case another installer won the race.
+    [[ -d "$destination" ]] || { echo "Refusing to overwrite $destination." >&2; exit 1; }
+    exec 9<"$destination"
     if [[ "$(plutil -extract CFBundleIdentifier raw "$destination/Contents/Info.plist" 2>/dev/null || true)" != "$identifier" ||
           ! -x "$destination/Contents/MacOS/Browsy" ]]; then
         echo "Refusing to overwrite a different application at $destination." >&2
@@ -40,17 +44,22 @@ if [[ -e "$destination" ]]; then
             fi
         fi
     fi
-    source scripts/app-status.sh
-    state=$(browsy_executable_status "$destination/Contents/MacOS/Browsy")
-    if [[ "$state" != idle ]]; then
-        echo "Quit $destination before replacing it." >&2
-        exit 1
-    fi
     mode=replace
 fi
 # Both staging directories are private and on the destination volume. On a
 # successful swap, the caller's staging cleanup also removes the old bundle.
 tool="$(dirname "$staged")/replace"
 xcrun clang -arch arm64 -O2 -Wall -Wextra scripts/replace.c -o "$tool"
-"$tool" "$mode" "$staged" "$destination"
+if [[ "$mode" == replace ]]; then
+    # Launch Services can reopen the browser while clang is running.
+    source scripts/app-status.sh
+    state=$(browsy_executable_status "$destination/Contents/MacOS/Browsy")
+    if [[ "$state" != idle ]]; then
+        echo "Quit $destination before replacing it." >&2
+        exit 1
+    fi
+    "$tool" replace "$staged" "$destination" <&9
+else
+    "$tool" create "$staged" "$destination"
+fi
 echo "$destination"

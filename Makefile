@@ -54,6 +54,7 @@ verify: test e2e
 	python3 -I -B tests/branding.test.py
 	python3 -I -B tests/product-ui.test.py
 	./scripts/check-bundle.sh
+	./tests/launcher.sh
 	./tests/install.sh
 
 .PHONY: verify-clean

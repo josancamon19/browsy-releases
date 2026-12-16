@@ -25,7 +25,7 @@ open "$HOME/Applications/Browsy.app"
 
 If you already built and verified the update, quit Browsy with ⌘Q and double-click **Install Browsy.command** in the checkout’s `dist` folder. This installs the staged app without rebuilding it or opening a window in the browser. Keep the installer in that folder.
 
-Run `./browsy --status` to see which app the launcher uses, whether the installed executable is in use and whether it matches the staged build. Compare the ten-character build ID with **Browsy → About Browsy** to tell two builds apart even when the engine version is identical. This command leaves the browser and its profile alone.
+Run `./browsy --status` to see which app the launcher uses, whether the installed executable is in use and whether it matches the staged build. Compare the ten-character build ID with **Browsy → About Browsy** to tell two builds apart even when the engine version is identical. The launcher looks first in `~/Applications`, then in `/Applications` and finally in this checkout’s `dist` folder. If both installed copies exist, `--status` identifies both builds. The source installer only updates the copy in your home folder. To update a copy in `/Applications`, quit Browsy and replace it there. Checking status leaves the browser and its profile alone.
 
 ## Everyday use
 

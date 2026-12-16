@@ -24,8 +24,17 @@ cat > "$scratch/shims/open" <<'EOF'
 printf '%s\n' "$@" > "$HOME/open-arguments"
 exit 91
 EOF
-chmod 700 "$scratch/shims/open"
-launcher_status() { PATH="$scratch/shims:$PATH" ./browsy --status; }
+# Exclude a developer's existing system-wide copy from this fake home.
+cat > "$scratch/shims/plutil" <<'EOF'
+#!/bin/sh
+for arg in "$@"; do
+    [ "$arg" != /Applications/Browsy.app/Contents/Info.plist ] || exit 1
+done
+exec /usr/bin/plutil "$@"
+EOF
+chmod 700 "$scratch/shims/open" "$scratch/shims/plutil"
+export PATH="$scratch/shims:$PATH"
+launcher_status() { ./browsy --status; }
 build_id() {
     local hash
     hash=$(codesign --display --verbose=4 --architecture arm64 "$1" 2>&1 | sed -n 's/^CDHash=//p')
@@ -57,7 +66,7 @@ report=$(launcher_status)
 echo '✓ Installed the staged build from a different working directory without launching the app'
 reject_option() {
     local status=0
-    PATH="$scratch/shims:$PATH" ./browsy "$@" >"$scratch/flags.log" 2>&1 || status=$?
+    ./browsy "$@" >"$scratch/flags.log" 2>&1 || status=$?
     [[ "$status" == 2 && ! -e "$scratch/open-arguments" ]] || mismatch "$LINENO"
     grep -Fq './browsy debug' "$scratch/flags.log" || mismatch "$LINENO"
 }
@@ -69,7 +78,7 @@ reject_option "$url" --show
 reject_option "$url" --args --agent
 reject_option "$file" -g "$url"
 status=0
-PATH="$scratch/shims:$PATH" ./browsy "$url" "$file" || status=$?
+./browsy "$url" "$file" || status=$?
 [[ "$status" == 91 ]] || mismatch "$LINENO"
 printf '%s\n' -a "$dest" "$url" "$file" | cmp - "$scratch/open-arguments" || mismatch "$LINENO"
 rm "$scratch/open-arguments"
@@ -140,6 +149,28 @@ grep -q 'Quit .* before replacing it' "$scratch/running.log"
 [[ "$(stat -f %i "$dest")" == "$first" ]] || mismatch "$LINENO"
 stop_holder
 [[ "$(launcher_status)" != *"Quit JBrowse before opening Browsy"* ]] || mismatch "$LINENO"
+# Reopen the stand-in only after the real compiler finishes. The FIFO
+# handshake makes this deterministic without timing a launch against clang.
+ln "$program" "$scratch/standin"
+mkfifo "$scratch/launch"
+cat > "$scratch/shims/xcrun" <<'EOF'
+#!/bin/bash
+set -eu
+/usr/bin/xcrun "$@"
+echo start >"$HOME/launch"
+read -r ready <"$HOME/ready"
+[[ "$ready" == ready ]] || exit 2
+EOF
+chmod 700 "$scratch/shims/xcrun"
+(read -r start <"$scratch/launch" && exec "$scratch/standin" >"$scratch/ready") &
+holder=$!
+status=0
+"$installer" >"$scratch/reopened.log" 2>&1 || status=$?
+stop_holder
+rm "$scratch/shims/xcrun"
+[[ "$status" == 1 && "$(stat -f %i "$dest")" == "$first" ]] || mismatch "$LINENO"
+grep -Fxq "Quit $dest before replacing it." "$scratch/reopened.log" || mismatch "$LINENO"
+echo '✓ Refused an executable reopened during installer compilation'
 # An open writer must still block an update, even alongside a reader.
 exec 4<>"$program"
 [[ "$(launcher_status)" == *"installed app is in use."* ]] || mismatch "$LINENO"
@@ -158,6 +189,25 @@ if [[ "$report" == *"installed app is in use."* || "$report" == *"quit Browsy"* 
     echo "A read-only file handle was mistaken for a running browser" >&2
     exit 1
 fi
+# A concurrent install could replace the checked directory even during lsof.
+cat > "$scratch/shims/lsof" <<'EOF'
+#!/bin/bash
+set -eu
+dest="$HOME/Applications/Browsy.app"
+mv "$dest" "$HOME/original.app"
+mkdir "$dest"
+touch "$dest/Keep"
+exit 1
+EOF
+chmod 700 "$scratch/shims/lsof"
+status=0
+"$installer" >"$scratch/changed.log" 2>&1 || status=$?
+rm "$scratch/shims/lsof"
+[[ "$status" == 1 && -f "$dest/Keep" && "$(stat -f %i "$scratch/original.app")" == "$first" ]] || mismatch "$LINENO"
+grep -Fq 'destination changed during installation' "$scratch/changed.log" || mismatch "$LINENO"
+mv "$dest" "$scratch/other-install.app"
+mv "$scratch/original.app" "$dest"
+echo '✓ Preserved a different destination that appeared during the final process check'
 "$installer" >/dev/null
 exec 3<&-
 [[ "$(stat -f %i "$dest")" != "$first" ]] || mismatch "$LINENO"

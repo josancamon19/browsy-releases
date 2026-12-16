@@ -115,6 +115,33 @@ const server=createServer((req,res)=>{
 });
 
 const failures=[];
+// Opening explicitly via -a proves delivery but does not establish whether
+// Launch Services offers this particular copy as a browser. Read the choices
+// after launch without changing defaults or logging unrelated applications.
+function verifyHandlers() {
+  const script=`ObjC.import('AppKit');
+function run(args) {
+  const ns=$.NSWorkspace.sharedWorkspace;
+  const canOpen=url=>{
+    const list=ns.URLsForApplicationsToOpenURL(url);
+    for(let i=0;i<list.count;i++) {
+      const path=ObjC.unwrap(list.objectAtIndex(i).URLByResolvingSymlinksInPath.path);
+      if(path===args[0]) return true;
+    }
+    return false;
+  };
+  return JSON.stringify({
+    http:canOpen($.NSURL.URLWithString('http://example.invalid/')),
+    https:canOpen($.NSURL.URLWithString('https://example.invalid/')),
+    html:canOpen($.NSURL.fileURLWithPath(args[1])),
+  });
+}`;
+  const eligible=JSON.parse(run('osascript',['-l','JavaScript','-e',script,app,documentPath]));
+  assert.deepEqual(eligible,{http:true,https:true,html:true},
+    'Installed copy missing from Launch Services for links or HTML files');
+  console.log('✓ macOS offers this copy for HTTP, HTTPS and local HTML files.');
+}
+
 async function launch(link) {
   const expected=link??links.at(-1),label=link??'restore without URL';
   pages.clear();
@@ -161,6 +188,7 @@ try {
     JSON.stringify(origin+prefix+'document')+')</script>',{mode:0o600,flag:'wx'});
   try {
     for(const link of links) await launch(link);
+    verifyHandlers();
   } finally {
     unlinkSync(documentPath);
   }
