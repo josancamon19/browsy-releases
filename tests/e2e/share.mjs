@@ -36,7 +36,8 @@ const server=createServer((req,res)=>{
   });
   res.end('<!doctype html>'+(target?
     '<title>'+title+'</title><style>html{height:100%;background:linear-gradient(to right,red 50%,blue 50%)}'+
-      'html.changed{background:linear-gradient(to left,red 50%,blue 50%)}</style>':
+      'html.changed{background:linear-gradient(to left,red 50%,blue 50%)}'+
+      'html.pulse::after{content:"";position:fixed;top:0;left:0;width:8vw;height:8vh;background:white}</style>':
     '<title>Share test</title><button id="share">Share synthetic tab</button>'));
 });
 
@@ -59,12 +60,12 @@ function arm(origin,handle) {
   const button=document.getElementById('share');
   button.addEventListener('click',async event=>{
     button.disabled=true;
-    let stream,reader,stage='activation',expired=false;
+    let stream,reader,stage='activation',expired=false,frames=0;
     const stop=()=>stream?.getTracks().forEach(track=>track.stop());
     window.cancelShare=()=>{expired=true;stop();};
     const timer=setTimeout(()=>{
       window.cancelShare();
-      window.shareResult='Timeout during '+stage;
+      window.shareResult='Timeout during '+stage+' ('+frames+' frames received in this phase)';
     },15000);
     try {
       if(!event.isTrusted || !navigator.userActivation.isActive || !isSecureContext ||
@@ -88,11 +89,13 @@ function arm(origin,handle) {
       reader=new MediaStreamTrackProcessor({track}).readable.getReader();
       const context=new OffscreenCanvas(2,1).getContext('2d',{willReadFrequently:true});
       const sample=async swapped=>{
+        frames=0;
         while(!expired) {
           const {value:frame,done}=await reader.read();
           if(done)throw Error();
           try {
             if(!matches())throw Error();
+            frames++;
             // Sample one interior pixel per half and tolerate color conversion.
             const y=Math.floor(frame.displayHeight/2);
             for(const x of [0,1]) {
@@ -147,13 +150,18 @@ await fixture(server,origin=>withProfile(async({directory,start})=>{
     await focus(requester);
     await requester.evaluate('('+arm+')('+JSON.stringify(origin)+','+JSON.stringify(handle)+')');
     await click(requester,'#share');
-    const state=()=>requester.evaluate('window.shareResult');
-    assert.equal(await until(state,'the synthetic tab colors',17000),'matched');
+    // A static background tab can miss its first captured paint. Change a
+    // corner outside both sample points while waiting. Drive the repaint
+    // from here so it doesn't depend on a background timer in the page.
+    const nextResult=(previous,description)=>until(async()=>{
+      const result=await requester.evaluate('window.shareResult');
+      if(result && result!==previous)return result;
+      await target.evaluate('document.documentElement.classList.toggle("pulse")');
+    },description,17000);
+    assert.equal(await nextResult(undefined,'the synthetic tab colors'),'matched');
     await target.evaluate('document.documentElement.className="changed"');
-    assert.equal(await until(async()=>{
-      const result=await state();
-      return result!=='matched' && result;
-    },'the changed tab colors and track shutdown',17000),'stopped');
+    assert.equal(await nextResult('matched','the changed tab colors and track shutdown'),'stopped');
+    await target.evaluate('document.documentElement.classList.remove("pulse")');
     log('A trusted click shared the identified synthetic tab, verified changing colors and stopped its only track.');
     // Reuse only this verified generated tab for the optional human check.
     // Validate its handle before releasing the stream to the page.
