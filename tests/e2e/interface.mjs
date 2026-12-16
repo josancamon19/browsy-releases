@@ -143,6 +143,12 @@ await withProfile(async({start})=>{
     let minimum=Infinity;
     for(const [path,ready] of pages) {
       await visit(tab,home+path,'document.readyState==="complete" && '+ready);
+      const logo=await tab.evaluate(`(async()=>{
+        const image=document.querySelector('img.mark');
+        await image.decode();
+        return [image.getAttribute('src'),getComputedStyle(image).filter];
+      })()`);
+      assert.deepEqual(logo,['mark.svg','none'],path+' uses the full-color logo in '+appearance);
       if (path==='import.html') {
         await tab.evaluate(`(() => {
           const transfer=new DataTransfer();

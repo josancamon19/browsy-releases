@@ -19,7 +19,7 @@ a { color: inherit; }
 button:disabled { cursor: default; opacity: .42; }
 :focus-visible { outline: 2px solid var(--secondary); outline-offset: 3px; }
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.mark { display: block; filter: brightness(.14); }
+.mark { display: block; }
 @media (max-width: 300px) {
   main > header { gap: 8px; }
   header img { width: 24px; height: 24px; }
@@ -30,4 +30,3 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   main > header { flex-direction: column; align-items: flex-start; }
   header h1 { font-size: 16px; line-height: 1.25; }
 }
-@media (prefers-color-scheme: dark) { .mark { filter: none; } }

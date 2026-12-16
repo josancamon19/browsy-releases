@@ -26,6 +26,14 @@ test('the landing page has a single direct download and shows the actual release
     assert.match(html,/3\.5 MB/);
     assert.match(html,/Apple silicon/);
     assert.match(html,/macOS 15/);
+    const repository='https://github.com/josancamon19/browsy-releases';
+    assert.ok(html.includes('href="'+repository+'">Open source on GitHub</a>'));
+    const credits=await readFile(join(out,'credits.html'),'utf8');
+    for (const page of [html,credits]) assert.match(page,/rel="icon" href="\/browsy\.png\?v=1\.2\.3"/);
+    assert.match(html,/src="\/browsy\.png\?v=1\.2\.3"/);
+    assert.ok(credits.includes('href="'+repository+'"'));
+    assert.ok(credits.includes('href="'+repository+'/blob/main/LICENSE"'));
+    assert.ok(credits.includes('href="'+repository+'/blob/main/NOTICE.md"'));
     const url='https://github.com/josancamon19/browsy-releases/releases/download/v1.2.3/Browsy-arm64.dmg';
     assert.equal(html.split('href="'+url+'"').length,2);
     assert.match(html,/href="\/Browsy-arm64\.dmg\.sha256"/);

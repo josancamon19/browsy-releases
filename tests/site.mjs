@@ -23,7 +23,7 @@ const preview=process.env.BROWSY_UI_IMAGES;
 const types=new Map([['index.html','text/html'],['credits.html','text/html'],['browsy.png','image/png'],
   ['style.css','text/css'],[filename,'application/x-apple-diskimage'],[filename+'.sha256','text/plain']]);
 const server=createServer(async(req,res)=>{
-  const key=req.url==='/'?'index.html':req.url.slice(1);
+  const key=req.url.slice(1).split('?')[0]||'index.html';
   if(!types.has(key))return res.writeHead(404).end();
   const path=join(staged,key);
   for(const rule of config.headers) if(['**',req.url].includes(rule.source))
@@ -42,6 +42,10 @@ await fixture(server,local=>withProfile(async({directory,start})=>{
   const client=await DevTools.connect(session.debug.webSocketDebuggerUrl);
   try {
     await visit(page,base+'/','document.readyState==="complete" && document.images[0]?.naturalWidth>0');
+    const logo=await page.evaluate(`(() => {
+      const img=document.querySelector('img.icon');
+      return [img.currentSrc,document.querySelector('link[rel=icon]').href,img.naturalWidth];
+    })()`);
     let releaseVersion;
     for(const [width,height,scheme] of [[1280,820,'light'],[1440,900,'dark'],[390,844,'light'],[320,570,'dark']]) {
       await page.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
@@ -57,6 +61,8 @@ await fixture(server,local=>withProfile(async({directory,start})=>{
       assert.match(version,/^\d+\.\d+\.\d+$/);
       releaseVersion??=version;
       assert.equal(version,releaseVersion);
+      const mark=new URL('/browsy.png?v='+version,base).href;
+      assert.deepEqual(logo,[mark,mark,256]);
       if(process.env.BROWSY_VERSION)assert.equal(version,process.env.BROWSY_VERSION);
       const download='https://github.com/josancamon19/browsy-releases/releases/download/v'+version+'/'+filename;
       assert.deepEqual(result,{width,visible:true,requests:0,download,version});
