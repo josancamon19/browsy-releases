@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Call check · Browsy</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --text: light-dark(#202123,#f3f3f4);
+      --muted: light-dark(#626469,#b4b5ba);
+      --line: light-dark(#dcdde1,#404044);
+      background: light-dark(#fafafa,#1b1b1d);
+      color: var(--text);
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    body { width: min(100% - 40px, 500px); margin: clamp(24px, 12vh, 120px) auto; overflow-wrap: anywhere; }
+    header, section { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    h1 { margin: 0; font-size: 26px; letter-spacing: -.035em; font-weight: 600; }
+    p { color: var(--muted); margin: 16px 0 24px; }
+    section { padding: 16px 0; border-top: 1px solid var(--line); }
+    section:last-of-type { border-bottom: 1px solid var(--line); }
+    strong { font-weight: 550; color: var(--text); }
+    output { display: block; font-size: 13px; color: var(--muted); }
+    output[data-state=failed] { color: light-dark(#9d3124,#ffa397); }
+    button { font: inherit; color: inherit; background: light-dark(#fff,#29292c); padding: 6px 12px;
+      border: 1px solid var(--line); border-radius: 8px; cursor: pointer; flex: none; max-width: 100%; }
+    button:enabled:hover { background: light-dark(#eeeef1,#353539); }
+    button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+    button:disabled { color: var(--muted); cursor: default; background: transparent; }
+    @media (max-width: 320px) { header, section { flex-wrap: wrap; gap: 8px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>Call check</h1><button id="stop" disabled>Stop</button></header>
+    <p>Each check stops within five seconds of access. No audio or video is played, displayed, saved or sent. Choose one-time access if offered.</p>
+    <section>
+      <div><strong>Camera</strong><output id="camera-status" for="camera" data-state="idle">Not checked</output></div>
+      <button id="camera" aria-label="Check camera" aria-describedby="camera-status">Check</button>
+    </section>
+    <section>
+      <div><strong>Microphone</strong><output id="microphone-status" for="microphone" data-state="idle">Not checked</output></div>
+      <button id="microphone" aria-label="Check microphone" aria-describedby="microphone-status">Check</button>
+    </section>
+    <section>
+      <div><strong>Screen sharing</strong><output id="share-status" for="share" data-state="idle">Choose a tab with motion.</output></div>
+      <button id="share" aria-describedby="share-status">Share a tab</button>
+    </section>
+    <p>For Mac permissions, open <strong>Browsy → Camera, Mic &amp; Screen Sharing…</strong><br>
+      Each website still needs its own permission.</p>
+  </main>
+  <script>
+    'use strict';
+    const stopButton=document.getElementById('stop');
+    const buttons=document.querySelectorAll('section button');
+    const success={
+      camera:'Video frames received. Camera stopped.',
+      microphone:'Audio samples received. Microphone stopped.',
+      share:'Tab frames received. Sharing stopped.'
+    };
+    let active;
+
+    function report(job,state,text) {
+      job.output.dataset.state=state;
+      job.output.textContent=text;
+    }
+    function finish(job,state,text) {
+      if(job!==active)return;
+      active=null;
+      clearTimeout(job.timer);
+      job.stream?.getTracks().forEach(track=>track.stop());
+      job.reader?.cancel().catch(()=>{});
+      report(job,state,text);
+      for(const button of buttons)button.disabled=false;
+      if(document.activeElement===stopButton && !document.hidden)job.button.focus({preventScroll:true});
+      stopButton.disabled=true;
+    }
+    function stopCheck() {
+      if(active)finish(active,'stopped',active.stream?'Stopped.':'Stopped. Dismiss any open prompt.');
+    }
+    stopButton.addEventListener('click',stopCheck);
+    window.addEventListener('pagehide',stopCheck);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCheck();});
+
+    async function check(event) {
+      if(!event.isTrusted || !navigator.userActivation.isActive || active || document.hidden)return;
+      const button=event.currentTarget, name=button.id;
+      const job=active={button,output:document.getElementById(name+'-status')};
+      if(!isSecureContext || window!==top || location.hostname!=='127.0.0.1')
+        return finish(job,'failed','Open the local check in its own tab.');
+      const share=name==='share', audio=name==='microphone';
+      const fail=text=>finish(job,'failed',text);
+      stopButton.disabled=false;
+      if(document.activeElement===button)stopButton.focus({preventScroll:true});
+      for(const other of buttons)other.disabled=true;
+      report(job,'waiting',share?'Choose a tab to share…':'Waiting for permission…');
+      job.timer=setTimeout(stopCheck,45000);
+      try {
+        if(!share) {
+          const permission=await navigator.permissions?.query({name}).catch(()=>null);
+          if(active!==job)return;
+          if(permission?.state==='denied')return fail('Access is blocked. Check site and Mac permissions.');
+        }
+        // Keep this page visible when the chooser returns a different tab.
+        const controller=share && window.CaptureController ? new CaptureController() : undefined;
+        controller?.setFocusBehavior('no-focus-change');
+        const stream=share ? await navigator.mediaDevices.getDisplayMedia({
+          controller,video:{displaySurface:'browser'},audio:false,monitorTypeSurfaces:'exclude',selfBrowserSurface:'exclude',
+          surfaceSwitching:'exclude',systemAudio:'exclude'
+        }) : await navigator.mediaDevices.getUserMedia({audio,video:!audio});
+        // A browser prompt can outlive Stop or a switch to another page.
+        if(active!==job) {
+          stream.getTracks().forEach(track=>track.stop());
+          return;
+        }
+        job.stream=stream;
+        if(document.hidden)return stopCheck();
+        clearTimeout(job.timer);
+        job.timer=setTimeout(()=>fail(share?'No frame updates. Try a tab with motion.':'No live data. Check the device and retry.'),5000);
+        const [track]=stream.getTracks();
+        if(stream.getTracks().length!==1 || track.kind!==(audio?'audio':'video'))return fail('No matching input.');
+        if(share && track.getSettings().displaySurface!=='browser')return fail('Choose a browser tab to test sharing.');
+        report(job,'checking','Checking…');
+        job.reader=new MediaStreamTrackProcessor({track}).readable.getReader();
+        let first;
+        while(active===job) {
+          const {value,done}=await job.reader.read();
+          if(done)return fail('The source stopped. Try again.');
+          try {
+            if(audio ? !value.numberOfFrames || !value.sampleRate : !value.displayWidth || !value.displayHeight)continue;
+            if(first===undefined)first=value.timestamp;
+            else if(value.timestamp>first)return finish(job,'passed',success[name]);
+          } finally {value.close();}
+        }
+      } catch(error) {
+        if(share && error.name==='InvalidStateError')return fail('Select this tab and click Share a tab again.');
+        if(error.name==='NotAllowedError')return fail(share?'Sharing canceled or blocked.':'Permission was canceled or denied.');
+        if(error.name==='NotFoundError')return fail(share?'Open a second tab and try again.':'No input found. Connect a device and retry.');
+        if(error.name==='NotReadableError')return fail(share?'Check Mac sharing access.':'Check Mac access and close apps using the device.');
+        fail('Couldn’t complete the check. Keep this tab active and retry.');
+      }
+    }
+    for(const button of buttons)button.addEventListener('click',check);
+  </script>
+</body>
+</html>

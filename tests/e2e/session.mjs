@@ -54,6 +54,34 @@ export async function visit(tab,url,ready='document.readyState==="complete"') {
   await until(()=>tab.evaluate('location.href==='+JSON.stringify(destination)+' && ('+ready+')'),'navigation to '+url);
 }
 
+// Install these guards before the document exists. Neither loading the
+// page nor a scripted click should touch permissions, inputs or screens.
+export async function visitCallCheck(tab,url) {
+  function protect() {
+    const early=[];
+    for(const [source,key] of [[navigator.permissions,'query'],[navigator.mediaDevices,'enumerateDevices'],
+      [navigator.mediaDevices,'getDisplayMedia'],[navigator.mediaDevices,'getUserMedia']]) {
+      source[key]=async()=>{early.push(key);throw Error('Unexpected call before a trusted click');};
+    }
+    window.beforeChecks=()=>{
+      for(const button of document.querySelectorAll('section button'))button.click();
+      for(const key of ['enumerateDevices','getUserMedia','getDisplayMedia'])delete navigator.mediaDevices[key];
+      delete navigator.permissions.query;
+      return early;
+    };
+  }
+  await tab.send('Page.enable');
+  const {identifier}=await tab.send('Page.addScriptToEvaluateOnNewDocument',{source:'('+protect+')()'});
+  try {
+    await visit(tab,url);
+    await focus(tab);
+    assert.deepEqual(await tab.evaluate('beforeChecks()'),[]);
+  } finally {
+    await tab.send('Page.removeScriptToEvaluateOnNewDocument',{identifier});
+    await tab.send('Page.disable');
+  }
+}
+
 // In a hidden test window Chromium can pause animation frames. Focus emulation
 // keeps the page interactive without moving the user's mouse or taking focus.
 export async function focus(tab) {

@@ -122,8 +122,12 @@ For a final manual check, use the installed app on an unlocked desktop. Try ⌘L
 
 ### Camera, microphone and screen sharing
 
-These optional checks use real devices and the share picker. In the installed app, open a trusted HTTPS or localhost preview without joining a call.
+These optional checks use real devices and the share picker. To test without joining a call, run `make call-check` and open the printed address in Browsy within two minutes. It works once. The server listens only on this Mac and shuts down when it serves the page. Nothing opens automatically.
+
+Choose **Check** beside Camera or Microphone. For **Share a tab**, open a second tab with nonprivate moving content and select it in the picker. The page checks for two advancing frames or audio samples, closes the stream within five seconds of access and sends no results. Choose **Stop** to end a check early. If a prompt stays open, dismiss it. Close the page when done. Other sites still need their own permission.
+
+To troubleshoot or test a site you use, follow these steps.
 
 1. Open **Browsy → Camera, Mic & Screen Sharing…**. Use **Ask macOS…** only for the feature you want to test, or **System Settings…** to review a previous decision under **Privacy & Security**. Tab sharing may still work with screen recording off.
-2. The panel counts available inputs after you grant Mac access. If the count is zero, reconnect the device and select **Check Again**. The site still needs permission. Choose **Site Settings…** beside an allowed input, or open **Settings → Camera, mic & screen sharing** and choose **Camera settings** or **Microphone settings**. If the test site is blocked, clear its saved block and reload it to ask again. Reopen Browsy if macOS asks. Check the video preview and microphone level, then turn both off.
+2. The panel counts available inputs after you grant Mac access. If the count is zero, reconnect the device and select **Check Again**. The site still needs permission. Choose **Site Settings…** beside an allowed input, or open **Settings → Camera, mic & screen sharing** and choose **Camera settings** or **Microphone settings**. If a request never appears, make sure the default lets sites ask for that input. Clear any block for the site and reload it. Camera and microphone have separate defaults. Reopen Browsy if macOS asks. On a site with a preview, check the picture and microphone level, then turn both off.
 3. Hide private windows and notifications before opening the share picker. Cancel once and check that sharing stays off. Try a test tab and a test window separately. Only try a whole screen if it contains no private information. Each time, verify that the preview shows just your selection, then stop sharing.

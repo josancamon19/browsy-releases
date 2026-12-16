@@ -7,7 +7,8 @@ import {realpathSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {isAbsolute,join,relative,resolve} from 'node:path';
 import {DevTools,until} from '../../scripts/cdp.mjs';
-import {binary,click,fixture,focus,log,withProfile} from './session.mjs';
+import {callCheck} from '../../scripts/call-check.mjs';
+import {binary,click,fixture,focus,log,visitCallCheck,withProfile} from './session.mjs';
 
 const env=process.env;
 assert.ok(process.argv.length===2 && process.platform==='darwin' && process.arch==='arm64' &&
@@ -154,6 +155,53 @@ await fixture(server,origin=>withProfile(async({directory,start})=>{
       return result!=='matched' && result;
     },'the changed tab colors and track shutdown',17000),'stopped');
     log('A trusted click shared the identified synthetic tab, verified changing colors and stopped its only track.');
+    // Reuse only this verified generated tab for the optional human check.
+    // Validate its handle before releasing the stream to the page.
+    const check=await callCheck();
+    try {
+      const local=new URL(check.url).origin;
+      await target.evaluate('navigator.mediaDevices.setCaptureHandleConfig('+JSON.stringify({
+        exposeOrigin:true,handle,permittedOrigins:[local],
+      })+')');
+      await visitCallCheck(requester,check.url);
+      // Chromium can leave the captured tab active after the first share.
+      // Focus emulation alone reports a visible page but does not change
+      // the active tab. Re-select only this disposable runner's requester.
+      const caller=(await app.pages()).find(page=>page.url===check.url);
+      assert.ok(caller && caller.id!==targetId,'Expected the one-use caller');
+      await browser.send('Target.activateTarget',{targetId:caller.id});
+      await focus(requester);
+      await requester.evaluate('('+function guard(origin,handle) {
+        const devices=navigator.mediaDevices,request=devices.getDisplayMedia.bind(devices);
+        devices.getUserMedia=async()=>{throw Error('No input allowed');};
+        devices.getDisplayMedia=async options=>{
+          if(options.audio!==false || options.monitorTypeSurfaces!=='exclude' ||
+             options.video?.displaySurface!=='browser')throw Error('Expected a silent tab');
+          const stream=await request(options);
+          const [track]=stream.getTracks(),id=track?.getCaptureHandle?.();
+          if(stream.getTracks().length!==1 || track?.getSettings().displaySurface!=='browser' ||
+             id?.origin!==origin || id?.handle!==handle) {
+            stream.getTracks().forEach(t=>t.stop());
+            throw Error('Unexpected target');
+          }
+          window.shared=track;
+          return stream;
+        };
+      }+')('+JSON.stringify(origin)+','+JSON.stringify(handle)+')');
+      await target.evaluate('window.motion=setInterval(()=>document.documentElement.classList.toggle("changed"),140)');
+      await click(requester,'#share');
+      const outcome=await until(async()=>{
+        const state=await requester.evaluate('document.querySelector("#share-status").dataset.state');
+        return ['passed','failed','stopped'].includes(state) && state;
+      },'one-use sharing test',15000);
+      assert.equal(outcome,'passed',await requester.evaluate('document.querySelector("#share-status").textContent'));
+      assert.equal(await requester.evaluate('shared.readyState'),'ended');
+      log('The one-use call check received frames from its identified synthetic tab and stopped sharing.');
+    } finally {
+      check.close();
+      await target.evaluate('clearInterval(window.motion)').catch(()=>{});
+      await requester.evaluate('window.shared?.stop()').catch(()=>{});
+    }
   } finally {
     // A controller failure between the two colors must also stop the stream.
     await requester?.evaluate('window.cancelShare?.()').catch(()=>{});

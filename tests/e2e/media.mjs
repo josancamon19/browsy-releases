@@ -6,7 +6,8 @@ import {realpathSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {join,relative,resolve} from 'node:path';
 import {DevTools,until} from '../../scripts/cdp.mjs';
-import {binary,click,clickElement,fixture,focus,home,log,visit,withProfile} from './session.mjs';
+import {callCheck} from '../../scripts/call-check.mjs';
+import {binary,click,clickElement,fixture,focus,home,log,visit,visitCallCheck,withProfile} from './session.mjs';
 
 assert.equal(process.argv.length,2,'Run the isolated media fixture without arguments');
 const bundle=resolve(process.env.BROWSY_E2E_APP??'');
@@ -364,3 +365,102 @@ await fixture(site(),origin=>fixture(site(),other=>withProfile(async({start,dire
   }
   log('Camera and microphone blocks and resets to Ask survived restarts for just one loopback origin.');
 })));
+
+// Exercise the optional human check on a new loopback origin. Verify the
+// helper first, then constrain each test to a named synthetic input. The
+// local suite never opens a picker or starts a real display stream.
+await fixture(site(),origin=>withProfile(async({directory,start})=>{
+  const url=origin+'/',app=await start({url,signal:AbortSignal.timeout(35000)});
+  const browser=await DevTools.connect(app.debug.webSocketDebuggerUrl);
+  let tab,check;
+  try {
+    await verifyHelper(browser,directory,url);
+    tab=await app.page(t=>t.url===url && t.title==='Synthetic media');
+    check=await callCheck();
+    const address=new URL(check.url).origin;
+    await visitCallCheck(tab,check.url);
+    assert.deepEqual(await states(tab),['prompt','prompt']);
+    const set=(name,setting)=>browser.send('Browser.setPermission',{
+      permission:{name},setting,origin:address,embeddedOrigin:address,
+    });
+    const status=id=>tab.evaluate('document.querySelector("#'+id+'-status").dataset.state');
+    const result=id=>until(async()=>{
+      const value=await status(id);
+      return ['failed','passed','stopped'].includes(value) && value;
+    },'call check '+id,8000);
+    await tab.evaluate('('+function monitor(){
+      const devices=navigator.mediaDevices,request=devices.getUserMedia.bind(devices);
+      window.tracks=[];
+      devices.getDisplayMedia=async()=>{window.attemptedDisplay=true;throw Error('Unexpected sharing request');};
+      devices.getUserMedia=async({video,audio})=>{
+        if(typeof video!=='boolean' || typeof audio!=='boolean' || video===audio)throw Error('Expected one kind');
+        const kind=video?'video':'audio';
+        if(!window.inputs?.[kind]?.deviceId?.exact)throw Error('Missing synthetic input');
+        const stream=await request({[kind]:window.inputs[kind]});
+        const [track]=stream.getTracks();
+        if(stream.getTracks().length!==1 || track.kind!==kind ||
+           track.getSettings().deviceId!==window.inputs[kind].deviceId.exact) {
+          stream.getTracks().forEach(t=>t.stop());
+          throw Error('Unexpected input');
+        }
+        tracks.push(track);
+        return stream;
+      };
+    }+')()');
+    for(const id of ['microphone','camera','share'])assert.equal(await status(id),'idle');
+    await set('camera','denied');
+    await click(tab,'#camera');
+    assert.equal(await result('camera'),'failed');
+    assert.ok(await tab.evaluate('document.querySelector("#camera-status").textContent.includes("blocked")'));
+    await set('camera','granted');
+    await set('microphone','granted');
+    await tab.evaluate('('+selectInputs+')('+JSON.stringify(address)+')');
+    for(const name of ['camera','microphone']) {
+      await click(tab,'#'+name);
+      assert.equal(await result(name),'passed');
+      assert.equal(await tab.evaluate('tracks.every(t=>t.readyState==="ended") && document.querySelector("#stop").disabled'),true);
+    }
+    assert.deepEqual(await tab.evaluate('tracks.map(t=>t.kind)'),['video','audio']);
+    assert.equal(await tab.evaluate('!!window.attemptedDisplay'),false);
+    log('The one-use call check respected a saved block, checked both synthetic inputs and stopped their tracks.');
+
+    // Simulate granting permission after the user stopped waiting. The
+    // browser still returns a real synthetic track, which must end at once.
+    await tab.evaluate('('+function holdGrant(){
+      const devices=navigator.mediaDevices,open=devices.getUserMedia.bind(devices);
+      devices.getUserMedia=async options=>{
+        devices.getUserMedia=open;
+        await new Promise(resolve=>{window.allowLate=resolve;});
+        return open(options);
+      };
+    }+')()');
+    await click(tab,'#camera');
+    await until(()=>tab.evaluate('!!window.allowLate'),'the pending synthetic camera request');
+    await click(tab,'#stop');
+    assert.equal(await result('camera'),'stopped');
+    await tab.evaluate('allowLate()');
+    await until(()=>tab.evaluate('tracks.length===3 && tracks[2].readyState==="ended"'),'late camera shutdown');
+    assert.equal(await status('camera'),'stopped');
+
+    // Suspend the frame reader with the input live, then hide this page
+    // inside the headless browser. Visibility alone must cancel the reader.
+    await tab.evaluate('('+function waitForFrame(){
+      window.MediaStreamTrackProcessor=class {
+        readable=new ReadableStream({cancel(){window.cancelled=true;}});
+      };
+    }+')()');
+    await click(tab,'#microphone');
+    await until(async()=>await status('microphone')==='checking' &&
+      tab.evaluate('tracks.length===4 && tracks[3].readyState==="live"'),'a pending audio read');
+    await tab.send('Emulation.setFocusEmulationEnabled',{enabled:false});
+    await browser.send('Target.createTarget',{url:'about:blank'});
+    await until(()=>tab.evaluate('document.hidden && window.cancelled && tracks.every(t=>t.readyState==="ended")'),
+      'the hidden call check to release the microphone');
+    assert.equal(await status('microphone'),'stopped');
+    log('Stop discarded a late camera grant and hiding the call check released its live microphone.');
+  } finally {
+    check?.close();
+    tab?.close();
+    browser.close();
+  }
+}));

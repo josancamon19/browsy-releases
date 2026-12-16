@@ -59,6 +59,10 @@ verify: test e2e
 	./tests/launcher.sh
 	./tests/install.sh
 
+.PHONY: call-check
+call-check:
+	node scripts/call-check.mjs
+
 .PHONY: verify-clean
 verify-clean:
 	./scripts/verify-clean.sh
