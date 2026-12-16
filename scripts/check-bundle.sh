@@ -16,6 +16,7 @@ check_bundle() {
     local tools="$bundle/Resources/Browsy"
     check_value "$plist" CFBundleIdentifier "$2"
     check_value "$plist" CFBundleName "$3"
+    check_value "$plist" NSCameraUseContinuityCameraDeviceType true bool
     check_value "$plist" CFBundleDisplayName "$3"
     check_value "$plist" CFBundleExecutable Browsy
     check_value "$plist" CrProductDirName Browsy
@@ -33,9 +34,29 @@ check_bundle() {
         cmp "$bundle/Resources/Browsy.icns" "$engine/Helpers/Brave Browser Helper ($helper).app/Contents/Resources/app.icns"
     done
     check_value "$tools/manifest.json" name Browsy
-    local strings="$bundle/Resources/en.lproj/InfoPlist.strings"
-    [[ "$(plutil -extract NSCameraUsageDescription raw "$strings")" == *Browsy* ]] ||
-        fail "Unexpected permission prompt label in $1."
+    local strings="$bundle/Resources/en.lproj/InfoPlist.strings" key message
+    for key in NSCameraUsageDescription NSMicrophoneUsageDescription NSAudioCaptureUsageDescription; do
+        message=$(plutil -extract "$key" raw -expect string "$plist")
+        [[ "$message" == *Browsy* ]] || fail "Unexpected $key prompt in $1."
+        check_value "$strings" "$key" "$message"
+    done
+    codesign -d --xml --entitlements - "$1" 2>/dev/null | python3 -I -c '
+import plistlib, sys
+data = sys.stdin.buffer.read()
+expected = {"com.apple.security.device.camera": True, "com.apple.security.device.audio-input": True}
+if (plistlib.loads(data) if data else {}) != (expected if sys.argv[1] == "com.browsy.desktop" else {}):
+    sys.exit("Unexpected entitlements for " + sys.argv[1])
+' "$2"
+    # Check only our executable. Chromium itself implements these flags,
+    # but neither the browser nor debugging helper should pass them.
+    python3 -I -c '
+from pathlib import Path
+import sys
+data = Path(sys.argv[1]).read_bytes()
+if any(flag in data for flag in (b"--use-fake-device-for-media-stream", b"--use-fake-ui-for-media-stream",
+                                 b"--auto-select-tab-capture-source-by-title", b"--auto-select-desktop-capture-source")):
+    sys.exit("Found a media test override in " + sys.argv[1])
+' "$bundle/MacOS/Browsy"
     cmp extension/manifest.json "$tools/manifest.json"
     cmp extension/mark.svg "$tools/mark.svg"
     for size in 16 48 128; do

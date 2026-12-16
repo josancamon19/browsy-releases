@@ -10,7 +10,8 @@ if [[ ${1:-} == --bench ]]; then
     ./scripts/link.sh "$app" --background -DBROWSY_TEST_BUILD=1 -Imacos tests/SidebarBench.m tests/TabRefresh.m
     node tests/sidebar-bench.mjs "$app/Contents/MacOS/Browsy"
 else
-    ./scripts/link.sh "$app" --background -DBROWSY_TEST_BUILD=1 -DBROWSY_ARC_FIXTURE=1 -Imacos tests/AppKit.m
+    ./scripts/link.sh "$app" --background -DBROWSY_TEST_BUILD=1 -DBROWSY_ARC_FIXTURE=1 \
+        -DBROWSY_MEDIA_PANEL_TEST=1 -Imacos tests/AppKit.m tests/MediaPermissions.m
     node tests/native.mjs "$app/Contents/MacOS/Browsy"
 fi
 codesign --verify --strict --deep "$app"

@@ -173,7 +173,7 @@ try {
   log('Local file preview, no default cookie access, explicit site selection and password manager handoff');
   await navigate(first,home+'settings.html#shortcuts','document.querySelector("#trackers")?.disabled===false');
   const release=await first.evaluate('chrome.runtime.getManifest().version');
-  assert.deepEqual(await first.evaluate('[document.querySelector("#trackers").checked,document.querySelector("details").open]'),[true,true]);
+  assert.deepEqual(await first.evaluate('[document.querySelector("#trackers").checked,document.querySelector("#shortcuts").open]'),[true,true]);
   assert.deepEqual(await first.evaluate(`(() => {
     const link=document.querySelector('footer a');
     return [document.getElementById('version')?.textContent===chrome.runtime.getManifest().version,

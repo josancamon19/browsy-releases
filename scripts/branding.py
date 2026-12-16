@@ -2,6 +2,7 @@
 import hashlib
 import mmap
 import pathlib
+import plistlib
 import re
 import struct
 import sys
@@ -208,12 +209,39 @@ def brand_locales(resources):
             path.write_bytes(updated)
 
 
-def brand(line):
+MEDIA_PROMPTS = {
+    "NSCameraUsageDescription": "Browsy lets sites you approve use your camera for video calls.",
+    "NSMicrophoneUsageDescription": "Browsy lets sites you approve use your microphone for calls and voice messages.",
+    "NSAudioCaptureUsageDescription": "Browsy can include system audio when you choose to share your screen with a site.",
+}
+
+
+def brand(line, english=False):
+    if english:
+        key = line.partition(" = ")[0].strip('"')
+        if key in MEDIA_PROMPTS:
+            return f'{key} = "{MEDIA_PROMPTS[key]}";\n'
     if line.startswith('CFBundleGetInfoString = '):
         return line.replace("Brave Browser", "Browsy", 1)
     if "UsageDescription = " in line or line.startswith('"Chromium Shortcut"'):
         return line.replace("Brave Browser", "Browsy").replace("Brave", "Browsy")
     return line
+
+
+def brand_prompts(contents):
+    # Keep the purpose strings in the main plist even when no locale matches.
+    path = contents / "Info.plist"
+    data = path.read_bytes()
+    info = plistlib.loads(data)
+    info.update(MEDIA_PROMPTS)
+    fmt = plistlib.FMT_BINARY if data.startswith(b"bplist") else plistlib.FMT_XML
+    path.write_bytes(plistlib.dumps(info, fmt=fmt, sort_keys=False))
+    for strings in (contents / "Resources").glob("*.lproj/InfoPlist.strings"):
+        if strings.is_symlink() or strings.parent.is_symlink():
+            raise ValueError("Unexpected localized plist link")
+        english = re.split(r"[-_]", strings.parent.stem, maxsplit=1)[0] == "en"
+        lines = strings.read_text(encoding="utf-8").splitlines(keepends=True)
+        strings.write_text("".join(brand(line, english) for line in lines), encoding="utf-8")
 
 
 if __name__ == "__main__":
@@ -235,8 +263,5 @@ if __name__ == "__main__":
 
     # Localized macOS prompts should name the app requesting access. Preserve
     # upstream attribution and copyright strings verbatim.
-    resources = framework.parents[1] / "Resources"
-    for strings in resources.glob("*.lproj/InfoPlist.strings"):
-        lines = strings.read_text(encoding="utf-8").splitlines(keepends=True)
-        strings.write_text("".join(map(brand, lines)), encoding="utf-8")
+    brand_prompts(framework.parents[1])
     brand_locales(framework / "Resources")

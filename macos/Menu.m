@@ -1,4 +1,5 @@
 #import "Browser.h"
+#import "Media.h"
 #import <Security/SecCode.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <sys/stat.h>
@@ -232,6 +233,11 @@ NSString *BrowsyBuildID(void) {
           @"Copyright":@"Open source · Powered by Chromium"};
     [NSApp orderFrontStandardAboutPanelWithOptions:options];
 }
+- (void)mediaPermissions:(id)sender {
+#ifndef BROWSY_BACKGROUND
+    BrowsyShowMediaPermissions(^(NSString *page) { [self showPage:page]; });
+#endif
+}
 - (void)folder:(id)sender { BrowsyNewFolder(@0); }
 - (void)importFolders:(id)sender { importBookmarks(NO); }
 - (void)importChrome:(id)sender { importBookmarks(YES); }
@@ -275,6 +281,10 @@ NSString *BrowsyBuildID(void) {
         }
         item.title=[item.title stringByReplacingOccurrencesOfString:@"Brave" withString:@"Browsy"];
     }
+    NSInteger settings=[menu indexOfItemWithTitle:@"Settings…"];
+    NSMenuItem *media=[menu insertItemWithTitle:@"Camera, Mic & Screen Sharing…"
+        action:@selector(mediaPermissions:) keyEquivalent:@"" atIndex:settings<0 ? 0 : settings+1];
+    media.target=self;
 }
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
 #ifdef BROWSY_BACKGROUND
@@ -282,6 +292,8 @@ NSString *BrowsyBuildID(void) {
 #ifndef BROWSY_ARC_FIXTURE
     if (item.action==@selector(importFolders:) || item.action==@selector(importChrome:)) return NO;
 #endif
+    // No background fixture can issue a macOS privacy request.
+    if (item.action==@selector(mediaPermissions:)) return NO;
 #endif
     if (item.action==@selector(folder:) || item.action==@selector(toggleTabSidebar:))
         return BrowsyCurrentWindowID()!=nil;

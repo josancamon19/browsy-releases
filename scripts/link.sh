@@ -30,7 +30,13 @@ export MACOSX_DEPLOYMENT_TARGET=15.0
 xcrun clang -std=gnu17 -arch arm64 -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter \
     macos/*.m "$@" target/release/libbrowsy.a "$fm/Libraries/libaperitif.dylib" \
     "$fm/Brave Browser Framework" -framework Cocoa -framework Security \
-    -framework CoreFoundation -framework UniformTypeIdentifiers \
+    -framework CoreFoundation -framework UniformTypeIdentifiers -framework AVFoundation -framework CoreGraphics \
     -Wl,-dead_strip -o "$bundle/MacOS/Browsy"
-codesign --force --sign "$signer" --timestamp=none "$app"
+# Only the desktop target is linked without extra flags. Leave the
+# background agent and test executables without device entitlements.
+if [[ $# == 0 ]]; then
+    codesign --force --sign "$signer" --timestamp=none --entitlements macos/Media.entitlements "$app"
+else
+    codesign --force --sign "$signer" --timestamp=none "$app"
+fi
 codesign --verify --strict --deep "$app"

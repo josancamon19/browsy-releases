@@ -1,0 +1,164 @@
+// Remote-only. The browser test build can select one named synthetic tab.
+// Check its capture handle before reading any frame. No pixels leave the page.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {realpathSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {isAbsolute,join,relative,resolve} from 'node:path';
+import {DevTools,until} from '../../scripts/cdp.mjs';
+import {binary,click,fixture,focus,log,withProfile} from './session.mjs';
+
+const env=process.env;
+assert.ok(process.argv.length===2 && process.platform==='darwin' && process.arch==='arm64' &&
+  env.GITHUB_ACTIONS==='true' && env.RUNNER_ENVIRONMENT==='github-hosted' &&
+  env.RUNNER_OS==='macOS' && env.RUNNER_ARCH==='ARM64' && isAbsolute(env.RUNNER_TEMP??''),
+  'Tab sharing requires a disposable GitHub-hosted Apple silicon runner');
+const bundle=resolve(env.BROWSY_E2E_APP??'');
+assert.match(relative(resolve(import.meta.dirname,'../../.build'),bundle),
+  /^share\.[A-Za-z0-9]{8}\/Browsy Share Tests\.app$/);
+assert.equal(realpathSync(binary),join(bundle,'Contents/MacOS/Browsy'));
+assert.equal(execFileSync('/usr/bin/plutil',['-extract','LSBackgroundOnly','raw',join(bundle,'Contents/Info.plist')],
+  {encoding:'utf8',timeout:3000}).trim(),'true');
+execFileSync('/usr/bin/codesign',['--verify','--strict','-R=identifier "com.browsy.desktop.test.share"',bundle],
+  {timeout:10000});
+
+const title='Browsy Synthetic Share Target';
+const server=createServer((req,res)=>{
+  const target=req.url==='/target';
+  if(req.method!=='GET' || (!target && req.url!=='/') || req.headers.host!=='127.0.0.1:'+req.socket.localPort)
+    return res.writeHead(404).end();
+  res.writeHead(200,{
+    'Content-Type':'text/html','Cache-Control':'no-store',
+    'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+    'Permissions-Policy':'camera=(), microphone=(), display-capture='+(target?'()':'(self)'),
+  });
+  res.end('<!doctype html>'+(target?
+    '<title>'+title+'</title><style>html{height:100%;background:linear-gradient(to right,red 50%,blue 50%)}'+
+      'html.changed{background:linear-gradient(to left,red 50%,blue 50%)}</style>':
+    '<title>Share test</title><button id="share">Share synthetic tab</button>'));
+});
+
+async function verifyHelper(browser,directory,url) {
+  const {arguments:args}=await browser.send('Browser.getBrowserCommandLine');
+  for(const expected of ['--auto-select-tab-capture-source-by-title='+title,'--enable-automation','--mute-audio',
+    '--headless=new','--remote-debugging-address=127.0.0.1','--user-data-dir='+directory]) {
+    const [name]=expected.split('=');
+    const matches=args.filter(arg=>arg.split('=')[0]===name);
+    assert.ok(matches.length && matches.every(arg=>arg===expected),'Missing or conflicting '+name);
+  }
+  assert.ok(args.includes(url),'Missing the local share page');
+  assert.ok(!args.some(arg=>/^--(?:auto-select-(?:desktop|window)|auto-accept-|use-fake-|use-file-for-fake-)/.test(arg)),
+    'Unexpected capture override');
+}
+
+// Installed in the requester after the target has identified itself. Only a
+// trusted click can start the single request, and only a status is returned.
+function arm(origin,handle) {
+  const button=document.getElementById('share');
+  button.addEventListener('click',async event=>{
+    button.disabled=true;
+    let stream,reader,stage='activation',expired=false;
+    const stop=()=>stream?.getTracks().forEach(track=>track.stop());
+    window.cancelShare=()=>{expired=true;stop();};
+    const timer=setTimeout(()=>{
+      window.cancelShare();
+      window.shareResult='Timeout during '+stage;
+    },15000);
+    try {
+      if(!event.isTrusted || !navigator.userActivation.isActive || !isSecureContext ||
+          window!==top || location.origin!==origin)throw Error();
+      stage='tab selection';
+      stream=await navigator.mediaDevices.getDisplayMedia({
+        video:{displaySurface:'browser'},audio:false,monitorTypeSurfaces:'exclude',
+        selfBrowserSurface:'exclude',surfaceSwitching:'exclude',systemAudio:'exclude',
+      });
+      if(expired)return;
+      stage='tab identity';
+      const [track]=stream.getTracks();
+      const matches=()=>{
+        if(track?.kind!=='video' || track.readyState!=='live' ||
+            track.getSettings().displaySurface!=='browser')return false;
+        const id=track.getCaptureHandle();
+        return id?.origin===origin && id.handle===handle;
+      };
+      if(stream.getTracks().length!==1 || !matches())throw Error();
+      stage='frame reader setup';
+      reader=new MediaStreamTrackProcessor({track}).readable.getReader();
+      const context=new OffscreenCanvas(2,1).getContext('2d',{willReadFrequently:true});
+      const sample=async swapped=>{
+        while(!expired) {
+          const {value:frame,done}=await reader.read();
+          if(done)throw Error();
+          try {
+            if(!matches())throw Error();
+            // Sample one interior pixel per half and tolerate color conversion.
+            const y=Math.floor(frame.displayHeight/2);
+            for(const x of [0,1]) {
+              const column=Math.floor(frame.displayWidth*(x?0.75:0.25));
+              context.drawImage(frame,column,y,1,1,x,0,1,1);
+            }
+            const rgb=context.getImageData(0,0,2,1).data;
+            const red=swapped?4:0,blue=4-red;
+            if(rgb[red]>175 && rgb[red+1]<80 && rgb[red+2]<80 &&
+                rgb[blue]<80 && rgb[blue+1]<80 && rgb[blue+2]>175)return frame.timestamp;
+          } finally {frame.close();}
+        }
+        throw Error();
+      };
+      stage='first frame';
+      const first=await sample(false);
+      window.shareResult='matched';
+      stage='changed frame';
+      const second=await sample(true);
+      if(!(second>first))throw Error();
+      stage='track shutdown';
+      stop();
+      if(track.readyState!=='ended')throw Error();
+      window.shareResult='stopped';
+    } catch(error) {
+      if(!expired)window.shareResult='Failure during '+stage+' ('+error.name+')';
+    } finally {
+      clearTimeout(timer);
+      delete window.cancelShare;
+      stop();
+      await reader?.cancel();
+    }
+  },{once:true});
+}
+
+await fixture(server,origin=>withProfile(async({directory,start})=>{
+  const url=origin+'/',targetURL=origin+'/target',handle=randomUUID();
+  const app=await start({url,signal:AbortSignal.timeout(45000)});
+  const browser=await DevTools.connect(app.debug.webSocketDebuggerUrl);
+  let requester,target;
+  try {
+    await verifyHelper(browser,directory,url);
+    requester=await app.page(t=>t.url===url && t.title==='Share test');
+    const {targetId}=await browser.send('Target.createTarget',{url:targetURL,background:true});
+    target=await app.page(t=>t.id===targetId && t.url===targetURL && t.title===title);
+    await target.evaluate('navigator.mediaDevices.setCaptureHandleConfig('+JSON.stringify({
+      exposeOrigin:true,handle,permittedOrigins:[origin],
+    })+')');
+    const pages=await app.pages();
+    assert.ok(pages.length===2 && pages.some(t=>t.url===url && t.title==='Share test') &&
+      pages.some(t=>t.id===targetId && t.url===targetURL && t.title===title),'Expected only the two fixture tabs');
+    await focus(requester);
+    await requester.evaluate('('+arm+')('+JSON.stringify(origin)+','+JSON.stringify(handle)+')');
+    await click(requester,'#share');
+    const state=()=>requester.evaluate('window.shareResult');
+    assert.equal(await until(state,'the synthetic tab colors',17000),'matched');
+    await target.evaluate('document.documentElement.className="changed"');
+    assert.equal(await until(async()=>{
+      const result=await state();
+      return result!=='matched' && result;
+    },'the changed tab colors and track shutdown',17000),'stopped');
+    log('A trusted click shared the identified synthetic tab, verified changing colors and stopped its only track.');
+  } finally {
+    // A controller failure between the two colors must also stop the stream.
+    await requester?.evaluate('window.cancelShare?.()').catch(()=>{});
+    target?.close();
+    requester?.close();
+    browser.close();
+  }
+}));

@@ -156,9 +156,20 @@ static int enterBrowser(int count, const char **args, void *sidebar, bool agent)
     extern void BrowsyRunNativeTests(int, const char **);
     if (!agent) return 1;
     @autoreleasepool { BrowsyRunNativeTests(count, args); }
+#ifdef BROWSY_CALL_TEST
+    // The hosted desktop test needs the real permission bubble. Substitute
+    // generated devices only, leaving Chromium's chooser policy untouched.
+    const char *callArgs[count+4];
+    memcpy(callArgs,args,count*sizeof(*args));
+    callArgs[count++]="--enable-automation";
+    callArgs[count++]="--mute-audio";
+    callArgs[count++]="--use-fake-device-for-media-stream";
+    callArgs[count]=NULL;
+    args=callArgs;
+#endif
 #endif
 #ifdef BROWSY_BACKGROUND
-    const char *quietArgs[count+10];
+    const char *quietArgs[count+13];
     memcpy(quietArgs,args,count*sizeof(*args));
 #ifdef BROWSY_PICKER_TEST
     // Headless Chromium cancels every native file selection. For these two
@@ -170,6 +181,16 @@ static int enterBrowser(int count, const char **args, void *sidebar, bool agent)
     // Reserve enough room for desktop coding sites beside the vertical tabs.
     quietArgs[count++]="--screen-info={1600x1000}";
     quietArgs[count++]="--window-size=1440,900";
+#if defined(BROWSY_MEDIA_TEST) || defined(BROWSY_TAB_SHARE_TEST)
+    // Never change device selection, prompts or audio in production.
+    quietArgs[count++]="--enable-automation";
+    quietArgs[count++]="--mute-audio";
+#ifdef BROWSY_MEDIA_TEST
+    quietArgs[count++]="--use-fake-device-for-media-stream";
+#else
+    quietArgs[count++]="--auto-select-tab-capture-source-by-title=Browsy Synthetic Share Target";
+#endif
+#endif
 #ifdef BROWSY_COMPARE_TABS
     extern void BrowsyCheckRailOnSignal(void);
     @autoreleasepool { BrowsyCheckRailOnSignal(); }
@@ -206,9 +227,13 @@ static int enterBrowser(int count, const char **args, void *sidebar, bool agent)
 int main(int argc,char **argv) {
     // Reject Finder launches before the Rust bootstrap can touch a profile.
     if (argc<3 || strcmp(argv[1],"--agent")) return 2;
-#if defined(BROWSY_COMPARE_TABS) || defined(BROWSY_COMPARE_SITES)
-#ifdef BROWSY_COMPARE_SITES
+#if defined(BROWSY_COMPARE_TABS) || defined(BROWSY_COMPARE_SITES) || defined(BROWSY_MEDIA_TEST) || defined(BROWSY_TAB_SHARE_TEST)
+#if defined(BROWSY_COMPARE_SITES) || defined(BROWSY_MEDIA_TEST) || defined(BROWSY_TAB_SHARE_TEST)
     if (argc!=4) return 2;
+#endif
+#ifdef BROWSY_TAB_SHARE_TEST
+    const char *actions=getenv("GITHUB_ACTIONS"), *runner=getenv("RUNNER_ENVIRONMENT");
+    if (!actions || strcmp(actions,"true") || !runner || strcmp(runner,"github-hosted")) return 2;
 #endif
     // A second launch can restore the one local page already open.
     if (argc>3) @autoreleasepool {

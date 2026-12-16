@@ -11,6 +11,7 @@ static NSMutableString *logText;
 static __weak NSButton *originalCode;
 static BrowsyRail *closingRail;
 extern BOOL BrowsyHasSnapshot(BrowsyRail *rail);
+extern NSString *BrowsyCheckMediaPanel(NSMenu *app,NSData *(^render)(NSView *));
 static int step, tries;
 static CGFloat expandedLeft;
 static NSURL *exportFile;
@@ -544,6 +545,10 @@ static void runStep(void) {
             if (![NSApp.mainMenu.itemArray.firstObject.title isEqual:@"Browsy"]) {
                 finish(@"Unexpected app menu name"); return;
             }
+            NSString *mediaError=BrowsyCheckMediaPanel(NSApp.mainMenu.itemArray.firstObject.submenu,
+                ^NSData *(NSView *panel) { return snapshot(panel,2); });
+            if (mediaError) { finish(mediaError);return; }
+            [logText appendString:@"✓ Check offscreen media controls, denied requests and missing inputs without touching devices\n"];
             if (!captureRail(rail,1) || !captureRail(rail,2)) {
                 finish(@"Sidebar colors were stale after changing appearance");return;
             }

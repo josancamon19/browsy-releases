@@ -37,6 +37,7 @@ e2e: smoke ui-test startup-test
 	node tests/e2e/editor.mjs
 	node tests/e2e/privacy.mjs
 	node tests/e2e/notifications.mjs
+	./scripts/media-test.sh
 	node tests/e2e/cookies.mjs
 	node tests/e2e/chrome-history.mjs
 	./scripts/migration-test.sh

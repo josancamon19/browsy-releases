@@ -3,6 +3,9 @@ import {createServer} from 'node:http';
 import {until} from '../../scripts/cdp.mjs';
 import {click,fixture,focus,home,log,visit,withProfile} from './session.mjs';
 
+// The download suite can also target releases from before the media controls.
+const legacyMedia=process.env.BROWSY_E2E_APP && /^0\.1\.(?:[4-9]|10)$/.test(process.env.BROWSY_VERSION);
+
 async function checkSource(tab,browser) {
   const [choice,text,version]=await tab.evaluate(`[
     document.querySelector('[role="radiogroup"][aria-label="Import from"] input:checked').value,
@@ -144,7 +147,7 @@ await withProfile(async({start})=>{
   const pages=[
     ['newtab.html','document.querySelectorAll("form[role=search]").length===1'],
     ['import.html','!!document.querySelector("#choose")?.onclick'],
-    ['settings.html#shortcuts','document.querySelector("#trackers")?.disabled===false && document.querySelector("details").open']
+    ['settings.html#shortcuts','document.querySelector("#trackers")?.disabled===false && document.querySelector("#shortcuts").open']
   ];
   for(const appearance of ['light','dark']) {
     await tab.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:appearance}]});
@@ -157,6 +160,14 @@ await withProfile(async({start})=>{
         return [image.getAttribute('src'),getComputedStyle(image).filter];
       })()`);
       assert.deepEqual(logo,['mark.svg','none'],path+' uses the full-color logo in '+appearance);
+      if (path==='settings.html#shortcuts' && !legacyMedia) {
+        assert.equal(await tab.evaluate('document.querySelector("#media").open'),false);
+        assert.deepEqual(await tab.evaluate('Array.from(document.querySelectorAll("#media button"),b=>[b.id,typeof b.onclick])'),
+          [['camera','function'],['microphone','function']]);
+        await click(tab,'#media summary');
+        assert.ok(await tab.evaluate('document.querySelector("#media").open && document.querySelector("#shortcuts").open'));
+        assert.match(await tab.evaluate('document.querySelector("#media").innerText'),/Browsy → Camera, Mic & Screen Sharing…/);
+      }
       if (path==='import.html') {
         await tab.evaluate(`(() => {
           const transfer=new DataTransfer();
@@ -226,16 +237,16 @@ await withProfile(async({start})=>{
   await afterLayout();
   assert.equal(await tab.evaluate('document.querySelectorAll("input").length'),1);
   assert.ok(await tab.evaluate('document.querySelector("#trackers").checked'));
-  await click(tab,'summary');
-  assert.equal(await tab.evaluate('document.querySelector("details").open'),false);
+  await click(tab,'#shortcuts summary');
+  assert.equal(await tab.evaluate('document.querySelector("#shortcuts").open'),false);
   await until(()=>tab.evaluate('location.hash===""'),'a closed Help section to release its anchor',2000);
   await tab.evaluate('location.hash="shortcuts"');
-  await until(()=>tab.evaluate('document.querySelector("details").open'),'Help on the same Settings tab',2000);
+  await until(()=>tab.evaluate('document.querySelector("#shortcuts").open'),'Help on the same Settings tab',2000);
   await tab.evaluate('location.hash=""');
-  await until(()=>tab.evaluate('!document.querySelector("details").open'),'return to Settings',2000);
+  await until(()=>tab.evaluate('!document.querySelector("#shortcuts").open'),'return to Settings',2000);
   log('The shortcuts section follows Help and Settings navigation without a reload');
-  await click(tab,'summary');
-  assert.ok(await tab.evaluate('document.querySelector("details").open'));
+  await click(tab,'#shortcuts summary');
+  assert.ok(await tab.evaluate('document.querySelector("#shortcuts").open'));
   const saved=async enabled=>{
     await until(()=>tab.evaluate('!document.querySelector("#trackers").disabled && document.querySelector("#trackers").checked==='+enabled),'saved tracker switch');
     assert.equal(await tab.evaluate('chrome.declarativeNetRequest.getDynamicRules().then(rules=>rules.length===0)'),enabled);
@@ -263,11 +274,22 @@ await withProfile(async({start})=>{
   await saved(true);
   assert.ok(await tab.evaluate(`window.wasBusy && document.activeElement.matches('a[href="import.html"]')`));
   log('Tracker blocking responded to mouse and repeated Space presses and left focus where the user moved it');
-  for(const [id,host,selector] of [['passwords','password-manager','password-manager-app'],['notifications','settings','settings-ui'],['extensions','extensions','extensions-manager'],['advanced','settings','settings-ui']]) {
+  const controls=[
+    ['passwords','password-manager','password-manager-app'],
+    ['notifications','settings','settings-ui','/content/notifications'],
+    ['extensions','extensions','extensions-manager'],
+    ['advanced','settings','settings-ui']
+  ];
+  // Only media.mjs opens the device selectors, after checking that this
+  // specific browser process is restricted to synthetic inputs.
+  for(const [id,host,selector,path] of controls) {
     await click(tab,'#'+id);
-    const manager=await session.page(t=>new URL(t.url).hostname===host);
-    await until(()=>manager.evaluate('!!document.querySelector("'+selector+'")'),'open '+host);
-    if(id==='notifications')assert.equal(await manager.evaluate('location.pathname'),'/content/notifications');
+    const manager=await session.page(t=>{
+      const url=new URL(t.url);
+      return url.hostname===host && (!path || url.pathname===path);
+    });
+    await until(()=>manager.evaluate('!!document.querySelector("'+selector+'")'),'open '+id);
+    if(path)assert.equal(await manager.evaluate('location.pathname'),path);
     await manager.send('Page.close');
     manager.close();
     await focus(tab);

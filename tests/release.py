@@ -26,7 +26,7 @@ class ReleaseTests(unittest.TestCase):
         (self.root / "Applications").symlink_to("/Applications")
         chromium = {"CFBundleShortVersionString": "159.1.101.63", "CFBundleVersion": "201.63"}
         plist.write_bytes(plistlib.dumps(chromium))
-        def info(*_):
+        def info(*_, **kwargs):
             return plistlib.loads(plist.read_bytes())
         with patch.object(release, "check_app", side_effect=info), \
                 patch.object(release, "signature", return_value=("Signature=adhoc", {})), \
@@ -38,6 +38,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(info(), {**chromium, "BrowsyReleaseVersion": "1.2.3"})
             self.assertEqual(codesign.call_count, 1)
             self.assertEqual(codesign.call_args[0][0][-1], app)
+            self.assertIn("--preserve-metadata=entitlements", codesign.call_args[0][0])
             release.main("verify-content", "--local", self.root)
             for version in ["1.2.4", "v1.2.3", "1.02.3", "", "1.2.3\n"]:
                 os.environ["BROWSY_VERSION"] = version
@@ -161,6 +162,59 @@ class ReleaseTests(unittest.TestCase):
         (resources / "link").symlink_to("../../..")
         with self.assertRaises(SystemExit):
             release.check_layout(app)
+
+    def test_local_desktop_signing_only_requests_camera_and_audio_input(self):
+        plist = Path("macos/Media.entitlements").read_bytes()
+        media = {"com.apple.security.device.camera": True, "com.apple.security.device.audio-input": True}
+        self.assertEqual(plistlib.loads(plist), media)
+        self.assertEqual(media, release.MEDIA_ENTITLEMENTS)
+        self.assertLessEqual(media.items(), release.APP_ENTITLEMENTS.items())
+
+    def test_media_entitlements_on_current_and_historical_packages(self):
+        app = self.root / "Browsy.app"
+        info = {"BrowsyReleaseVersion": "0.1.11",
+                "NSCameraUsageDescription": "Browsy video",
+                "NSMicrophoneUsageDescription": "Browsy calls",
+                "NSAudioCaptureUsageDescription": "Browsy sharing",
+                "NSCameraUseContinuityCameraDeviceType": True}
+        media = release.MEDIA_ENTITLEMENTS
+        grants = {app: media}
+        helper = self.root / "Brave Browser Helper (Alerts).app"
+        with patch.object(release, "check_layout", return_value=info), \
+                patch.object(release, "check_volume"), patch.object(release, "verify_code"), \
+                patch.object(release, "signing_order", return_value=[helper, app]), \
+                patch.object(release, "signature", side_effect=lambda item: ("", grants.get(item, {}))), \
+                patch.object(release.subprocess, "run"):
+            release.check_app(app, False)
+            release.check_app(app, False, published=True)
+            for key in list(info):
+                if key.startswith("NS"):
+                    old = info.pop(key)
+                    with self.assertRaisesRegex(SystemExit, key if key.endswith("Description") else "Continuity Camera"):
+                        release.check_app(app, False, published=True)
+                    info[key] = old
+            grants[helper] = media
+            with self.assertRaisesRegex(SystemExit, "Unexpected entitlements"):
+                release.check_app(app, False)
+            del grants[helper]
+            for version in ["0.1.3", "0.1.10", "0.1.11", "0.1.100", "0.0.0"]:
+                info["BrowsyReleaseVersion"] = version
+                grants[app] = release.APP_ENTITLEMENTS
+                release.check_app(app, True, published=True)
+                for invalid in [{}, {"com.apple.security.device.camera": True}, release.APP_ENTITLEMENTS]:
+                    with self.subTest(version=version, invalid=invalid):
+                        grants[app] = invalid
+                        with self.assertRaisesRegex(SystemExit, "Unexpected entitlements"):
+                            release.check_app(app, False)
+                        if not invalid and version in ("0.1.3", "0.1.10"):
+                            with patch.dict(os.environ, BROWSY_VERSION=version), \
+                                    patch.dict(info, {"BrowsyReleaseVersion": version}, clear=True):
+                                release.main("verify-content", "--local", self.root)
+                            with self.assertRaisesRegex(SystemExit, "Unexpected entitlements"):
+                                release.check_app(app, True, published=True)
+                        else:
+                            with self.assertRaisesRegex(SystemExit, "Unexpected entitlements"):
+                                release.check_app(app, False, published=True)
 
     def test_signing_seals_children_before_parents_and_keeps_entitlements_separate(self):
         app = self.root / "Browsy.app"

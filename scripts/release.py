@@ -9,6 +9,10 @@ import time
 from pathlib import Path
 
 APP_ID = "com.browsy.desktop"
+MEDIA_ENTITLEMENTS = {
+    "com.apple.security.device.camera": True,
+    "com.apple.security.device.audio-input": True,
+}
 DEVELOPER_ID = (
     "anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
     " and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
@@ -17,10 +21,11 @@ DEVELOPER_ID = (
 # vendor's team-bound VPN, application identifier or Keychain groups.
 APP_ENTITLEMENTS = {
     "com.apple.security." + name: True for name in (
-        "device.audio-input", "device.bluetooth", "device.camera", "device.print",
+        "device.bluetooth", "device.print",
         "device.usb", "personal-information.location", "personal-information.photos-library",
     )
 }
+APP_ENTITLEMENTS.update(MEDIA_ENTITLEMENTS)
 HELPERS = {
     "Brave Browser Helper" + suffix + ".app": capability
     for suffix, capability in (
@@ -200,8 +205,17 @@ def signature(item):
     return result.stderr.decode(), plistlib.loads(result.stdout) if result.stdout else {}
 
 
-def check_app(app, signed, team=None):
+def check_app(app, signed, team=None, *, published=False):
     info = check_layout(app)
+    # The upgrade verifier checks the original public disk as well. Only
+    # older ad hoc downloads can have an empty desktop entitlement set.
+    legacy = published and re.fullmatch(
+        r"0\.1\.(?:[0-9]|10)", release_version(info.get("BrowsyReleaseVersion")))
+    if not legacy:
+        for key in ("NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSAudioCaptureUsageDescription"):
+            value = info.get(key)
+            require(isinstance(value, str) and "Browsy" in value, f"Missing or invalid {key}.")
+        require(info.get("NSCameraUseContinuityCameraDeviceType") is True, "Missing Continuity Camera support.")
     subprocess.run(["codesign", "--verify", "--strict", "--deep", f'-R=identifier "{APP_ID}"', app],
                    check=True)
     for item in reversed(signing_order(app)):
@@ -210,8 +224,10 @@ def check_app(app, signed, team=None):
             team = verify_code(item, details, team=team)
         capability = HELPERS.get(item.name)
         expected = {"com.apple.security.cs." + capability: True} if capability else {}
-        if signed and item == app:
-            expected = APP_ENTITLEMENTS
+        if item == app:
+            if legacy and not signed and entitlements == {}:
+                continue
+            expected = APP_ENTITLEMENTS if signed else MEDIA_ENTITLEMENTS
         require(entitlements == expected, f"Unexpected entitlements on {item.name}.")
     return info
 
@@ -233,7 +249,8 @@ def main(action, mode, path, team=None):
         if signed:
             sign_app(item)
         else:
-            subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", item], check=True)
+            subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none",
+                            "--preserve-metadata=entitlements", item], check=True)
         check_app(item, signed)
     elif action == "create-image":
         create_image(item)
@@ -244,7 +261,7 @@ def main(action, mode, path, team=None):
         print(verify_code(item, details, APP_ID + ".dmg", image=True))
     elif action == "verify-content":
         check_volume(item)
-        info = check_app(item / "Browsy.app", signed, team)
+        info = check_app(item / "Browsy.app", signed, team, published=True)
         version = release_version(info.get("BrowsyReleaseVersion"))
         require(version == os.getenv("BROWSY_VERSION", version),
                 "The packaged Browsy version does not match BROWSY_VERSION.")

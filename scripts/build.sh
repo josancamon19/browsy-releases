@@ -27,10 +27,11 @@ for key in CFBundleDisplayName CFBundleName CFBundleExecutable; do
     plutil -replace "$key" -string Browsy "$plist"
 done
 plutil -replace CFBundleIdentifier -string com.browsy.desktop "$plist"
+# Match the Chromium capture helpers when the Mac offers an iPhone as a camera.
+plutil -replace NSCameraUseContinuityCameraDeviceType -bool true "$plist"
 plutil -replace CrProductDirName -string Browsy "$plist"
 plutil -replace BrowsyReleaseVersion -string "$(plutil -extract version raw extension/manifest.json)" "$plist"
 plutil -replace LSMinimumSystemVersion -string "$MACOSX_DEPLOYMENT_TARGET" "$plist"
-plutil -lint "$plist"
 ditto --norsrc extension "$bundle/Resources/Browsy"
 mkdir "$stage/Browsy.iconset"
 xcrun clang -fobjc-arc -arch arm64 -framework Cocoa scripts/icon.m -o "$stage/icon"
@@ -40,6 +41,7 @@ plutil -replace CFBundleIconFile -string Browsy.icns "$plist"
 fm="$bundle/Frameworks/Brave Browser Framework.framework"
 # Only the staged copy changes. Sign nested code before the outer bundle.
 python3 -I -B scripts/branding.py "$fm"
+plutil -lint "$plist"
 python3 -I -B scripts/product-ui.py "$bundle" "$stage/Browsy.iconset"
 # Browsy releases have their own distribution channel. The vendor updaters
 # are unused, contain the only Intel slices, and must not ship in Browsy.

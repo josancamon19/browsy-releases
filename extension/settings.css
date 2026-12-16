@@ -26,6 +26,9 @@ dl { margin: 0 0 8px; }
 dl div { padding: 5px 0; font-size: 13px; }
 dd { margin: 0; white-space: nowrap; color: var(--secondary); }
 details p { margin: 12px 0 20px; }
+#media button { border: 0; padding: 9px 0; }
+#media p:first-of-type { margin-bottom: 0; }
+#media strong { font-weight: 550; color: var(--foreground); }
 footer { border-top: 1px solid var(--line); padding-top: 18px; }
 footer a { color: var(--foreground); text-underline-offset: 3px; }
 @media (max-width: 300px) {

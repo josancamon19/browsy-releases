@@ -47,7 +47,8 @@ The launcher looks first in `~/Applications`, then in `/Applications` and finall
 - **Browsing** — Press ⌘L for the address bar, ⌘T for a tab, ⌘W to close it, ⇧⌘T to reopen it and ⌃⌘N for a folder. Click the sidebar button beside the Mac window controls to minimize or expand the panel. The native Chromium tab strip is used when collapsed, in private windows and when the custom sidebar cannot attach.
 - **Extensions** — Use Web Store on the start page or the sidebar’s puzzle button to manage extensions. The Browsy extension provides the start page, local settings, imports and an extra tracker list. Keep it enabled. Third-party extensions can replace the start page or need Chrome-specific services.
 - **Settings** — Press ⌘, to control the extra tracker list. Click the site controls to the left of an address to manage protection for one site. Google is the initial regular and private search provider.
-- **Notifications** — Browsy blocks site notifications and permission requests by default. Open **Settings → Site notifications** to let sites ask or to allow individual sites.
+- **Calls and screen sharing** — Open **Browsy → Camera, Mic & Screen Sharing…** to review Mac access. After you allow a camera or microphone, the panel shows how many inputs macOS detects. **Site Settings…** opens device selection and permissions for individual sites. Start sharing from the website and choose a source each time. [Check your setup](docs/testing.md#camera-microphone-and-screen-sharing).
+- **Notifications** — Browsy blocks site notifications and requests to send them by default. Open **Settings → Site notifications** to let sites ask or to allow individual sites.
 
 ## Move from Arc or Chrome
 
