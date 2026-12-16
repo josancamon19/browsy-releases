@@ -35,7 +35,8 @@ function compilerFixture(rounds=8) {
 test('supplemental viewers label the selected Chrome and each engine separately',async()=>{
   const data=compilerFixture();
   const report=prepare(data);
-  assert.equal(report.comparator,0);
+  assert.equal(report.comparator,1);
+  assert.equal(report.jobs[0].preferred,'medianMiB');
   assert.deepEqual(report.engines.map(e=>e.name),
     ['Browsy','Chrome 144','Arc (engine only)','Dia (engine only)']);
   const compile=report.jobs[0].metrics.find(m=>m.key==='compileMs');
@@ -132,6 +133,8 @@ for(const [version,revision] of [
   ['0.1.7','2132bb8e3505499689b01d58ee200dfb0fa72601'],
   ['0.1.8','a8f5d3ebcd7957b65b65315d1cff455a43ea2bfe'],
   ['0.1.9','90043522e8af5e38279b21f00fdff5fb73c643c2'],
+  ['0.1.10','e56f316a5ea9bd10b2ed36389aa3da21b7521ae2'],
+  ['0.1.10','59b6e94e8d4eab31b5e13aa538bd81730f2cda57'],
 ]){
   test('both viewers require the source and engine for Browsy '+version,async()=>{
     const data=fixture();

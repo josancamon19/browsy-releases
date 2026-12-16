@@ -26,6 +26,7 @@ select{display:block;width:100%;height:40px;margin-top:6px;padding:0 9px;border:
 button{border:none;padding:7px 10px;background:var(--track);white-space:nowrap;font-size:13px}
 button:hover{background:var(--line)}
 :focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+@media(min-width:801px){.filters.single{grid-template-columns:1fr 1fr}}
 .summary{border-top:1px solid var(--line);padding:23px 0 18px}
 #difference{font-size:16px;margin-top:4px}
 #context{margin-top:4px}
@@ -89,7 +90,7 @@ footer{margin-top:22px;line-height:1.65}
 <script>
 'use strict';
 const byId=id=>document.getElementById(id);
-const {engines,jobs,chip,macOS,revision,rounds,comparator}=JSON.parse(byId('report').textContent);
+const {engines,jobs,chip,macOS,revision,rounds,comparator,engineSources}=JSON.parse(byId('report').textContent);
 const job=byId('job'),metric=byId('metric'),compare=byId('compare'),chart=byId('chart');
 const text=(id,value)=>byId(id).textContent=value;
 function add(parent,tag,value='',style=''){
@@ -103,13 +104,20 @@ const number=new Intl.NumberFormat('en-US',{maximumFractionDigits:4});
 function draw(){
   const task=jobs[job.selectedIndex];
   const {key,label,unit,series}=task.metrics[metric.selectedIndex];
-  const format=n=>number.format(n)+(unit==='%'?'':' ')+unit;
+  // Use one scale across the chart. Keep exact readings on the individual
+  // rounds and on hover. CPU and elapsed times can span several minutes.
+  const seconds=unit==='ms' && series.every(s=>s.min>=1000);
+  const display=n=>seconds?(n/1000).toFixed(2):
+    unit==='MiB'?n.toFixed(1):unit==='ms'?number.format(+n.toFixed(2)):number.format(n);
+  const suffix=(unit==='%'?'':' ')+unit;
+  const format=n=>display(n)+(seconds?' s':suffix);
   const basis=compare.selectedIndex+1,base=series[basis].median,value=series[0].median;
   const percent=base?Math.abs(value-base)/base*100:0;
   const amount=base?(percent<0.1?'under 0.1':number.format(+percent.toFixed(1)))+'%':format(value);
   const other=engines[basis].name;
   text('title',label);
   text('difference',value===base?'Browsy and '+other+' had the same median.':
+    display(value)===display(base)?'Browsy and '+other+' tied at the precision shown.':
     'Browsy’s median was '+amount+(value<base?' lower than ':' higher than ')+other+'.');
   text('context',key==='score'?'Higher scores indicate better responsiveness.':
     unit==='MiB'?'Physical memory of the browser and its child processes.':
@@ -119,7 +127,7 @@ function draw(){
     key==='requests'?'Requests observed during the measurement window.':
     task.mode==='sites' && key==='ms'?'Duration of the fixed observation window.':
     key.startsWith('p95') || key==='resumeP95LagMs'?'95th percentile across actions or frames in each round.':
-    'Elapsed time in milliseconds.');
+    seconds?'Elapsed time in seconds.':'Elapsed time in milliseconds.');
   text('run',task.timestamp.slice(0,10)+' UTC');
   text('legend',rounds===1?'One observed value per browser':'Bars show medians. Ranges show the lowest and highest rounds.');
   chart.replaceChildren();
@@ -133,20 +141,23 @@ function draw(){
     track.setAttribute('aria-hidden','true');
     add(track,'div','','fill').style.width=(max?100*median/max:0)+'%';
     const result=add(row,'div','','result');
+    result.title=number.format(median)+suffix;
     add(result,'b',format(median));
-    if(rounds>1)add(result,'small',number.format(min)+' – '+format(high));
+    if(rounds>1){
+      result.title+=' · '+number.format(min)+' – '+number.format(high)+suffix;
+      add(result,'small',display(min)+' – '+format(high));
+    }
     const list=add(row,'ol');
     list.setAttribute('aria-label',engine.name+' by round');
     values.forEach((v,n)=>{
       const cell=add(list,'li');
       add(cell,'small','Round '+(n+1));
-      cell.append(format(v));
+      cell.append(number.format(v)+suffix);
     });
   });
 }
-function choose(){
+function choose(previous){
   const {metrics,preferred}=jobs[job.selectedIndex];
-  const previous=metric.value;
   metric.replaceChildren(...metrics.map(m=>new Option(m.label,m.key)));
   const selected=[previous,preferred].find(id=>metrics.some(m=>m.key===id));
   metric.value=selected || metrics[0].key;
@@ -154,20 +165,49 @@ function choose(){
 }
 text('machine',chip+' · macOS '+macOS+' · '+rounds+(rounds===1?' round':' rounds')+' per browser');
 text('source','Browsy revision '+revision.slice(0,10)+' · Medians calculated from the exported rounds.');
-text('method','Signed out and rendered offscreen.'+(engines.some(e=>e.name.startsWith('ArcCore'))?
-  ' ArcCore measures the engine alone. These results do not cover the full Arc desktop app.':''));
+if(engineSources){
+  document.title='TypeScript engines · Browsy';
+  document.querySelector('h1').textContent='TypeScript engine comparison';
+  job.parentElement.hidden=true;
+  document.querySelector('.filters').classList.add('single');
+  text('method','We ran the same TypeScript edits offscreen, signed out. The Arc '+engineSources.arc+
+    ' and Dia '+engineSources.dia+' results include their rendering engines and exclude their desktop interfaces and account services.');
+}else{
+  text('method','Signed out and rendered offscreen.'+(engines.some(e=>e.name.startsWith('ArcCore'))?
+    ' ArcCore measures the engine alone. These results do not cover the full Arc desktop app.':''));
+}
 job.replaceChildren(...jobs.map(j=>new Option(j.name)));
 compare.replaceChildren(...engines.slice(1).map(e=>new Option(e.name)));
-compare.selectedIndex=comparator;
 compare.disabled=engines.length===2;
-job.onchange=choose;
-metric.onchange=compare.onchange=draw;
+// Match fragments only against names and keys in this report. A stale
+// link falls back to the default chart. Local files stay read-only.
+function fromLink(){
+  const [name,key,opponent]=location.hash.slice(1).split('/');
+  const task=jobs.findIndex(j=>encodeURIComponent(j.name)===name);
+  const basis=engines.slice(1).findIndex(e=>encodeURIComponent(e.name)===opponent);
+  job.selectedIndex=task<0?0:task;
+  compare.selectedIndex=task<0 || basis<0?comparator:basis;
+  choose(task<0?'':key);
+}
+let pending;
+function changed(event){
+  if(event.target===job)choose(metric.value);
+  else draw();
+  if(pending || !['http:','https:'].includes(location.protocol))return;
+  pending=requestAnimationFrame(()=>{
+    pending=0;
+    const next='#'+[job.value,metric.value,compare.value].map(encodeURIComponent).join('/');
+    if(next!==location.hash)history.replaceState(null,'',next);
+  });
+}
+job.onchange=metric.onchange=compare.onchange=changed;
+addEventListener('hashchange',fromLink);
 byId('toggle').onclick=event=>{
   const expanded=!chart.classList.toggle('compact');
   event.target.setAttribute('aria-expanded',String(expanded));
   text('toggle',expanded?'Hide rounds':'Show rounds');
 };
-choose();
+fromLink();
 </script>
 </body>
 </html>

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {measuredRelease,prepare} from './comparison-view.mjs';
+import {engineStudy,measuredRelease,prepare} from './comparison-view.mjs';
 import {desktopReport} from './desktop-report.mjs';
 import {desktopTabsReport} from './desktop-tabs-report.mjs';
 import {median,order} from '../tests/compare/results.mjs';
@@ -68,7 +68,9 @@ function completeComparison(report,expected) {
   }
   assert.equal(trials,160);
   for(const job of jobs) for(const {key,series} of job.metrics) {
-    if(key.endsWith('MiB') || key==='ms' || key==='score' || (job.mode==='sites' && key==='paintMs'))
+    // A completed workload must record CPU work. Its idle periods can legitimately read zero.
+    const totalCPU=key==='cpuMs' || key==='wholeCpuMs' || key==='finishedCpuMs';
+    if(totalCPU || key.endsWith('MiB') || key==='ms' || key==='score' || (job.mode==='sites' && key==='paintMs'))
       assert.ok(series.every(s=>s.min>0),'Invalid '+key+' for '+job.name);
   }
   return {jobs,names:['Browsy',engines[1].name,engines[2].name,'ArcCore']};
@@ -109,17 +111,26 @@ function compilerCopy(runs,measured,opponent,chrome,arc) {
 }
 
 function pageSummary(pages,chrome,metric) {
-  const memory=metric==='medianMiB';
-  const reading=s=>memory?Number(s.median.toFixed(1)):Math.round(s.median);
+  const memory=metric==='medianMiB',cpu=metric==='cpuMs';
+  const label=memory?'memory use':cpu?'CPU time':'first contentful paint time';
+  const reading=s=>memory?Number(s.median.toFixed(1)):cpu?Number((s.median/1000).toFixed(2)):Math.round(s.median);
   const lower=(a,b)=>pages.filter(r=>reading(r[a])<reading(r[b])).length;
   const browsy=lower(0,2),other=lower(2,0);
   const count=Math.max(browsy,other);
   const subject='Browsy and '+chrome;
-  if(!count)return subject+' had the same median '+(memory?'memory use':'first contentful paint time')+
+  if(!count)return subject+' had the same median '+label+
     ' on all five pages at the precision shown.';
   const coverage=count===5?'all five pages':['','one','two','three','four'][count]+' of five pages';
   const [winner,opponent]=browsy>other?['Browsy',chrome]:[chrome,'Browsy'];
-  const action=memory?'used less memory':'reached first contentful paint sooner';
+  let action=memory?'used less memory':cpu?'used less CPU time':'reached first contentful paint sooner';
+  if(memory && count===pages.length) {
+    // Each page is its own comparison. A mixed result or a tie in the
+    // table should never be promoted as a range of savings.
+    const [a,b]=browsy>other?[0,2]:[2,0];
+    const gaps=pages.map(row=>roundedPercent(100*(1-row[a].median/row[b].median)));
+    const min=Math.min(...gaps),max=Math.max(...gaps);
+    if(min>0 && max<100)action='used '+min+'%'+(min===max?'':' to '+max+'%')+' less memory';
+  }
   const comparison=browsy===other?subject+' each '+action:winner+' '+action+' than '+opponent;
   return comparison+' on '+coverage+'.';
 }
@@ -145,14 +156,17 @@ export function performanceCopy(report,expected=measuredRelease) {
   const saved=saving(runs,2),arc=saving(runs,3);
   const sites=jobs.filter(j=>j.mode==='sites');
   const project=jobs.find(j=>j.mode==='project');
+  const restart=jobs.find(j=>j.mode==='tabs' && j.name.includes(' · Restart · '));
   const projectRows=[0,2,3].map(i=>{
     const reading=key=>value(project,key,i);
     return '<tr><th scope="row">'+names[i]+'</th><td>'+mib(reading('idleMiB'))+
       '</td><td>'+mib(reading('editMiB'))+'</td><td>'+sec(reading('wholeCpuMs'))+'</td></tr>';
   });
+  const chart=(job,key)=>'/trials/#'+encodeURIComponent(job.name)+'/'+key;
   const pageRows=(key,format)=>sites.map(job=>{
     const readings=[0,2,3].map(i=>'<td>'+format(value(job,key,i))+'</td>');
-    return '<tr><th scope="row">'+job.name+'</th>'+readings.join('')+'</tr>';
+    const link='<a href="'+chart(job,key)+'">'+job.name+'</a>';
+    return '<tr><th scope="row">'+link+'</th>'+readings.join('')+'</tr>';
   }).join('\n');
   const pages=key=>pageSummary(sites.map(job=>series(job,key)),names[2],key);
   const rows=(job,last,indices)=>indices.map(i=>{
@@ -170,12 +184,50 @@ export function performanceCopy(report,expected=measuredRelease) {
     TYPE_MEMORY:compilerCopy(runs,measured,names[2],saved,arc),
     SPEED_LEAD:scoreSummary(names,series(speedometer,'score')),
     SPEED_MEMORY:memoryAgainst(saving(series(speedometer,'medianMiB'),2),names[2]),
+    SPEED_PEAK:mib(value(speedometer,'peakMiB',0)),SPEED_CHROME_PEAK:mib(value(speedometer,'peakMiB',2)),
     WORK:rows(typescript,'ms',[0,3,2]),SPEED:rows(speedometer,'score',[0,3,2,1]),
     PROJECT_ROWS:projectRows.join('\n'),SITE_CHROME:names[2],
+    RESTART_URL:chart(restart,'idleMiB'),RESTART_BROWSER:mib(value(restart,'idleMiB',0)),
+    RESTART_CHROME:mib(value(restart,'idleMiB',2)),
     SITE_ROWS:pageRows('medianMiB',n=>n.toFixed(1)),
     SITE_CPU_ROWS:pageRows('cpuMs',n=>(n/1000).toFixed(2)),
     SITE_PAINT_ROWS:pageRows('paintMs',Math.round),
-    SITE_COMPARE:pages('medianMiB'),FIRST_PAINT:pages('paintMs'),
+    SITE_COMPARE:pages('medianMiB'),SITE_CPU_COMPARE:pages('cpuMs'),FIRST_PAINT:pages('paintMs'),
+  };
+}
+
+// The two ArcCore hosts have the same ABI and different signed builds.
+// These eight rounds never contribute to the separate four-round tables.
+export function engineCopy(report) {
+  const {revision,engines,chip,macOS,rounds,jobs,engineSources}=prepare(report);
+  assert.equal(revision,engineStudy.revision,'Unexpected source for the engine comparison');
+  assert.equal(chip,'Apple M1 Max');
+  assert.equal(macOS,'15.7.3');
+  assert.ok(engineSources && jobs.length===1 && jobs[0].mode==='compiler');
+  assert.equal(rounds,8);
+  assert.deepEqual(engines.map(e=>e.version),['Engine '+engineStudy.engine,
+    '159.0.8154.59','159.0.8154.59','159.0.8154.59']);
+  const rows=report.tests[0].measurements.TypeScript;
+  assert.deepEqual(rows.map(row=>row.slice(0,2)),Array.from({length:rounds},(_,i)=>
+    order(report.browsers,i).map(b=>[b.name,i+1])).flat(),'Expected two balanced sets of four rounds');
+  for(const [, ,elapsed,cpu,memory,peak,compile,frame] of rows) {
+    assert.ok(elapsed>0 && cpu>0 && memory>0 && peak>=memory && compile>0 && compile<=elapsed &&
+      frame>=0,'Invalid engine measurement');
+  }
+  const series=key=>jobs[0].metrics.find(m=>m.key===key).series;
+  const memory=series('medianMiB'),cpu=series('cpuMs'),elapsed=series('ms');
+  const arc=saving(memory,2),dia=saving(memory,3);
+  const lead='Across eight rounds, Browsy '+engineStudy.version+' used ';
+  const summary=!arc && !dia?'about as much memory as both engines':
+    memoryAgainst(arc,'Arc’s engine')+' and '+memoryAgainst(dia,'Dia’s engine',true);
+  const labels=['Browsy','Chrome 159','Arc engine','Dia engine'];
+  return {
+    ENGINES_SUMMARY:lead+summary+'.',
+    ENGINES_ROWS:labels.map((label,i)=>'<tr><th scope="row">'+label+'</th><td>'+
+      mib(memory[i].median)+'</td><td>'+sec(cpu[i].median)+'</td><td>'+
+      sec(elapsed[i].median)+'</td></tr>').join('\n'),
+    ENGINES_DATE:new Intl.DateTimeFormat('en-US',{dateStyle:'long',timeZone:'UTC'}).format(new Date(jobs[0].timestamp)),
+    ARC_APP:engineSources.arc,DIA_APP:engineSources.dia,
   };
 }
 
@@ -260,6 +312,7 @@ export function desktopTabsCopy(report) {
     TABS_MEMORY_DELTA:relative(chrome.memory,'memory'),TABS_CPU_DELTA:relative(chrome.cpu,'CPU time'),
     TABS_SAFARI_MEMORY:relative(safari.memory,'memory'),TABS_SAFARI_CPU:relative(safari.cpu,'CPU time'),
     TABS_ACTIVE_CPU:relative(chrome.activeCPU,'CPU time'),
+    TABS_CPU_ROUNDS:chrome.cpu.wins+' of '+data.length+' rounds',
     TABS_IDLE_LEADER:idleLeader(medians),
   };
 }
@@ -282,7 +335,7 @@ export function foregroundCopy(report) {
     Number((medians[0].cpu/1000).toFixed(2))<Number((medians[1].cpu/1000).toFixed(2));
   const cpu=showCPU?' and <strong>'+chrome.cpu.percent+'% less CPU time</strong>':'';
   const highlight=positive?'Browsy '+versions.Browsy+' used <strong>'+savings+'% less memory</strong>'+cpu+' than '+
-    opponent.replace(' ','\u00a0')+' in our TypeScript test':'Compare memory and speed with Chrome and Safari';
+    opponent.replace(' ','\u00a0')+' in our desktop TypeScript test':'Compare memory and speed with Chrome and Safari';
   const times=n=>n===data.length?'all six rounds':n+' of six rounds';
   const finish=({percent})=>percent?
     'finished '+Math.abs(percent)+'% '+(percent>0?'sooner':'later'):'finished in about the same time';
@@ -300,6 +353,7 @@ export function foregroundCopy(report) {
     RELEASE_CPU_ROUNDS:chrome.cpu.wins+' of '+data.length+' rounds',
     RELEASE_TIME_ROUNDS:chrome.elapsed.wins+' of '+data.length+' rounds',
     RELEASE_ROWS:rows.join('\n'),RELEASE_MAC:macOS,RELEASE_CHROME:versions.Chrome,RELEASE_SAFARI:versions.Safari,
+    RELEASE_CHROME_MEMORY:positive?'':'Across the paired rounds, Browsy used '+memoryAgainst(savings,'Chrome')+'. ',
     RELEASE_CHROME_CPU:relative(chrome.cpu,'CPU time'),RELEASE_CHROME_TIME:finish(chrome.elapsed),
     RELEASE_SAFARI_CPU:relative(safari.cpu,'CPU time'),RELEASE_SAFARI_TIME:finish(safari.elapsed),
     RELEASE_SAFARI_MEMORY:relative(safari.memory,'memory'),
@@ -310,5 +364,6 @@ if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url))
   const input=JSON.parse(await readFile('docs/comparison-trials.json','utf8'));
   const desktop=JSON.parse(await readFile('docs/comparison-release.json','utf8'));
   const tabs=JSON.parse(await readFile('docs/comparison-tabs.json','utf8'));
-  console.log(JSON.stringify({...performanceCopy(input),...foregroundCopy(desktop),...desktopTabsCopy(tabs)}));
+  const engines=JSON.parse(await readFile('docs/comparison-engines.json','utf8'));
+  console.log(JSON.stringify({...engineCopy(engines),...performanceCopy(input),...foregroundCopy(desktop),...desktopTabsCopy(tabs)}));
 }

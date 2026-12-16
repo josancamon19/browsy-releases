@@ -145,9 +145,10 @@ test('the foreground charts share the same 18 trials and label their exact relea
   }
   const report=desktopReport(inputs);
   const copy=foregroundCopy(report);
-  assert.equal(copy.HIGHLIGHT,'Browsy '+desktopRelease.version+' used <strong>20% less memory</strong> than Chrome\u00a0159 in our TypeScript test');
+  assert.equal(copy.HIGHLIGHT,'Browsy '+desktopRelease.version+' used <strong>20% less memory</strong> than Chrome\u00a0159 in our desktop TypeScript test');
   assert.equal(copy.RELEASE_TITLE,'20% less memory than Chrome 159');
   assert.equal(copy.RELEASE_DECK,'Browsy '+desktopRelease.version+' used less memory than Chrome in all six rounds.');
+  assert.equal(copy.RELEASE_CHROME_MEMORY,'');
   assert.equal(copy.RELEASE_LIGHTEST,'Safari used the least memory. ');
   assert.equal(copy.RELEASE_ROWS.match(/<tr>/g).length,18);
   assert.match(copy.RELEASE_MEMORY,/400\.0 MiB/);
@@ -168,6 +169,7 @@ test('the foreground charts share the same 18 trials and label their exact relea
   }
   assert.doesNotMatch(foregroundCopy(regression).HIGHLIGHT,/less memory/);
   assert.doesNotMatch(foregroundCopy(regression).RELEASE_DECK,/less memory/);
+  assert.equal(foregroundCopy(regression).RELEASE_CHROME_MEMORY,'Across the paired rounds, Browsy used 20% more memory than Chrome. ');
   for(const row of regression.rounds) {
     const {resources}=row.find(t=>t.name==='Safari');
     resources.medianBytes=resources.peakBytes=500*2**20;
@@ -214,6 +216,10 @@ test('rounds a half-percent change equally in both directions',()=>{
   assert.equal(pairedMetrics(memoryReport(199,200,300)).chrome.memory.percent,1);
   assert.equal(pairedMetrics(memoryReport(201,200,300)).chrome.memory.percent,-1);
   assert.equal(pairedMetrics(memoryReport(200.5,200,300)).chrome.memory.percent,0);
+  for(const value of [199.5,200,200.5]) {
+    const copy=foregroundCopy(memoryReport(value,200,300));
+    assert.equal(copy.RELEASE_CHROME_MEMORY,'Across the paired rounds, Browsy used about as much memory as Chrome. ');
+  }
 });
 
 test('memory headlines require agreement with the displayed bars',()=>{
@@ -225,6 +231,7 @@ test('memory headlines require agreement with the displayed bars',()=>{
   assert.deepEqual(medians.map(m=>m.memory),[500,240,220]);
   const copy=foregroundCopy(report);
   assert.doesNotMatch(copy.HIGHLIGHT,/less memory/);
+  assert.equal(copy.RELEASE_CHROME_MEMORY,'Across the paired rounds, Browsy used 6% less memory than Chrome. ');
   assert.equal(copy.RELEASE_LIGHTEST,'');
   // At displayed precision Chrome and Safari tie. Neither gets a superlative.
   assert.equal(foregroundCopy(memoryReport(500,400.03125,400)).RELEASE_LIGHTEST,'');

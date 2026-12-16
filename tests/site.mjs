@@ -35,7 +35,8 @@ const types=new Map([['index.html','text/html'],['credits.html','text/html'],['b
   ['benchmark/benchmark.js','text/javascript'],['benchmark/worker.js','text/javascript'],
   ['benchmark/typescript.js','text/javascript'],['benchmark/LICENSE.txt','text/plain'],
   ['benchmark/ThirdPartyNoticeText.txt','text/plain'],['licenses.txt','text/plain'],
-  ['trials/index.html','text/html'],['trials/comparison.js','text/javascript'],['trials/comparison.css','text/css'],
+  ['trials/engines/index.html','text/html'],['trials/index.html','text/html'],
+  ['trials/comparison.js','text/javascript'],['trials/comparison.css','text/css'],
   ['style.css','text/css'],[filename,'application/x-apple-diskimage'],[filename+'.sha256','text/plain']]);
 const server=createServer(async(req,res)=>{
   const pathName=req.url.split('?')[0];
@@ -242,10 +243,11 @@ async function checkMetrics(page) {
       const rows=[...tables[0].rows].map(r=>[...r.cells].map(c=>c.innerText.trim()));
       const selected=group.querySelector(':checked');
       return [selected.id,selected.labels[0].innerText,tables.length,tables[0].caption.innerText,
-        rows,scrollWidth-clientWidth];
+        rows,scrollWidth-clientWidth,[...tables[0].querySelectorAll('tbody a')].map(a=>a.hash)];
     })()`);
     const rows=sites.map(job=>[job.name,...indices.map(i=>String(format(reading(job,metric,i))))]);
-    assert.deepEqual(shown,['site-'+key,label,1,caption,[['Site',...names],...rows],0]);
+    assert.deepEqual(shown,['site-'+key,label,1,caption,[['Site',...names],...rows],0,
+      sites.map(job=>'#'+encodeURIComponent(job.name)+'/'+metric)]);
     await selected('memory');
   };
   for(const width of [320,800]) {
@@ -265,6 +267,27 @@ async function checkMetrics(page) {
     }
   }
   await click(page,'.pages summary');
+  const engines=prepare(JSON.parse(await readFile('docs/comparison-engines.json','utf8')));
+  assert.equal(engines.rounds,8);
+  assert.ok(engines.engineSources);
+  const work=engines.jobs[0];
+  const expected=['Browsy',engines.engines[1].name,'Arc engine','Dia engine'].map((name,i)=>[
+    name,reading(work,'medianMiB',i).toFixed(1)+' MiB',
+    (reading(work,'cpuMs',i)/1000).toFixed(2)+' s',(reading(work,'ms',i)/1000).toFixed(2)+' s',
+  ]);
+  await click(page,'#engines summary');
+  for(const width of [320,800]) {
+    await resize(page,width,820,'light');
+    const result=await page.evaluate(`(()=>{
+      const root=document.querySelector('#engines details[open]');
+      const cells=[...root.querySelectorAll('tbody tr')].map(row=>[...row.cells].map(cell=>cell.textContent.trim()));
+      return [cells,root.querySelector('a:last-child').href,document.documentElement.scrollWidth-document.documentElement.clientWidth];
+    })()`);
+    assert.deepEqual(result,[expected,repository+'/blob/main/docs/comparison-engines.json',0]);
+    await screenshot(page,'performance-engines-'+width,'#engines');
+  }
+  await click(page,'#engines summary');
+  console.log('✓ Engine-only comparison matches 32 trials at mobile and desktop widths');
   console.log('✓ Five coding pages and an editor, including all 45 memory, CPU and paint measurements with mouse and keyboard');
   console.log('✓ Memory, CPU time and elapsed charts with a pointer and arrow keys, plus both 18-row tables at 320px');
 }
@@ -313,6 +336,46 @@ async function trialControls(page) {
   assert.deepEqual(clipped,[]);
 }
 
+async function checkTrialLinks(page,base) {
+  const state=()=>page.evaluate(`['#job','#metric','#compare'].map(id=>document.querySelector(id).value)`);
+  const performance=base+'/performance.html';
+  await resize(page,320,720,'light');
+  await click(page,'.pages summary');
+  await click(page,'label[for="site-paint"]');
+  await follow(page,'.site-data.paint tbody tr:nth-child(3) a',base+'/trials/#GitHub%20source/paintMs');
+  assert.deepEqual(await state(),['GitHub source','paintMs','Chrome 159']);
+  await screenshot(page,'trials-github-320','main');
+
+  // The selected chart is shareable without adding an entry for every change.
+  const previous=await page.evaluate('history.length');
+  await page.evaluate(`(()=>{
+    for(const [id,value] of [['#metric','cpuMs'],['#compare','ArcCore (engine only)']]) {
+      const control=document.querySelector(id);
+      control.value=value;
+      control.dispatchEvent(new Event('change'));
+    }
+  })()`);
+  const saved='#GitHub%20source/cpuMs/ArcCore%20(engine%20only)';
+  await until(()=>page.evaluate('location.hash==='+JSON.stringify(saved)),'updating the selected chart');
+  assert.equal(await page.evaluate('history.length'),previous);
+  await page.evaluate('location.hash="missing/%zz"');
+  await until(()=>page.evaluate('document.querySelector("#job").selectedIndex===0'),'ignoring an unknown chart');
+  assert.deepEqual(await state(),[trials.jobs[0].name,trials.jobs[0].preferred,'Chrome 159']);
+  await page.evaluate('location.hash='+JSON.stringify(saved));
+  await until(async()=>JSON.stringify(await state())===JSON.stringify(['GitHub source','cpuMs','ArcCore (engine only)']),
+    'restoring the workload, metric and comparison from a link');
+  await follow(page,'a.back',performance);
+  const task='Four tabs · Restart · 120s idle';
+  const memory=trials.jobs.find(j=>j.name===task).metrics.find(m=>m.key==='idleMiB');
+  const note=await page.evaluate('document.querySelector(".restart-data").parentElement.innerText');
+  for(const index of [0,trials.comparator+1]) assert.ok(note.includes(memory.series[index].median.toFixed(1)+' MiB'));
+  await follow(page,'a.restart-data',base+'/trials/#'+encodeURIComponent(task)+'/idleMiB');
+  assert.deepEqual(await state(),[task,'idleMiB','Chrome 159']);
+  await screenshot(page,'trials-pause-320','main');
+  await follow(page,'a.back',performance);
+  console.log('✓ Opened the coding site and restart charts and restored a shared CPU comparison');
+}
+
 async function comparisons(page,base,version) {
   const expected=base+'/browsy.png?v='+version;
   const checkIcon=async()=>assert.equal(await page.evaluate('document.querySelector("link[rel=icon]")?.href'),expected);
@@ -324,6 +387,57 @@ async function comparisons(page,base,version) {
   assert.ok(await page.evaluate('!document.scripts.length && !!document.querySelector(".bars") && document.querySelectorAll("table tr").length>1'));
   await checkMetrics(page);
   await layouts(page,'performance','.run-test');
+  await checkTrialLinks(page,base);
+  await click(page,'#engines summary');
+  await follow(page,'a.engine-data',base+'/trials/engines/');
+  await checkIcon();
+  const expectedEngines=prepare(JSON.parse(await readFile('docs/comparison-engines.json','utf8')));
+  assert.deepEqual(JSON.parse(await page.evaluate('document.querySelector("#report").textContent')),expectedEngines);
+  assert.deepEqual(await page.evaluate(`[
+    document.querySelector('#job').getClientRects().length,document.querySelector('#metric').value,
+    document.querySelector('#compare').value,document.querySelectorAll('#chart>li').length,
+  ]`),[0,'medianMiB','Arc (engine only)',4]);
+  for(const value of [expectedEngines.engineSources.arc,expectedEngines.engineSources.dia])
+    assert.ok((await page.evaluate('document.querySelector("#method").innerText')).includes(value));
+  const labels=async(key,format)=>{
+    const shown=await page.evaluate(`[...document.querySelectorAll('#chart .result')].map(node=>[
+      node.querySelector('b').textContent,node.querySelector('small').textContent,node.title
+    ])`);
+    const metric=expectedEngines.jobs[0].metrics.find(m=>m.key===key);
+    const formatter=new Intl.NumberFormat('en-US',{maximumFractionDigits:4});
+    for(const [i,series] of metric.series.entries()){
+      const [median,range,exact]=shown[i];
+      assert.equal(median,format(series.median));
+      assert.equal(range,format(series.min).split(' ')[0]+' – '+format(series.max));
+      assert.ok(exact.includes(formatter.format(series.median)+' '+metric.unit));
+    }
+  };
+  await labels('medianMiB',n=>n.toFixed(1)+' MiB');
+  await layouts(page,'engine-view','#metric');
+  await click(page,'#toggle');
+  for(const width of [320,540,541,801,1280]) {
+    await resize(page,width,880,width===320?'dark':'light');
+    const output=await page.evaluate(`(()=>{
+      const select=(id,value)=>{
+        const el=document.querySelector(id);
+        el.value=value;
+        el.dispatchEvent(new Event('change'));
+      };
+      select('#compare','Dia (engine only)');
+      select('#metric','cpuMs');
+      const root=document.documentElement;
+      return [document.querySelector('#title').innerText,document.querySelector('#difference').innerText,
+        [...document.querySelectorAll('#chart ol>li')].filter(el=>el.getClientRects().length>0).length,
+        root.scrollWidth-root.clientWidth];
+    })()`);
+    assert.equal(output[0],'CPU time');
+    assert.match(output[1],/Dia \(engine only\)/);
+    assert.deepEqual(output.slice(2),[32,0]);
+    if(width===320)await labels('cpuMs',n=>(n/1000).toFixed(2)+' s');
+    if(width===320||width===1280)await screenshot(page,'engine-expanded-'+width,'main');
+  }
+  await follow(page,'a.back',performance);
+  console.log('✓ Engine viewer opened with Arc, switched to Dia, expanded 32 measurements and returned to the performance page');
   await follow(page,'a.performance-data',base+'/trials/');
   await checkIcon();
   assert.deepEqual(JSON.parse(await page.evaluate('document.querySelector("#report").textContent')),trials);

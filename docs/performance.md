@@ -1,5 +1,20 @@
 # Sidebar performance on Apple silicon
 
+## Resizing in Browsy 0.1.10
+
+When a narrow window forces pinned sites into the scrolling list, Browsy keeps the same saved page in view. The [native test](../tests/AppKit.m) selects a pin, scrolls to page 600 of a 1,200-link list and shrinks the sidebar from 217 × 600 to 149 × 345 points. It checks the page’s exact position, then restores the original size and checks the scroll offset. A separate check starts at the top and makes sure the selected pin stays visible at 149 × 130 points.
+
+We timed [sidebar layout](../tests/SidebarBench.m) with a 5,000-link folder open on an M1 Max running macOS 15.7.3. Each test shrank the sidebar in 30 steps and expanded it in 30 more. The scroll offset stayed fixed throughout.
+
+| Change in sidebar size | Steps | Median | 95th percentile |
+| --- | ---: | ---: | ---: |
+| Width from 241 to 121 points and back | 60 | 0.16 ms | 0.17 ms |
+| Height from 810 to 390 points and back | 60 | 0.11 ms | 0.36 ms |
+
+These timings cover setting the AppKit frame and laying out its controls. They exclude page reflow, drawing and display latency. In a separate two-window test, 60 pairs of window and page resize notifications triggered 60 frame checks and zero reads of the open tabs.
+
+To repeat the checks, use the [0.1.10 source](https://github.com/josancamon19/browsy-releases/tree/v0.1.10) on Apple silicon. Run `make verify` for the position and notification checks, then `make bench` for the timings. Both use disposable profiles.
+
 ## Switching tabs in Browsy 0.1.9
 
 When it builds the sidebar, Rust checks whether changing the selection could reassign any pinned site. If the assignments are stable, AppKit moves the highlight between pins and ordinary tabs without sending unchanged URLs and titles back to Rust. Loading indicators on ordinary tabs can also update directly. Navigation, saved rows, uncertain matches, and simultaneous changes still go through the full model.

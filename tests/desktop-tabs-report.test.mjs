@@ -70,6 +70,7 @@ test('four-tab summaries use the paused memory, share of one core and complete C
   assert.equal(copy.TABS_SAFARI,'27.2');
   assert.equal(copy.TABS_MEMORY_DELTA,'20% less memory');
   assert.equal(copy.TABS_CPU_DELTA,'20% less CPU time');
+  assert.equal(copy.TABS_CPU_ROUNDS,'6 of 6 rounds');
   assert.equal(copy.TABS_ROWS.match(/<tr>/g).length,3);
   assert.match(copy.TABS_ROWS,/Browsy<\/th><td>400\.0 MiB<\/td><td>1\.20%<\/td><td>25\.95 s<\/td>/);
   assert.match(copy.TABS_ROWS,/Chrome 159<\/th><td>500\.0 MiB/);
@@ -95,6 +96,7 @@ test('pause rankings respect visible precision and the final reading can reverse
   const same=desktopTabsCopy(desktopTabsReport(rounds));
   assert.equal(same.TABS_IDLE_LEADER,'All three browsers tied for idle CPU at the precision shown.');
   assert.equal(same.TABS_END_DELTA,'about as much memory as Chrome');
+  assert.equal(same.TABS_CPU_ROUNDS,'0 of 6 rounds');
   for(const {trials} of rounds) for(const trial of trials) {
     if(trial.name==='Chrome') {
       // Chrome uses more memory for most of the pause, then drops below Browsy.

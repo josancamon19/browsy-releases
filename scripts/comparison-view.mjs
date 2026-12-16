@@ -9,15 +9,19 @@ import {median} from '../tests/compare/results.mjs';
 
 // A comparison identifies the source that ran it. The current website
 // can point at a newer release without changing those labels.
+const measuredTag=Object.freeze({version:'0.1.10',revision:'e56f316a5ea9bd10b2ed36389aa3da21b7521ae2',engine:'159.1.101.63'});
+export const engineStudy=Object.freeze({version:'0.1.10',revision:'59b6e94e8d4eab31b5e13aa538bd81730f2cda57',engine:'159.1.101.63'});
 const releases=[
   {version:'0.1.2',revision:'312d6bdde0637852b6c837cbe751366e4bcc611e',engine:'159.1.101.63'},
   {version:'0.1.6',revision:'36e2043c1afca40717e5bf8ef9a01661f5294eb6',engine:'159.1.101.63'},
   {version:'0.1.7',revision:'2132bb8e3505499689b01d58ee200dfb0fa72601',engine:'159.1.101.63'},
   {version:'0.1.8',revision:'a8f5d3ebcd7957b65b65315d1cff455a43ea2bfe',engine:'159.1.101.63'},
   {version:'0.1.9',revision:'90043522e8af5e38279b21f00fdff5fb73c643c2',engine:'159.1.101.63'},
+  measuredTag,
+  engineStudy,
 ].map(Object.freeze);
 // Publishing a newer app does not relabel existing measurements.
-export const measuredRelease=releases[0];
+export const measuredRelease=measuredTag;
 
 export function comparisonRelease(revision,engine) {
   return releases.find(r=>revision===r.revision && engine===r.engine);
@@ -125,11 +129,11 @@ export function prepare({revision,chip,macOS,browsers,rounds,tests,engineSources
           return {values,median:median(values),min:Math.min(...values),max:Math.max(...values)};
         }),
       }));
-      jobs.push({name,mode,timestamp,metrics,preferred:defaults[mode]});
+      jobs.push({name,mode,timestamp,metrics,preferred:verified?'medianMiB':defaults[mode]});
     }
   }
   assert.ok(jobs.length,'No workloads to display');
-  return {revision,chip,macOS,engines,rounds,jobs,comparator:newerChrome?1:0,
+  return {revision,chip,macOS,engines,rounds,jobs,comparator:(verified||newerChrome)?1:0,
     ...(verified?{engineSources:verified}:{})};
 }
 

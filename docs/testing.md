@@ -56,7 +56,7 @@ The test presses **Minimize Tabs** and **Expand Tabs** in the test window’s to
 
 ## Release checks on disposable Macs
 
-Run [Check public Mac download](../.github/workflows/install.yml) with the release tag, for example `v0.1.9`. The workflow pins the release asset’s digest, then downloads the public image and checksum without credentials. It checks both against that digest before launching the browser.
+Run [Check public Mac download](../.github/workflows/install.yml) with the release tag. For an example, see the [0.1.10 download test](https://github.com/josancamon19/browsy-releases/actions/runs/49809363078). The workflow pins the release asset’s digest, then downloads the public image and checksum without credentials. It checks both against that digest before launching the browser.
 
 For the current release, select **Also follow the live download button**. After testing the installed app, this opens the Firebase site in a new disposable session of that same build. It checks the charts, runs the TypeScript test and clicks the public button. The downloaded image must match both the Firebase checksum and the original GitHub asset digest. Release CI does this after deployment. Leave it off when testing an older tag.
 
@@ -86,7 +86,7 @@ The earlier helper creates the temporary session. The current one restores it. B
 
 ### Test two published downloads
 
-Run [Check a published Mac upgrade](../.github/workflows/upgrade.yml) in GitHub Actions with the old tag and a newer target, for example `v0.1.3` and `v0.1.9`. Use a target at least as new as `v0.1.4` to include the notification setting. The workflow compares the public disk images with their release digests, verifies both arm64 signatures and ejects each disk.
+Run [Check a published Mac upgrade](../.github/workflows/upgrade.yml) in GitHub Actions with the old tag and a newer target. The [0.1.3 to 0.1.10 upgrade test](https://github.com/josancamon19/browsy-releases/actions/runs/49809201143) checks a direct upgrade with both published disk images. Use a target at least as new as `v0.1.4` to include the notification setting. The workflow compares the public disk images with their release digests, verifies both arm64 signatures and ejects each disk.
 
 On a disposable Mac, the installer creates a copy of the earlier release in a temporary home. It must refuse a running copy, replace it after a clean exit, and skip an identical reinstall. The same path and profile must restore the tabs, draft, cookie and tracker choice. The upgrade uses debug mode with test keys. After that test, the runner’s ordinary Browsy support folder must still be untouched. The test launches the installed app through Launch Services with no URL or arguments, verifies a visible active window for three seconds, quits normally and checks for a new profile. An existing macOS Keychain prompt and personal accounts remain outside this check.
 

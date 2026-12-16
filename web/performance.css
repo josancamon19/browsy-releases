@@ -88,9 +88,11 @@ figcaption, summary { font-weight: 540; font-size: .92rem }
 #memory:checked ~ .memory, #cpu:checked ~ .cpu, #elapsed:checked ~ .elapsed { display: block }
 .pages .metrics { margin: 1.4rem 0 1rem }
 .site-data { display: none; grid-column: 1 / -1 }
+.site-data th a { display: block; text-decoration-color: var(--subtle); padding-block: .4em; margin-block: -.4em }
+.site-data th a:hover { text-decoration-thickness: 2px; text-decoration-color: currentColor }
 #site-memory:checked ~ .memory, #site-cpu:checked ~ .cpu, #site-paint:checked ~ .paint { display: table }
 .metrics figcaption { min-height: 2.95em; margin-top: 1rem; color: var(--subtle); font-size: .88rem; font-weight: 400; line-height: 1.45 }
-details:not(.pages) tbody tr:nth-child(3n+4) { border-top-color: var(--subtle) }
+:is(.runs, .times) tbody tr:nth-child(3n+4) { border-top-color: var(--subtle) }
 @media (max-width: 540px) { .metrics figcaption { min-height: 4.35em } }
 @media (forced-colors: active) { .metrics input:checked + label { outline: 2px solid Highlight; outline-offset: -3px } }
 
@@ -107,6 +109,7 @@ tr > :first-child { padding-left: 0; text-align: left }
 tbody tr { border-top: 1px solid var(--line) }
 td { white-space: nowrap }
 .performance-data { width: fit-content; margin: .9rem 0 .3rem }
+.restart-data { display: inline-block }
 .method p:last-child { font-size: .87rem }
 footer { border-top: 1px solid var(--line); padding: 1.25rem 0 max(2rem, env(safe-area-inset-bottom)); font-size: .84rem }
 
