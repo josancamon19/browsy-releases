@@ -142,8 +142,10 @@ test('the foreground charts share the same 18 trials and label their exact relea
   }
   const report=desktopReport(inputs);
   const copy=foregroundCopy(report);
-  assert.match(copy.HIGHLIGHT,/Browsy 0\.1\.4 used <strong>20% less memory<\/strong> than Chrome 159/);
+  assert.equal(copy.HIGHLIGHT,'Browsy '+desktopRelease.version+' used <strong>20% less memory</strong> than Chrome 159 in our TypeScript test');
   assert.equal(copy.RELEASE_TITLE,'20% less memory than Chrome 159');
+  assert.equal(copy.RELEASE_DECK,'Browsy '+desktopRelease.version+' used less memory than Chrome in all six rounds.');
+  assert.equal(copy.RELEASE_LIGHTEST,'Safari used the least memory. ');
   assert.equal(copy.RELEASE_ROWS.match(/<tr>/g).length,18);
   assert.match(copy.RELEASE_MEMORY,/400\.0 MiB/);
   assert.match(copy.RELEASE_MEMORY,/500\.0 MiB/);
@@ -162,4 +164,12 @@ test('the foreground charts share the same 18 trials and label their exact relea
     for(const point of resources.samples) point[2]=resources.medianBytes;
   }
   assert.doesNotMatch(foregroundCopy(regression).HIGHLIGHT,/less memory/);
+  assert.doesNotMatch(foregroundCopy(regression).RELEASE_DECK,/less memory/);
+  for(const row of regression.rounds) {
+    const {resources}=row.find(t=>t.name==='Safari');
+    resources.medianBytes=resources.peakBytes=500*2**20;
+    for(const point of resources.samples) point[2]=resources.medianBytes;
+  }
+  assert.equal(foregroundCopy(regression).RELEASE_LIGHTEST,'');
+  assert.equal(foregroundCopy(regression).RELEASE_SAFARI_MEMORY,'20% more memory');
 });

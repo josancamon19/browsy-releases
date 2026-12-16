@@ -42,6 +42,8 @@ This creates a locally signed build and a checksum. Developer ID signing and not
 
 On first desktop launch Browsy looks for a closed `~/Library/Application Support/JBrowse` profile only if the Browsy folder is absent. It checks the bundled extension’s public key and moves the profile and tools in place. It refuses a profile lock, directory links or a destination that appeared during startup. A debug session skips this migration. If both folders exist Browsy uses its own and leaves the other one alone.
 
+Earlier debug launchers could create a Browsy folder containing only `Crashpad` even before the first desktop launch. If you still have the JBrowse profile, first quit both browsers and all debug sessions. Back up both folders. Only if the Browsy folder contains nothing except `Crashpad`, move the Browsy folder aside under a different name before starting Browsy. Leave any existing browser profile intact.
+
 Quit JBrowse before starting Browsy and use Browsy from then on. Relaunching the old app after migration can create a separate empty profile. Replace any old JBrowse Dock shortcut with Browsy. If JBrowse was your default browser, select Browsy in **System Settings → Desktop & Dock → Default web browser**. The installer leaves both preferences alone.
 
 The extension ID and Keychain service remain the same so an upgrade can reuse existing settings and encrypted data. There is no password export or Keychain copy during an upgrade.

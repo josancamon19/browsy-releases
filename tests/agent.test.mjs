@@ -57,6 +57,24 @@ test('invalid locations never lose their DevTools discovery file',async()=>{
   }
 });
 
+test('fresh and reused sessions give Mac helpers the isolated home before the browser starts',async()=>{
+  const directory=await temporaryProfile();
+  const binary=join(directory,'check-home');
+  try {
+    await writeFile(binary,`#!/bin/sh
+if [ "$HOME" = "$2" ] && [ "$CFFIXED_USER_HOME" = "$2" ]; then
+    echo 'using isolated home' >&2
+else
+    echo 'unexpected shared home' >&2
+fi
+exit 9
+`,{mode:0o700});
+    for(const options of [{},{directory}]) {
+      await assert.rejects(()=>launch({binary,...options}),/using isolated home/);
+    }
+  } finally {await rm(directory,{recursive:true,force:true});}
+});
+
 test('a failed debug launch reaps its helper even when it inherited the diagnostic pipe',async()=>{
   const temp=await mkdtemp(join(tmpdir(),'browsy-test.'));
   const binary=join(temp,'failed-launch');

@@ -6,6 +6,12 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {median} from '../tests/compare/results.mjs';
 
+// A comparison identifies the source that ran it. The current website
+// can point at a newer release without changing those labels.
+export const measuredRelease=Object.freeze({
+  version:'0.1.2',revision:'312d6bdde0637852b6c837cbe751366e4bcc611e',engine:'159.1.101.63',
+});
+
 const names={
   Browsy:'Browsy',Chrome:'Chrome (installed)','Chrome additional':'Chrome (additional)',
   'ArcCore (engine only)':'ArcCore (engine only)',
@@ -46,6 +52,12 @@ export function prepare({revision,chip,macOS,browsers,rounds,tests}) {
   });
   const newerChrome=ids[2]==='Chrome additional' &&
     parseInt(engines[2].version,10)>parseInt(engines[1].version,10);
+  if(revision===measuredRelease.revision && browsers[0].version===measuredRelease.engine)
+    engines[0].name+=' '+measuredRelease.version;
+  const chrome=engines.filter(engine=>engine.name.startsWith('Chrome '));
+  if(chrome.length===2 && parseInt(chrome[0].version,10)!==parseInt(chrome[1].version,10)) {
+    for(const engine of chrome)engine.name='Chrome '+parseInt(engine.version,10);
+  }
 
   const jobs=[];
   for(const {mode,columns,measurements,timestamp,idleSeconds,warm} of tests) {
@@ -89,17 +101,18 @@ export async function viewer(report) {
   const html=await readFile(new URL('comparison-view.html',import.meta.url),'utf8');
   const script=html.match(/<script>([\s\S]+?)<\/script>/)[1];
   const hash=createHash('sha256').update(script).digest('base64');
-  return html.replace('@@HASH@@',hash).replace('@@REPORT@@',()=>data);
+  // Keep the downloadable report self-contained and usable offline.
+  const mark=await readFile(new URL('../Resources/mark16.svg',import.meta.url),'utf8');
+  const icon=mark.trim().replace('xmlns="http://www.w3.org/2000/svg"','aria-hidden="true"')
+    .replace('width="16" height="16"','width="24" height="24"');
+  assert.doesNotMatch(icon,/https?:|href=|<script|<style|\son\w+=/i);
+  return html.replace('@@MARK@@',()=>icon).replace('@@HASH@@',hash).replace('@@REPORT@@',()=>data);
 }
 
 // Reuse the offline viewer on Firebase without relaxing the site's policy
 // against executable inline code, inline styles or third-party requests.
 export async function hostedViewer(report) {
   const data=prepare(report);
-  const chrome=data.engines.filter(engine=>engine.name.startsWith('Chrome '));
-  if(chrome.length===2 && parseInt(chrome[0].version,10)!==parseInt(chrome[1].version,10)) {
-    for(const engine of chrome)engine.name='Chrome '+parseInt(engine.version,10);
-  }
   const template=await readFile(new URL('comparison-view.html',import.meta.url),'utf8');
   const script=template.match(/<script>([\s\S]+?)<\/script>/)[1];
   const style=template.match(/<style>([\s\S]+?)<\/style>/)[1];
@@ -107,8 +120,8 @@ export async function hostedViewer(report) {
       '<link rel="icon" href="/browsy.png" type="image/png">')
     .replace(/<style>[\s\S]+?<\/style>/,'<link rel="stylesheet" href="/trials/comparison.css">')
     .replace(/<script>[\s\S]+?<\/script>/,'<script src="/trials/comparison.js"></script>')
-    .replace('<b><svg','<a class="back" href="/performance.html"><b><svg')
-    .replace('Browsy</b>','Browsy results</b></a>')
+    .replace('<b>@@MARK@@Browsy</b>',
+      '<a class="back" href="/performance.html"><b><img src="/browsy.png" width="28" height="28" alt="">Browsy results</b></a>')
     .replace('@@REPORT@@',()=>JSON.stringify(data).replaceAll('<','\\u003c'));
   assert.doesNotMatch(html,/<style>|<script>|unsafe-inline|@@/);
   return {'index.html':html,'comparison.js':script,

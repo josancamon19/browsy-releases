@@ -98,10 +98,16 @@ create_test_bundle "$system" b000000002
 chmod 600 "$system/$binary"
 check_launch_args "$stage"
 chmod 700 "$system/$binary"
+plutil -insert BrowsyReleaseVersion -string 0.1.3 "$system/Contents/Info.plist"
+plutil -insert BrowsyReleaseVersion -string 0.1.5 "$stage/Contents/Info.plist"
 check_launch_args "$system"
 capture_launcher_status
-[[ "$report" == *"Desktop launches use $system"* && "$report" == *'Installed build b000000002'* &&
-   "$report" == *'Staged build a000000001'* && "$report" == *'separate copy'* && "$report" == *"$home"* ]] || fail_launcher_check "$LINENO"
+[[ "$report" == *"Desktop launches use $system"* && "$report" == *'Installed build b000000002 · Browsy 0.1.3'* &&
+   "$report" == *'Staged build a000000001 · Browsy 0.1.5'* && "$report" == *'separate copy'* && "$report" == *"$home"* ]] || fail_launcher_check "$LINENO"
+plutil -replace BrowsyReleaseVersion -string 'unexpected version' "$system/Contents/Info.plist"
+capture_launcher_status
+[[ "$report" == *'Installed build b000000002'* && "$report" != *'unexpected version'* ]] || fail_launcher_check "$LINENO"
+plutil -replace BrowsyReleaseVersion -string 0.1.3 "$system/Contents/Info.plist"
 touch "$system/$binary.busy"
 capture_launcher_status
 [[ "$report" == *'installed app is in use.'* ]] || fail_launcher_check "$LINENO"
@@ -124,7 +130,7 @@ printf '%s\n' b000000002 | cmp - "$system/$binary"
 check_launch_args "$home"
 capture_launcher_status
 [[ "$report" == *"Desktop launches use $home"* && "$report" == *"$system"* &&
-   "$report" == *'Installed build a000000001'* && "$report" == *'executables match.'* ]] || fail_launcher_check "$LINENO"
+   "$report" == *'Installed build a000000001 · Browsy 0.1.5'* && "$report" == *'executables match.'* ]] || fail_launcher_check "$LINENO"
 echo '✓ The source installer targets only the home folder and the launcher identifies duplicate installs'
 
 create_test_bundle "$project/.build/Browsy Agent.app" d000000004 com.browsy.desktop.agent

@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {prepare} from './comparison-view.mjs';
+import {measuredRelease,prepare} from './comparison-view.mjs';
 import {desktopReport} from './desktop-report.mjs';
+import {desktopTabsReport} from './desktop-tabs-report.mjs';
 import {median} from '../tests/compare/results.mjs';
 
-const measured='0.1.2';
-const release='312d6bdde0637852b6c837cbe751366e4bcc611e';
+const {version:measured,revision:release}=measuredRelease;
 const sec=ms=>(ms/1000).toFixed(2)+' s';
 const mib=value=>value.toFixed(1)+' MiB';
 
@@ -30,7 +30,7 @@ export function performanceCopy(report) {
   assert.equal(macOS,'15.7.3');
   assert.equal(rounds,4);
   assert.equal(comparator,1);
-  assert.deepEqual(engines.map(b=>b.version),['Engine 159.1.101.63','144.0.7559.97','159.0.8154.59','159.0.8154.59']);
+  assert.deepEqual(engines.map(b=>b.version),['Engine '+measuredRelease.engine,'144.0.7559.97','159.0.8154.59','159.0.8154.59']);
   const typescript=jobs.find(j=>j.mode==='compiler' && j.name==='TypeScript');
   const speedometer=jobs.find(j=>j.mode==='speedometer' && j.name==='Speedometer 3.1');
   const value=(job,name,index)=>job.metrics.find(m=>m.key===name).series[index].median;
@@ -59,17 +59,15 @@ export function performanceCopy(report) {
   };
 }
 
-// Each machine ran all three browsers. Pair differences on that machine
-// before taking a median so faster hosts do not get more weight.
-export function pairedMetrics({rounds,...common}) {
-  const checked=desktopReport(rounds.map((trials,i)=>({...common,round:i+1,trials})));
+// Compare the three browsers within each session before taking a median.
+function paired({rounds,...common},verify,read) {
+  const checked=verify(rounds.map((trials,i)=>({...common,round:i+1,trials})));
   assert.equal(checked.freshDesktop,true,'Requires six complete, independent desktop runs');
   const {Chrome,Safari}=checked.versions;
   const names={Browsy:'Browsy',Chrome:'Chrome '+parseInt(Chrome,10),Safari:'Safari '+Safari};
-  const read=({name,resources,elapsedMs})=>({name:names[name],memory:resources.medianBytes/1048576,
-    cpu:resources.cpuMs,elapsed:elapsedMs});
-  const data=checked.rounds.map(trials=>Object.fromEntries(trials.map(t=>[t.name,read(t)])));
-  const metrics=['memory','cpu','elapsed'];
+  const data=checked.rounds.map(trials=>Object.fromEntries(
+    trials.map(t=>[t.name,{name:names[t.name],...read(t)}])));
+  const metrics=Object.keys(data[0].Browsy).filter(key=>key!=='name');
   const medians=Object.entries(names).map(([key,name])=>Object.fromEntries([
     ['name',name],...metrics.map(metric=>[metric,median(data.map(row=>row[key][metric]))]),
   ]));
@@ -78,15 +76,64 @@ export function pairedMetrics({rounds,...common}) {
       const baseline=row[browser][metric];
       return (baseline-row.Browsy[metric])*100/baseline;
     });
-    return [metric,{wins:differences.filter(p=>p>0).length,percent:Math.round(median(differences))}];
+    // Present changes under half a percent as ties, including small losses.
+    const percent=Math.round(median(differences)) || 0;
+    return [metric,{wins:differences.filter(p=>p>0).length,percent}];
   }));
   return {medians,chrome:compare('Chrome'),safari:compare('Safari'),data};
+}
+
+export function pairedMetrics(report) {
+  return paired(report,desktopReport,({resources,elapsedMs})=>({
+    memory:resources.medianBytes/1048576,cpu:resources.cpuMs,elapsed:elapsedMs,
+  }));
+}
+
+export function tabMeasurements({active,idle,resumed}) {
+  const memory=phase=>phase.resources.medianBytes/1048576;
+  const [activeCPU,idleCPU,resumedCPU]=[active,idle,resumed].map(p=>p.resources.cpuMs);
+  // Add the three phases before finding the median. Only the pause has all
+  // four pages loaded for its entire duration without scripted activity.
+  return {
+    memory:memory(idle),activeMemory:memory(active),resumedMemory:memory(resumed),
+    activeCPU,idleCPU,resumedCPU,cpu:activeCPU+idleCPU+resumedCPU,idleCore:100*idleCPU/idle.resources.samples.at(-1)[0],
+  };
+}
+
+export function desktopTabsMetrics(report) {
+  return paired(report,desktopTabsReport,tabMeasurements);
+}
+
+function relative({percent},metric) {
+  if(!percent) return 'about the same '+metric;
+  return Math.abs(percent)+'% '+(percent>0?'less ':'more ')+metric;
+}
+
+export function desktopTabsCopy(report) {
+  const {medians,chrome,safari,data}=desktopTabsMetrics(report);
+  const {versions,macOS}=report;
+  const rows=medians.map(row=>
+    '<tr><th scope="row">'+row.name+'</th><td>'+mib(row.memory)+'</td><td>'+
+    row.idleCore.toFixed(2)+'%</td><td>'+sec(row.cpu)+'</td></tr>');
+  const trials=data.flatMap((round,i)=>Object.entries(round).map(([name,row])=>
+    '<tr><th scope="row">'+(i+1)+' · '+name+'</th><td>'+(row.activeCPU/1000).toFixed(2)+
+    '</td><td>'+(row.idleCPU/1000).toFixed(2)+'</td><td>'+(row.resumedCPU/1000).toFixed(2)+'</td></tr>'));
+  return {
+    TABS_BROWSY:versions.Browsy,TABS_MAC:macOS,TABS_CHROME:versions.Chrome,TABS_SAFARI:versions.Safari,
+    TABS_ROWS:rows.join('\n'),TABS_TRIALS:trials.join('\n'),
+    TABS_MEMORY_DELTA:relative(chrome.memory,'memory'),TABS_CPU_DELTA:relative(chrome.cpu,'CPU time'),
+    TABS_SAFARI_MEMORY:relative(safari.memory,'memory'),TABS_SAFARI_CPU:relative(safari.cpu,'CPU time'),
+    TABS_ACTIVE_CPU:relative(chrome.activeCPU,'CPU time'),
+    TABS_IDLE_LEADER:medians.reduce((a,b)=>a.idleCore<b.idleCore?a:b).name.split(' ')[0],
+  };
 }
 
 export function foregroundCopy(report) {
   const {medians,data,chrome,safari}=pairedMetrics(report);
   const {versions,macOS}=report;
   const draw=(metric,format)=>bars(medians.map(row=>({name:row.name,value:row[metric]})),format);
+  const initial=['Browsy','Chrome','Safari'].map(name=>mib(median(report.rounds.map(trials=>
+    trials.find(trial=>trial.name===name).resources.samples[0][2]/1048576))));
   const opponent=medians[1].name;
   const savings=chrome.memory.percent;
   const positive=savings>0 && chrome.memory.wins>data.length/2;
@@ -94,18 +141,19 @@ export function foregroundCopy(report) {
   const highlight=positive?'Browsy '+versions.Browsy+' used <strong>'+savings+'% less memory</strong> than '+
     opponent+' in our TypeScript test':'Compare memory and speed with Chrome and Safari';
   const times=n=>n===data.length?'all six rounds':n+' of six rounds';
-  const relative=(comparison,metric)=>{
-    if(!comparison.percent) return 'about the same '+metric;
-    return Math.abs(comparison.percent)+'% '+(comparison.percent>0?'less ':'more ')+metric;
-  };
   const finish=({percent})=>percent?
     'finished '+Math.abs(percent)+'% '+(percent>0?'sooner':'later'):'finished in about the same time';
   const rows=data.flatMap((round,i)=>Object.entries(round).map(([name,test])=>
     '<tr><th scope="row">'+(i+1)+' · '+name+'</th><td>'+test.memory.toFixed(1)+
     '</td><td>'+(test.cpu/1000).toFixed(2)+'</td><td>'+(test.elapsed/1000).toFixed(2)+'</td></tr>'));
   return {
-    HIGHLIGHT:highlight,RELEASE_TITLE:title,RELEASE_VERSION:versions.Browsy,
-    RELEASE_WINS:times(chrome.memory.wins),
+    HIGHLIGHT:highlight,RELEASE_TITLE:title,
+    RELEASE_BASELINE:'Before the first timed edit, median memory was '+initial[0]+' for Browsy, '+
+      initial[1]+' for Chrome and '+initial[2]+' for Safari.',
+    RELEASE_DECK:positive?'Browsy '+versions.Browsy+' used less memory than Chrome in '+times(chrome.memory.wins)+'.':
+      'We tested Browsy '+versions.Browsy+', Chrome and Safari in six rounds.',
+    RELEASE_LIGHTEST:medians[2].memory<Math.min(medians[0].memory,medians[1].memory)?
+      'Safari used the least memory. ':'',
     RELEASE_MEMORY:draw('memory',mib),RELEASE_CPU:draw('cpu',sec),RELEASE_TIME:draw('elapsed',sec),
     RELEASE_ROWS:rows.join('\n'),RELEASE_MAC:macOS,RELEASE_CHROME:versions.Chrome,RELEASE_SAFARI:versions.Safari,
     RELEASE_CHROME_CPU:relative(chrome.cpu,'CPU time'),RELEASE_CHROME_TIME:finish(chrome.elapsed),
@@ -117,5 +165,6 @@ export function foregroundCopy(report) {
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
   const input=JSON.parse(await readFile('docs/comparison-trials.json','utf8'));
   const desktop=JSON.parse(await readFile('docs/comparison-release.json','utf8'));
-  console.log(JSON.stringify({...performanceCopy(input),...foregroundCopy(desktop)}));
+  const tabs=JSON.parse(await readFile('docs/comparison-tabs.json','utf8'));
+  console.log(JSON.stringify({...performanceCopy(input),...foregroundCopy(desktop),...desktopTabsCopy(tabs)}));
 }

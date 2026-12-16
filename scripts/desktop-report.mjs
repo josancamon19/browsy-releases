@@ -9,15 +9,20 @@ import {desktopRelease,rounds} from './desktop-benchmark.mjs';
 import {checkResources,maxReadingMs} from './desktop-resources.mjs';
 
 const workerSha256=createHash('sha256').update(readFileSync(new URL('../tests/compare/worker.js',import.meta.url))).digest('hex');
-const archivedDigest='6d052cee714b54a1ba52dc64bd5fd9555db0a1549bf7c6878e20dba1e2f7a43e';
+// Published timings keep the exact image hash even as the benchmark advances.
+const images=new Map([
+  ['0.1.2','6d052cee714b54a1ba52dc64bd5fd9555db0a1549bf7c6878e20dba1e2f7a43e'],
+  ['0.1.4','9cfa974c30c338385c8ce93c03dfc7fd6b411c35efa7d754cd02205af4fa0664'],
+  [desktopRelease.version,desktopRelease.sha256],
+]);
 const blockSha256='ec519504319ed4218b852740cb8bcf7eddfd6f98ab7ac4f03e6e7724e49189ae';
 
 export function desktopReport(inputs) {
   assert.equal(inputs.length,rounds.length,'Expected six rounds');
   const {macOS,versions:{Browsy,framework,Chrome,Safari}}=inputs[0];
   const archive=Browsy==='0.1.2';
-  if(!archive) assert.equal(Browsy,desktopRelease.version);
-  const browsyDmgSha256=archive?archivedDigest:desktopRelease.sha256;
+  const browsyDmgSha256=images.get(Browsy);
+  assert.ok(browsyDmgSha256,'Unrecognized Browsy release');
   assert.match(macOS,/^15\.\d{1,3}(?:\.\d{1,3})?$/);
   for(const v of [framework,Chrome,Safari]) assert.match(v,/^\d{1,8}(?:\.\d{1,8}){1,5}$/);
   const versions={Browsy,framework,Chrome,Safari,TypeScript:'5.9.3'};

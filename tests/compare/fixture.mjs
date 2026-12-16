@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
 export const viewport=[1195,859,1];
+export const desktopViewport=[680,500,1];
 
 export const tasks=[
   {app:'inbox',hash:'299118af1f5e7c56f5b6e9cf24a542d72cafbc60571346142d2da2dd91c9e21f',
@@ -17,6 +18,8 @@ export const tasks=[
     host:'code.localhost',scripts:['editor','syntax'],steps:144,period:40},
 ];
 
+export const continuedEditor={...tasks.at(-1),hash:'29c6b802efdcc944c97a8e09a76649caaeff109f2c9ea00212949f6be48678d8'};
+
 const css=[
   'body{font:15px system-ui;margin:20px;color:#222}main{width:100%}input{padding:8px;width:30%}',
   'section{display:grid;grid-template-columns:45% 55%;margin-top:10px}section>div{height:750px;overflow:auto}',
@@ -25,6 +28,14 @@ const css=[
   'section button.selected{background:#eee}article{margin:0 auto;max-width:700px;padding:12px 30px}',
   'pre{background:#eee;padding:12px}#editor{font-size:14px}',
 ].join('');
+
+export function taskPage({app,steps,period,scripts},desktop=false) {
+  const size='data-viewport="'+(desktop?desktopViewport:viewport)+'"'+(desktop?' data-desktop':'');
+  return '<!doctype html><meta charset="utf-8"><title>'+app+'</title><link rel="icon" href="data:,">'+
+    (app==='editor'?'<link rel="stylesheet" href="editor.css">':'')+'<style>'+css+'</style>'+
+    '<main id="'+app+'" data-steps="'+steps+'" data-period="'+period+'" '+size+'></main>'+
+    [...scripts,'workload'].map(name=>'<script defer src="'+name+'.js"></script>').join('');
+}
 
 export async function fixture(files,onEvent,fail) {
   const nonce=randomUUID();
@@ -53,7 +64,7 @@ export async function fixture(files,onEvent,fail) {
     }
     const page=pages.get(location);
     if(!page) return res.writeHead(404).end();
-    const {app,steps,period,scripts}=page;
+    const {app}=page;
     res.setHeader('Cache-Control','no-store');
     if(req.method==='POST') {
       let data='';
@@ -73,11 +84,7 @@ export async function fixture(files,onEvent,fail) {
       const content=resource.endsWith('.css')?'text/css':'application/javascript';
       res.writeHead(200,{'Content-Type':content}).end(files.get(resource));
     } else {
-      res.writeHead(200,{'Content-Type':'text/html;charset=utf-8'}).end(
-        '<!doctype html><meta charset="utf-8"><title>'+app+'</title><link rel="icon" href="data:,">'+
-        (app==='editor'?'<link rel="stylesheet" href="editor.css">':'')+'<style>'+css+'</style>'+
-        '<main id="'+app+'" data-steps="'+steps+'" data-period="'+period+'" data-viewport="'+viewport+'"></main>'+
-        [...scripts,'workload'].map(name=>'<script defer src="'+name+'.js"></script>').join(''));
+      res.writeHead(200,{'Content-Type':'text/html;charset=utf-8'}).end(taskPage(page));
     }
   }
   server.listen(0,'127.0.0.1');

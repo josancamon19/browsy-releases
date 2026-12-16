@@ -70,9 +70,13 @@ async function resize(page,width,height,scheme) {
   await page.evaluate('scrollTo(0,0);document.fonts.ready.then(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>ok(true)))))');
 }
 
-async function screenshot(page,name) {
+async function screenshot(page,name,selector) {
   if(!preview)return;
-  const clip=await page.evaluate('({x:0,y:0,width:innerWidth,height:document.documentElement.scrollHeight,scale:1})');
+  const clip=await page.evaluate(`(()=>{
+    const rect=document.querySelector(${JSON.stringify(selector??'html')}).getBoundingClientRect();
+    return {x:0,y:Math.max(0,Math.floor(rect.top+scrollY)),width:innerWidth,
+      height:Math.ceil(rect.height),scale:1};
+  })()`);
   const {data}=await page.send('Page.captureScreenshot',{format:'png',clip,captureBeyondViewport:true});
   await writeFile(join(preview,name+'.png'),Buffer.from(data,'base64'));
 }
@@ -173,7 +177,25 @@ async function checkMetrics(page) {
   await selected('memory');
   await screenshot(page,'performance-open-320');
   await click(page,'.runs summary');
-  console.log('✓ Memory, CPU time and elapsed charts with a pointer and arrow keys, plus 18 rows at 320px');
+  await click(page,'.phases summary');
+  assert.deepEqual(await page.evaluate(`(()=>{
+    const section=document.querySelector('#four-tabs');
+    const first=section.querySelector('table');
+    const rows=[...first.tBodies[0].rows];
+    return [rows.length,rows.every(row=>row.cells.length===4 &&
+      row.cells[1].innerText.endsWith(' MiB') && row.cells[2].innerText.endsWith('%') && row.cells[3].innerText.endsWith(' s')),
+      section.querySelectorAll('details[open] tbody tr').length,
+      section.querySelector('details[open] a')?.href];
+  })()`),[3,true,18,repository+'/blob/main/docs/comparison-tabs.json']);
+  await selected('memory');
+  await screenshot(page,'performance-phases-320');
+  await click(page,'.phases summary');
+  for(const width of [320,800]) {
+    await resize(page,width,780,'light');
+    await selected('memory');
+    await screenshot(page,'performance-tabs-'+width,'#four-tabs');
+  }
+  console.log('✓ Memory, CPU time and elapsed charts with a pointer and arrow keys, plus both 18-row tables at 320px');
 }
 
 async function comparisons(page,base,version) {

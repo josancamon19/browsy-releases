@@ -10,6 +10,8 @@ By default this runs offscreen, so your current app keeps keyboard focus. You ca
 
 Leave the process running. Read the first line of stdout as JSON and pass its `cdpURL` to your DevTools client. The port is random for each run. There is no need to change settings or attach to a personal browser.
 
+The CLI sets the browser process’s home directory to the temporary profile. This keeps Chromium’s crash reporter from creating the ordinary Browsy support folder before your first desktop launch. Save any files you want to keep outside the temporary folder before you stop the session. The process still runs as your Mac user.
+
 The agent starts with a 1,440 × 900 virtual window. With the default sidebar and toolbar, the page gets 1,195 × 859 CSS pixels at 1×. Set a specific page viewport in Playwright or DevTools when testing smaller screens. Some sites request human verification in headless sessions.
 
 For a console that the agent can inspect, add `--devtools`. This still runs offscreen. When you want to watch a session on the Mac, opt in to a visible window with `--show`.

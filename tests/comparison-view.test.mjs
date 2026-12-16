@@ -36,6 +36,25 @@ test('distinguishes engine and app versions and prefers the higher Chrome major'
   assert.equal(prepare(data).comparator,0);
 });
 
+test('only the measured source and engine combination carries the release label',async()=>{
+  const data=fixture();
+  data.revision='312d6bdde0637852b6c837cbe751366e4bcc611e';
+  assert.equal(prepare(data).engines[0].name,'Browsy');
+  data.browsers[0].version='159.1.101.63';
+  data.browsers[1].version='144.0.1';
+  const prepared=prepare(data);
+  assert.deepEqual(prepared.engines.map(e=>e.name),['Browsy 0.1.2','Chrome 144','Chrome 159','ArcCore (engine only)']);
+  const offline=await viewer(data);
+  assert.match(offline,/Browsy 0\.1\.2/);
+  assert.match(offline,/viewBox="0 0 16 16"/);
+  assert.doesNotMatch(offline,/@@|\b(?:src|href)=|https?:\/\//);
+  const online=(await hostedViewer(data))['index.html'];
+  assert.match(online,/<a class="back" href="\/performance\.html"><b><img src="\/browsy\.png"/);
+  assert.match(online,/Browsy 0\.1\.2/);
+  data.revision='b'.repeat(40);
+  assert.equal(prepare(data).engines[0].name,'Browsy');
+});
+
 test('supports a one-round subset and keeps site details distinct from Speedometer points',()=>{
   const data=fixture(1);
   data.browsers.length=2;

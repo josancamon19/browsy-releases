@@ -2,18 +2,12 @@
 // if the selected source has the random profile name created in this run.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {copyFile,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {copyFile,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {until} from '../../scripts/cdp.mjs';
 import {click,clickElement,fixture,focus,home,log,withProfile,visit} from './session.mjs';
 
-const root=await mkdtemp(join(tmpdir(),'browsy-test-home.'));
-process.env.HOME=root;
-process.env.CFFIXED_USER_HOME=root;
-const source=join(root,'Library/Application Support/Google/Chrome');
-const profile=join(source,'Default');
 const name='Fixture '+randomUUID();
 const path='/'+randomUUID();
 const bookmark='https://bookmark.invalid/'+randomUUID();
@@ -24,7 +18,9 @@ const local=createServer((req,res)=>{
   res.writeHead(200,{'Content-Type':'text/html'}).end('<title>Local history example</title>');
 });
 
-async function createSource(url) {
+async function createSource(url,root) {
+  const source=join(root,'Library/Application Support/Google/Chrome');
+  const profile=join(source,'Default');
   await mkdir(profile,{recursive:true,mode:0o700});
   const item={name,avatar_icon:'chrome://theme/IDR_PROFILE_AVATAR_26'};
   const json=(file,value)=>writeFile(file,JSON.stringify(value),{flag:'wx',mode:0o600});
@@ -105,12 +101,8 @@ async function checkHistory(url,{start,stop,directory}) {
   log('Chrome history appeared after restart without reopening the page or importing a bookmark');
 }
 
-try {
-  await fixture(local,async origin=>{
-    const url=origin+path;
-    await createSource(url);
-    await withProfile(p=>checkHistory(url,p));
-  });
-} finally {
-  await rm(root,{recursive:true,force:true,maxRetries:3});
-}
+await fixture(local,origin=>withProfile(async profile=>{
+  const url=origin+path;
+  await createSource(url,profile.directory);
+  await checkHistory(url,profile);
+}));

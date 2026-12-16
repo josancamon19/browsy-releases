@@ -30,17 +30,22 @@ case "${1:-}" in
     --status)
         # Read only the app files. Never build, launch or open a profile here.
         resolve_desktop
-        browsy_build_id() {
-            local hash
+        browsy_build_label() {
+            local hash version
             hash=$(codesign --display --verbose=4 --architecture arm64 "$1" 2>&1 |
                 awk -F= '/^CDHash=[0-9a-f]+$/ && length($2)>=10 {print substr($2,1,10)}') || hash=
-            echo "${hash:-unavailable}"
+            version=$(plutil -extract BrowsyReleaseVersion raw -expect string -o - "$1/Contents/Info.plist" 2>/dev/null) || version=
+            if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "${hash:-unavailable} · Browsy $version"
+            else
+                echo "${hash:-unavailable}"
+            fi
         }
         if [[ -n "$installed" ]]; then
             echo "Desktop launches use $installed"
-            echo "Installed build $(browsy_build_id "$installed")"
+            echo "Installed build $(browsy_build_label "$installed")"
             if [[ "$installed" != "$browsy_system_app" ]] && browsy_is_desktop_app "$browsy_system_app"; then
-                echo "A second copy is installed at $browsy_system_app (build $(browsy_build_id "$browsy_system_app"))."
+                echo "A second copy is installed at $browsy_system_app (build $(browsy_build_label "$browsy_system_app"))."
                 echo 'This launcher prefers the home copy. The source installer updates only the home copy.'
             fi
             state=$(browsy_executable_status "$installed/$binary")
@@ -48,7 +53,7 @@ case "${1:-}" in
                 echo 'The installed app is in use.'
             fi
             if [[ -x "$app/$binary" ]]; then
-                echo "Staged build $(browsy_build_id "$app")"
+                echo "Staged build $(browsy_build_label "$app")"
                 if cmp -s "$installed/$binary" "$app/$binary"; then
                     echo 'The installed and staged executables match.'
                 elif [[ "$installed" == "$browsy_system_app" ]]; then
@@ -68,7 +73,7 @@ case "${1:-}" in
             fi
         elif [[ -x "$app/$binary" ]]; then
             echo "No installed copy. Desktop launches use $app"
-            echo "Staged build $(browsy_build_id "$app")"
+            echo "Staged build $(browsy_build_label "$app")"
         else
             echo 'Browsy has not been built or installed.'
         fi

@@ -9,13 +9,14 @@ import {createServer} from 'node:http';
 import {join,resolve} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
+import {assets} from '../tests/compare/assets.mjs';
 import {checkCompilation,compilerFiles} from '../tests/compare/compiler.mjs';
 import {order} from '../tests/compare/results.mjs';
 import {intervalMs,maxReadingMs,resources} from './desktop-resources.mjs';
 
 export const desktopRelease={
-  version:'0.1.4',
-  sha256:'9cfa974c30c338385c8ce93c03dfc7fd6b411c35efa7d754cd02205af4fa0664',
+  version:'0.1.5',
+  sha256:'5fa71419ea37bba811fa54299bbd42386290c3d17c70a9985f8d3f69d27cd3ac',
 };
 const settleMs=20000;
 const windowSettleMs=3000;
@@ -159,16 +160,22 @@ function meter(name,pid,reject) {
     readings.push({...data,ms:(begin+end)/2});
   }
   sample();
-  const timer=setInterval(()=>{
+  const tick=()=>{
     try { sample(); }
     catch(error) { clearInterval(timer); reject(error); }
-  },intervalMs);
+  };
+  let timer=setInterval(tick,intervalMs);
   return {
     stop:()=>clearInterval(timer),
-    finish(elapsedMs) {
+    finish(elapsedMs,again=false) {
       clearInterval(timer);
       sample();
-      return resources(readings,elapsedMs);
+      const result=resources(readings,elapsedMs);
+      if(again) {
+        readings.splice(0,readings.length-1);
+        timer=setInterval(tick,intervalMs);
+      }
+      return result;
     },
   };
 }
@@ -250,9 +257,75 @@ async function measure(name,path,files) {
   }
 }
 
+// Each phase ends on exactly the same coalition reading that starts the
+// following phase. Do not count the initial window or the first page's wait.
+export async function timeTabSession(work,startMeter,now=()=>performance.now()) {
+  const controller=new AbortController();
+  const {signal}=controller;
+  const phases={};
+  let monitor,started,current='preparing';
+  function begin() {
+    assert.equal(current,'preparing','Repeated start');
+    monitor=startMeter(error=>controller.abort(error));
+    started=now();
+    current='active';
+  }
+  function end(phase,next) {
+    signal.throwIfAborted();
+    assert.equal(current,phase,'Unexpected phase transition');
+    const elapsedMs=now()-started;
+    const resources=monitor.finish(elapsedMs,next!=='complete');
+    phases[phase]={elapsedMs,resources};
+    current=next;
+    started=now();
+  }
+  try {
+    const result=await work({signal,begin,activeEnd:()=>end('active','idle'),
+      idleEnd:()=>end('idle','resumed'),finish:()=>end('resumed','complete')});
+    signal.throwIfAborted();
+    assert.equal(current,'complete','Missing desktop comparison phase');
+    return {...result,...phases};
+  } finally {
+    monitor?.stop();
+    controller.abort();
+  }
+}
+
+async function measureTabs(name,path,files) {
+  const {desktopWork}=await import('../tests/compare/desktop-work.mjs');
+  assert.equal(running().length,0,'Another benchmark browser is still open');
+  try {
+    const pid=await openWindow(name,path);
+    const active=async()=>assert.equal(await foreground(name,path),pid,'Unexpected active browser');
+    const result=await timeTabSession(({begin,...callbacks})=>desktopWork({
+      ...callbacks,files,
+      async begin() {
+        await active();
+        begin();
+      },
+      async open(url) {
+        const address=new URL(url);
+        assert.ok(address.protocol==='http:' && address.hostname==='127.0.0.1' && address.port &&
+          !address.username && !address.password,'Expected a loopback fixture');
+        run('open',['-a',path,address.href]);
+      },
+    }),reject=>meter(name,pid,reject));
+    await active();
+    return {name,...result};
+  } finally {
+    await quit(name);
+  }
+}
+
+export function jobWorkload(value='typescript') {
+  assert.ok(value==='typescript' || value==='tabs','Unknown desktop workload');
+  return value;
+}
+
 async function main() {
   requireHosted(process.env,process.platform,process.arch);
   const {round,names}=jobRound(process.env.BROWSY_DESKTOP_ROUND);
+  const tabs=jobWorkload(process.env.BROWSY_DESKTOP_WORKLOAD)==='tabs';
   const machine={cores:Number(run('sysctl',['-n','hw.ncpu'])),memoryBytes:Number(run('sysctl',['-n','hw.memsize']))};
   const macOS=run('sw_vers',['-productVersion']);
   assert.match(macOS,/^15\.\d+(?:\.\d+)?$/,'Requires macOS 15');
@@ -271,22 +344,28 @@ async function main() {
       Safari:'/Applications/Safari.app',
     };
     const versions={Browsy:version(apps.Browsy,'BrowsyReleaseVersion'),framework:version(apps.Browsy),
-      Chrome:version(apps.Chrome),Safari:version(apps.Safari),TypeScript:'5.9.3'};
+      Chrome:version(apps.Chrome),Safari:version(apps.Safari)};
     assert.equal(versions.Browsy,desktopRelease.version);
-    const files=await compilerFiles();
-    files.set('/page.js',await readFile(new URL('../tests/compare/desktop.js',import.meta.url)));
+    const files=tabs?await assets():await compilerFiles();
     const settings={macOS,arch:process.arch,machine,freshDesktop:true,versions,
-      browsyDmgSha256:desktopRelease.sha256,workerSha256:sha256(files.get('/worker.js')),
-      windowSettleMs,settleMs,warmups:4};
+      browsyDmgSha256:desktopRelease.sha256,windowSettleMs,settleMs};
+    if(tabs) settings.idleMs=30000;
+    else {
+      versions.TypeScript='5.9.3';
+      files.set('/page.js',await readFile(new URL('../tests/compare/desktop.js',import.meta.url)));
+      Object.assign(settings,{workerSha256:sha256(files.get('/worker.js')),warmups:4});
+    }
     console.log(versions,machine);
     const trials=[];
     for(const name of names) {
-      const result=await measure(name,apps[name],files);
+      const result=await (tabs?measureTabs:measure)(name,apps[name],files);
       trials.push(result);
-      const {cpuMs,medianBytes,peakBytes,samples}=result.resources;
-      console.log('Round '+round+' '+name+' '+result.elapsedMs.toFixed(1)+' ms, '+cpuMs.toFixed(1)+
-        ' ms CPU, '+(medianBytes/1048576).toFixed(1)+' MiB median, '+(peakBytes/1048576).toFixed(1)+
-        ' MiB peak, '+samples.length+' samples');
+      for(const phase of tabs?['active','idle','resumed']:['compiler']) {
+        const {elapsedMs,resources:{cpuMs,medianBytes,peakBytes,samples}}=tabs?result[phase]:result;
+        console.log('Round '+round+' '+name+' '+phase+' '+elapsedMs.toFixed(1)+' ms, '+cpuMs.toFixed(1)+
+          ' ms CPU, '+(medianBytes/1048576).toFixed(1)+' MiB median, '+(peakBytes/1048576).toFixed(1)+
+          ' MiB peak, '+samples.length+' samples');
+      }
     }
     await writeFile(join(output,'round-'+round+'.json'),
       JSON.stringify({...settings,round,trials},null,2)+'\n',{flag:'wx'});

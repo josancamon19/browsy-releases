@@ -20,7 +20,7 @@
     <section class="lead">
       <p class="eyebrow">180 TypeScript edits · Apple silicon</p>
       <h1>@@RELEASE_TITLE@@</h1>
-      <p class="deck">Browsy @@RELEASE_VERSION@@ used less memory than Chrome in @@RELEASE_WINS@@. Each browser compiled the same file and produced identical output.</p>
+      <p class="deck">@@RELEASE_DECK@@ Each browser compiled the same set of files and produced identical output.</p>
       <fieldset class="metrics">
         <legend>Median per browser, lower is better</legend>
         <input type="radio" name="metric" id="memory" checked>
@@ -31,7 +31,7 @@
         <label for="elapsed">Elapsed</label>
         <figure class="series memory">
           <ol class="bars">@@RELEASE_MEMORY@@</ol>
-          <figcaption>Median physical memory used by the app and its helpers during the edits.</figcaption>
+          <figcaption>Median physical memory used by the whole app, including its startup tabs and helpers.</figcaption>
         </figure>
         <figure class="series cpu">
           <ol class="bars">@@RELEASE_CPU@@</ol>
@@ -44,7 +44,7 @@
       </fieldset>
       <p class="note">The bars show each browser’s median. For percentages, we compared the apps within each round, then took the median of the six percentage differences.</p>
       <p>Compared with Chrome, Browsy used @@RELEASE_CHROME_CPU@@ and @@RELEASE_CHROME_TIME@@.</p>
-      <p>Safari used the least memory. Compared with Safari, Browsy @@RELEASE_SAFARI_TIME@@, used @@RELEASE_SAFARI_CPU@@ and needed @@RELEASE_SAFARI_MEMORY@@.</p>
+      <p>@@RELEASE_LIGHTEST@@Compared with Safari, Browsy @@RELEASE_SAFARI_TIME@@, used @@RELEASE_SAFARI_CPU@@ and needed @@RELEASE_SAFARI_MEMORY@@.</p>
       <details class="runs">
         <summary>See all 18 desktop runs</summary>
         <table>
@@ -53,8 +53,30 @@
           <tbody>@@RELEASE_ROWS@@</tbody>
         </table>
         <p class="note">Each round ran in a fresh macOS session. We tested one browser at a time and used all six possible orders.</p>
-        <p class="note">Each app kept its default window size and startup tabs. These can affect memory. We checked that the page stayed visible at a stable size throughout the test.</p>
+        <p class="note">Each app kept its default window size and startup tabs. @@RELEASE_BASELINE@@ We checked that the page stayed visible at a stable size throughout the test.</p>
         <p class="note">We used GitHub-hosted Apple silicon runners with macOS @@RELEASE_MAC@@, Chrome @@RELEASE_CHROME@@ and Safari @@RELEASE_SAFARI@@. <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-release.json">View all readings</a>.</p>
+      </details>
+    </section>
+    <section id="four-tabs">
+      <h2>Four tabs and a 30-second pause</h2>
+      <p>We used generated pages to filter an inbox, switch calendar views, stream chat messages and edit code. After a pause, we checked that all four pages had kept their state and made 144 more edits.</p>
+      <table>
+        <caption>Median per browser across six fresh Mac sessions</caption>
+        <thead><tr><th scope="col">Browser</th><th scope="col">Idle RAM</th><th scope="col">Idle CPU</th><th scope="col">Total CPU</th></tr></thead>
+        <tbody>@@TABS_ROWS@@</tbody>
+      </table>
+      <p class="note">Idle RAM is the median memory used during the pause. Idle CPU is a share of one core. Total CPU time includes all 456 actions, opening three more tabs, the pause and the checks.</p>
+      <p>Compared with Chrome, Browsy @@TABS_BROWSY@@ used @@TABS_MEMORY_DELTA@@ during the pause and @@TABS_CPU_DELTA@@ across the full task. Compared with Safari, it used @@TABS_SAFARI_MEMORY@@ during the pause and @@TABS_SAFARI_CPU@@ across the full task.</p>
+      <p>During the first 312 actions, Browsy used @@TABS_ACTIVE_CPU@@ than Chrome. @@TABS_IDLE_LEADER@@ used the least CPU during the pause.</p>
+      <details class="phases">
+        <summary>See CPU time by phase</summary>
+        <table>
+          <caption>Seconds of CPU time in each phase</caption>
+          <thead><tr><th scope="col">Round · App</th><th scope="col">Work</th><th scope="col">Pause</th><th scope="col">Resume</th></tr></thead>
+          <tbody>@@TABS_TRIALS@@</tbody>
+        </table>
+        <p class="note">Each local page had a 680 × 500 work area. The pages waited for a server response during the pause, which can affect how browsers manage background tabs. We left the browser’s default startup tabs and window size alone. Timing started after the first page had settled for 20 seconds.</p>
+        <p class="note">The percentages compare the two apps within each round, then take the median difference. We ran every browser order once on Apple silicon with macOS @@TABS_MAC@@, Browsy @@TABS_BROWSY@@, Chrome @@TABS_CHROME@@ and Safari @@TABS_SAFARI@@. <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-tabs.json">View all readings</a>.</p>
       </details>
     </section>
     <section>

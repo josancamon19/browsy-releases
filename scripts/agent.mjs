@@ -62,7 +62,11 @@ export async function launch({url, show=false, binary=show?desktop:executable, d
   // A separate macOS process group isolates the browser and any helpers it
   // forks from the terminal, other agents and the everyday browser. Keep the
   // child referenced so the CLI stays alive for the whole session.
-  const child = spawn(binary,args,{detached:true,stdio:['ignore','ignore','pipe']});
+  // Chromium's profile switch alone still lets Crashpad create the ordinary
+  // app support folder. Keep its Mac home in the disposable directory too,
+  // including visible debug sessions and later launches of the same profile.
+  const env={...process.env,HOME:root,CFFIXED_USER_HOME:root};
+  const child = spawn(binary,args,{env,detached:true,stdio:['ignore','ignore','pipe']});
   let diagnostics = '';
   child.stderr.on('data', bytes => { diagnostics = (diagnostics + bytes).slice(-3000); });
   let ended = false;

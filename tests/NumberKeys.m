@@ -51,8 +51,61 @@ static id<BrowsyWindow> opened(NSString *path) {
     return nil;
 }
 
+// Chromium assigns new window and tab IDs on restart. Record them before
+// sending a key, including for restored tabs that have not loaded yet.
+static NSDictionary *restoredTabs(id<BrowsyWindow> win) {
+    NSMutableDictionary *ids=[NSMutableDictionary dictionary];
+    for(id<BrowsyTab> tab in win.tabs) {
+        NSURL *url=[NSURL URLWithString:tab.URL ?: @""];
+        if(![url.host isEqual:@"127.0.0.1"] || !url.path.length || !tab.uniqueID.length) return nil;
+        ids[url.path]=tab.uniqueID;
+    }
+    return ids;
+}
+
+static NSString *checkRestoredNumbers(void) {
+    static NSDictionary *tabs,*otherTabs;
+    id<BrowsyWindow> win=nil,second=nil;
+    NSArray *windows=NSApp.appleScriptWindows;
+    if(windows.count>2) return @"An extra window reopened";
+    for(id<BrowsyWindow> candidate in windows) {
+        if(!candidate.mode.length) return nil;
+        if(![candidate.mode isEqual:@"normal"]) return @"A private window reopened";
+        if(candidate.tabs.count==8) win=candidate;
+        if(candidate.tabs.count==2) second=candidate;
+    }
+    if(!win || !second) return step ? @"A shortcut added or lost a restored tab" : nil;
+    if(!step) {
+        tabs=restoredTabs(win);
+        otherTabs=restoredTabs(second);
+        if(!tabs || !otherTabs || win.activeTab.loading.boolValue || second.activeTab.loading.boolValue) return nil;
+        if(tabs.count!=8 || otherTabs.count!=2 || ![win.activeTab.uniqueID isEqual:tabs[@"/notes"]] ||
+           ![second.activeTab.uniqueID isEqual:otherTabs[@"/Alpha"]])
+            return @"The two regular windows did not restore their separate tabs";
+    }
+
+    // The last ordinary tab moved ahead of the editor before quitting.
+    // Visit each restored selection for at least one turn of the run loop.
+    NSArray *paths=@[@"/Gamma",@"/Alpha",@"/Beta",@"/last",@"/editor",@"/code",@"/docs",@"/notes",@"/notes"];
+    if(step<9) {
+        int digit=step+1;
+        // ⌘8 and ⌘9 both point to notes. Move away so ignoring ⌘9 fails.
+        if(digit==9 && ![press(win,1) isEqual:tabs[@"/Gamma"]]) return @"Lost the restored first favorite";
+        if(![press(win,digit) isEqual:tabs[paths[step]]] ||
+           ![second.activeTab.uniqueID isEqual:otherTabs[@"/Alpha"]])
+            return [NSString stringWithFormat:@"Restored ⌘%d selected the wrong tab or window",digit];
+        step++;
+        return nil;
+    }
+    if(![press(win,1) isEqual:tabs[@"/Gamma"]] || ![press(win,1) isEqual:tabs[@"/Gamma"]] ||
+       ![press(second,4) isEqual:otherTabs[@"/other"]] || ![press(second,2) isEqual:otherTabs[@"/Alpha"]] ||
+       ![win.activeTab.uniqueID isEqual:tabs[@"/Gamma"]] ||
+       ![restoredTabs(win) isEqual:tabs] || ![restoredTabs(second) isEqual:otherTabs])
+        return @"Restored shortcuts did not reuse each window's own tabs";
+    return @"PASS";
+}
+
 static NSString *checkNumbers(void) {
-    if(NSApp.isActive) return @"Background app became active";
     if(!step) {
         id<BrowsyWindow> win=opened(@"/editor"),second=opened(@"/other"),privateWin=opened(@"/private");
         if(!win || !second || !privateWin || !tooltip(win,@"Alpha",@"⌘1")) return nil;
@@ -137,10 +190,13 @@ void BrowsyRunNativeTests(int count,const char **args) {
         if([@(args[i]) hasPrefix:@"--user-data-dir="]) root=[@(args[i]) substringFromIndex:16];
     if(![root.lastPathComponent hasPrefix:@"browsy-agent."]) exit(2);
     NSString *output=[root stringByAppendingPathComponent:@"number-result"];
+    BOOL restored=[NSFileManager.defaultManager fileExistsAtPath:output];
+    if(restored) output=[root stringByAppendingPathComponent:@"number-restored-result"];
     __block int ticks=0;
     [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {
         if(!NSApp.isRunning) return;
-        NSString *result=checkNumbers();
+        NSString *result=NSApp.isActive ? @"Background app became active" :
+            (restored ? checkRestoredNumbers() : checkNumbers());
         if(!result && ++ticks>400) result=[NSString stringWithFormat:@"Number keys timed out at step %d",step];
         if(!result) return;
         [timer invalidate];

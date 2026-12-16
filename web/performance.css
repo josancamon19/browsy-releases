@@ -87,7 +87,7 @@ figcaption, summary { font-weight: 540; font-size: .92rem }
 .series { display: none; grid-column: 1 / -1; margin: .34rem 0 0 }
 #memory:checked ~ .memory, #cpu:checked ~ .cpu, #elapsed:checked ~ .elapsed { display: block }
 .metrics figcaption { min-height: 2.95em; margin-top: 1rem; color: var(--subtle); font-size: .88rem; font-weight: 400; line-height: 1.45 }
-.runs tbody tr:nth-child(3n+4) { border-top-color: var(--subtle) }
+details tbody tr:nth-child(3n+4) { border-top-color: var(--subtle) }
 @media (max-width: 540px) { .metrics figcaption { min-height: 4.35em } }
 @media (forced-colors: active) { .metrics input:checked + label { outline: 2px solid Highlight; outline-offset: -3px } }
 

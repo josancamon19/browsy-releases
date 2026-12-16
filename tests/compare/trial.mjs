@@ -5,10 +5,9 @@ import {mkdir,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {setTimeout as pause} from 'node:timers/promises';
 import {temporaryProfile} from '../../scripts/agent.mjs';
-import {fixture,tasks,viewport} from './fixture.mjs';
+import {continuedEditor,fixture,tasks,viewport} from './fixture.mjs';
 
 const digest=values=>createHash('sha256').update(JSON.stringify(values)).digest('hex');
-const continuedEditor={...tasks.at(-1),hash:'29c6b802efdcc944c97a8e09a76649caaeff109f2c9ea00212949f6be48678d8'};
 
 // Give first-run component updates time on the disposable profile before
 // restarting. Every measured launch still waits the same 20 seconds.
@@ -32,9 +31,9 @@ export function recordRetention(seen,{app,hidden,discarded,started},idleEnd) {
   return seen.size===tasks.length;
 }
 
-export function validateStep(task,event,kind) {
+export function validateStep(task,event,kind,expectedViewport=viewport) {
   assert.equal(event.hidden,false,task.app+' must be visible');
-  assert.deepEqual(event.viewport,viewport,'Page viewport changed');
+  assert.deepEqual(event.viewport,expectedViewport,'Page viewport changed');
   if(event.event==='ready') {
     assert.ok(Number.isFinite(event.paint) && event.paint>=0,'No first contentful paint');
     if(task.app==='inbox') {

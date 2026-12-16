@@ -2,6 +2,7 @@
 // Each page acknowledges its own rendering and output before advancing.
 const main=document.querySelector('main');
 const app=main.id;
+const desktop=main.hasAttribute('data-desktop');
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
 const check=(ok,message)=>{if(!ok) throw Error(message);};
@@ -121,8 +122,24 @@ function gpu() {
 const viewport=()=>[innerWidth,innerHeight,devicePixelRatio];
 const steps=Number(main.dataset.steps), period=Number(main.dataset.period);
 const [width,height,scale]=main.dataset.viewport.split(',').map(Number);
-const sized=()=>innerWidth===width && innerHeight===height && devicePixelRatio===scale;
-let resized=false;
+let resized=false,windowSize;
+
+function geometry() {
+  if(!desktop) return {viewport:viewport()};
+  const rect=window.frameElement.getBoundingClientRect();
+  return {viewport:viewport(),windowViewport:[parent.innerWidth,parent.innerHeight,parent.devicePixelRatio],
+    frame:[rect.left,rect.top,rect.width,rect.height]};
+}
+
+function sized() {
+  if(innerWidth!==width || innerHeight!==height || devicePixelRatio!==scale) return false;
+  if(!desktop) return true;
+  const rect=window.frameElement.getBoundingClientRect();
+  return rect.width===width && rect.height===height && rect.left>=0 && rect.top>=0 &&
+    rect.right<=parent.innerWidth && rect.bottom<=parent.innerHeight &&
+    (!windowSize || (parent.innerWidth===windowSize[0] && parent.innerHeight===windowSize[1] &&
+      parent.devicePixelRatio===windowSize[2]));
+}
 
 async function settleViewport() {
   // A restored tab can paint before the window has finished layout. Keep
@@ -134,6 +151,10 @@ async function settleViewport() {
     stable=sized()?stable+1:0;
   }
   check(stable===2,'Unstable initial viewport '+first+' → '+viewport());
+  if(desktop) {
+    windowSize=geometry().windowViewport;
+    parent.addEventListener('resize',()=>{resized=true;});
+  }
   addEventListener('resize',()=>{if(!sized()) resized=true;});
   return first;
 }
@@ -151,36 +172,47 @@ async function play(action,offset) {
   }
   await frame();
   action.verify?.(offset+steps);
-  return send('done',{viewport:viewport(),values,lag,elapsed:performance.now()-start});
+  check(!resized && sized(),'Viewport changed at completion');
+  return {...geometry(),values,lag,elapsed:performance.now()-start};
 }
 
-async function verifyAfterIdle({next,after},edit) {
+async function verifyAfterIdle(result,edit) {
+  // Capture state before reporting completion. On the desktop the server
+  // holds the response until the entire quiet interval is over.
   const text=edit?null:main.textContent;
   const search=main.querySelector('input')?.value;
   const selection=main.querySelector('.selected');
+  const {next,after}=JSON.parse(await send('done',result));
   if(next) window.open(next,'_blank','noopener');
-  await wait(after);
+  if(after) await wait(after);
   const started=Date.now();
   check(!resized && sized(),'Viewport changed before the retention check');
   if(edit) edit.verify(steps);
   else check(main.textContent===text && main.querySelector('input')?.value===search &&
     main.querySelector('.selected')===selection,'Page content changed during idle');
-  await send('retained',{started,discarded:document.wasDiscarded});
-  if(edit) await play(edit,steps);
+  // The desktop server also rejects a second document request from any
+  // browser, including those without the wasDiscarded property.
+  await send('retained',{started,discarded:desktop?document.wasDiscarded===true:document.wasDiscarded});
+  if(edit) await send('done',await play(edit,steps));
 }
 
 async function run() {
   const action=({inbox,calendar,chat,editor})[app]();
-  const graphics=app==='inbox'?gpu():{};
+  const graphics=!desktop && app==='inbox'?gpu():{};
   await document.fonts.ready;
-  const end=performance.now()+4000;
-  while(!performance.getEntriesByName('first-contentful-paint').length && performance.now()<end)
-    await wait(30);
-  const paint=performance.getEntriesByName('first-contentful-paint')[0]?.startTime;
-  check(!document.hidden && paint!==undefined && main.offsetHeight,'No visible first paint');
+  let paint;
+  if(!desktop) {
+    const end=performance.now()+4000;
+    while(!performance.getEntriesByName('first-contentful-paint').length && performance.now()<end)
+      await wait(30);
+    paint=performance.getEntriesByName('first-contentful-paint')[0]?.startTime;
+    check(!document.hidden && paint!==undefined && main.offsetHeight,'No visible first paint');
+  }
   const firstViewport=await settleViewport();
-  await send('ready',{viewport:viewport(),firstViewport,...graphics,paint});
-  const control=JSON.parse(await play(action,0));
-  return verifyAfterIdle(control,app==='editor'?action:null);
+  const rect=main.getBoundingClientRect();
+  const rendered=rect.width>0 && rect.height>0 && rect.left<innerWidth && rect.right>0 &&
+    rect.top<innerHeight && rect.bottom>0;
+  await send('ready',{...geometry(),firstViewport,...graphics,paint,rendered});
+  return verifyAfterIdle(await play(action,0),app==='editor'?action:null);
 }
 run().catch(error=>send('error',{message:String(error).slice(0,160)}));

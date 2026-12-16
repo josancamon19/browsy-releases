@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {performanceCopy,foregroundCopy,pairedMetrics} from '../scripts/performance-site.mjs';
+import {performanceCopy,foregroundCopy,pairedMetrics,desktopTabsCopy,desktopTabsMetrics} from '../scripts/performance-site.mjs';
 
 import {desktopReport} from '../scripts/desktop-report.mjs';
 const release=JSON.parse(await readFile('docs/comparison-trials.json','utf8'));
@@ -14,8 +14,8 @@ test('the archived foreground timings remain verifiable separately from the new 
   assert.throws(()=>desktopReport(archived.slice(1)));
 });
 
-test('the published six-round results back each desktop claim',async()=>{
-  const report=JSON.parse(await readFile('docs/comparison-release.json','utf8'));
+test('the archived 0.1.4 measurements still reproduce the original six-round results',async()=>{
+  const report=JSON.parse(await readFile('docs/comparison-014.json','utf8'));
   const {medians,chrome,safari}=pairedMetrics(report);
   assert.equal(report.versions.Browsy,'0.1.4');
   assert.equal(report.browsyDmgSha256,'9cfa974c30c338385c8ce93c03dfc7fd6b411c35efa7d754cd02205af4fa0664');
@@ -25,11 +25,58 @@ test('the published six-round results back each desktop claim',async()=>{
   assert.deepEqual(chrome,{memory:{wins:6,percent:21},cpu:{wins:5,percent:10},elapsed:{wins:5,percent:5}});
   assert.deepEqual(safari,{memory:{wins:0,percent:-11},cpu:{wins:6,percent:11},elapsed:{wins:6,percent:14}});
   const copy=foregroundCopy(report);
-  assert.equal(copy.RELEASE_WINS,'all six rounds');
+  assert.equal(copy.RELEASE_DECK,'Browsy 0.1.4 used less memory than Chrome in all six rounds.');
   assert.equal(copy.RELEASE_CHROME_TIME,'finished 5% sooner');
   assert.equal(copy.RELEASE_SAFARI_TIME,'finished 14% sooner');
   assert.equal(copy.RELEASE_SAFARI_MEMORY,'11% more memory');
   assert.equal(copy.RELEASE_SAFARI_CPU,'11% less CPU time');
+});
+
+test('the homepage uses the measured public 0.1.5 image with one run in each order',async()=>{
+  const report=JSON.parse(await readFile('docs/comparison-release.json','utf8'));
+  const {medians,chrome,safari}=pairedMetrics(report);
+  assert.equal(report.versions.Browsy,'0.1.5');
+  assert.equal(report.browsyDmgSha256,'5fa71419ea37bba811fa54299bbd42386290c3d17c70a9985f8d3f69d27cd3ac');
+  assert.equal(report.rounds.length,6);
+  assert.deepEqual(medians.map(r=>[r.name,r.memory.toFixed(1),(r.cpu/1000).toFixed(2),(r.elapsed/1000).toFixed(2)]),[
+    ['Browsy','406.4','6.50','4.31'],['Chrome 159','512.6','6.72','4.31'],['Safari 27.2','354.9','8.17','5.17'],
+  ]);
+  assert.deepEqual(chrome,{memory:{wins:6,percent:21},cpu:{wins:4,percent:1},elapsed:{wins:3,percent:0}});
+  assert.deepEqual(safari,{memory:{wins:0,percent:-15},cpu:{wins:6,percent:17},elapsed:{wins:6,percent:17}});
+  const copy=foregroundCopy(report);
+  assert.equal(copy.RELEASE_DECK,'Browsy 0.1.5 used less memory than Chrome in all six rounds.');
+  assert.equal(copy.RELEASE_CHROME_TIME,'finished in about the same time');
+  assert.equal(copy.RELEASE_CHROME_CPU,'1% less CPU time');
+  assert.equal(copy.RELEASE_SAFARI_TIME,'finished 17% sooner');
+  assert.equal(copy.RELEASE_SAFARI_MEMORY,'15% more memory');
+  assert.equal(copy.RELEASE_SAFARI_CPU,'17% less CPU time');
+  assert.equal(copy.RELEASE_BASELINE,
+    'Before the first timed edit, median memory was 280.8 MiB for Browsy, 394.0 MiB for Chrome and 347.4 MiB for Safari.');
+});
+
+test('the four-tab comparison distinguishes the pause from the complete task',async()=>{
+  const report=JSON.parse(await readFile('docs/comparison-tabs.json','utf8'));
+  const {medians,chrome,safari}=desktopTabsMetrics(report);
+  assert.equal(report.versions.Browsy,'0.1.5');
+  assert.equal(report.browsyDmgSha256,'5fa71419ea37bba811fa54299bbd42386290c3d17c70a9985f8d3f69d27cd3ac');
+  assert.deepEqual(medians.map(r=>[r.name,r.memory.toFixed(1),r.idleCore.toFixed(2),(r.cpu/1000).toFixed(2)]),[
+    ['Browsy','353.4','2.40','8.11'],['Chrome 159','508.4','4.88','9.10'],['Safari 27.2','509.1','0.48','12.12'],
+  ]);
+  assert.deepEqual(chrome.memory,{wins:6,percent:30});
+  assert.deepEqual(chrome.cpu,{wins:5,percent:10});
+  assert.deepEqual(chrome.activeCPU,{wins:2,percent:-7});
+  assert.deepEqual(safari.memory,{wins:6,percent:31});
+  assert.deepEqual(safari.cpu,{wins:6,percent:29});
+  assert.equal(safari.idleCore.wins,0);
+  const copy=desktopTabsCopy(report);
+  assert.equal(copy.TABS_MEMORY_DELTA,'30% less memory');
+  assert.equal(copy.TABS_CPU_DELTA,'10% less CPU time');
+  assert.equal(copy.TABS_SAFARI_MEMORY,'31% less memory');
+  assert.equal(copy.TABS_SAFARI_CPU,'29% less CPU time');
+  assert.equal(copy.TABS_ACTIVE_CPU,'7% more CPU time');
+  assert.equal(copy.TABS_TRIALS.split('\n').length,18);
+  assert.equal(copy.TABS_ROWS.split('\n').length,3);
+  assert.throws(()=>desktopTabsCopy({...report,rounds:report.rounds.slice(0,5)}));
 });
 
 test('the M1 Max measurements name the older build and stay off the homepage',()=>{
