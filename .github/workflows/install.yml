@@ -1,0 +1,63 @@
+name: Check public Mac download
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to check (vX.Y.Z)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 12
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Pin the release digest from GitHub before downloading the public image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          data=$(gh release view "$TAG" --json assets,isDraft,isPrerelease,tagName)
+          jq -e --arg tag "$TAG" '.tagName==$tag and (.isDraft|not)' <<<"$data" >/dev/null
+          digest=$(jq -er '.assets[] | select(.name=="Browsy-arm64.dmg") | .digest' <<<"$data")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "BROWSY_DIGEST=${digest#sha256:}" >> "$GITHUB_ENV"
+          echo "BROWSY_VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          if jq -e .isPrerelease <<<"$data" >/dev/null; then
+            echo 'BROWSY_RELEASE_CHANNEL=local' >> "$GITHUB_ENV"
+          else
+            echo 'BROWSY_RELEASE_CHANNEL=notarized' >> "$GITHUB_ENV"
+          fi
+      - name: Download without authentication and verify the packaged app
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          file=Browsy-arm64.dmg
+          url="https://github.com/josancamon19/browsy-releases/releases/download/$TAG/$file"
+          curl -fsSL --proto '=https' --retry 3 --max-filesize 4096 -o "$file.sha256" "$url.sha256"
+          printf '%s  %s\n' "$BROWSY_DIGEST" "$file" | cmp - "$file.sha256"
+          curl -fsSL --proto '=https' --retry 3 --max-filesize 2000000000 -o "$file" "$url"
+          "$GITHUB_WORKSPACE/scripts/verify-release.sh" "--$BROWSY_RELEASE_CHANNEL" "$file"
+      - name: Copy, eject and test the unmodified app on a clean Mac
+        run: node tests/package-install.mjs
