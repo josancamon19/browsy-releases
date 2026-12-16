@@ -41,6 +41,10 @@ jobs:
 
       - name: Run the background browser suite and installer checks
         run: make verify
+      - name: Open and cancel the desktop camera, microphone and sharing prompts
+        run: ./scripts/call-test.sh
+      - name: Share a generated tab on this disposable Mac
+        run: ./scripts/share-test.sh
       - name: Select saved Chrome and Apple Passwords logins in a disposable Mac session
         run: ./scripts/migration-test.sh --check-selection
       - name: Check packaging safeguards
