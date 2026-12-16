@@ -1,0 +1,77 @@
+// Synthetic records only. No browser, network, output files or recorded runs.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {Script} from 'node:vm';
+import {prepare,viewer} from '../scripts/comparison-view.mjs';
+
+function fixture(rounds=4) {
+  const browsers=['Browsy','Chrome','Chrome additional','ArcCore (engine only)']
+    .map((name,i)=>({name,version:'159.0.'+i,binary:'/private/fixture'}));
+  const rows=Array.from({length:rounds},(_,i)=>browsers.map(({name},b)=>
+    [name,i+1,[5,8,2,1][i]+b,0,0])).flat().reverse();
+  const run={mode:'tabs',warm:false,idleSeconds:15,timestamp:new Date(0).toISOString(),
+    columns:['browser','round','activeMiB','idleCorePct','idleCpuMs'],measurements:{'Four tabs':rows}};
+  return {revision:'a'.repeat(40),chip:'Apple M1',macOS:'15.7.3',browsers,rounds,
+    tests:[run,{...run,warm:true,idleSeconds:120}]};
+}
+
+test('separates restarts, preserves round order and computes the median from the two middle values',()=>{
+  const {engines,jobs}=prepare(fixture());
+  assert.deepEqual(engines.map(e=>e.name),['Browsy','Chrome (installed)','Chrome (additional)','ArcCore (engine only)']);
+  assert.match(jobs[0].name,/Fresh.*15s/);
+  assert.match(jobs[1].name,/Restart.*120s/);
+  assert.deepEqual(jobs[0].metrics.map(m=>m.unit),['MiB','%','ms']);
+  assert.deepEqual(jobs[0].metrics[0].series[0],{values:[5,8,2,1],median:3.5,min:1,max:8});
+  assert.equal(prepare(fixture(3)).jobs[1].metrics[0].series[2].median,7);
+});
+
+test('distinguishes engine and app versions and prefers the higher Chrome major',()=>{
+  const data=fixture();
+  assert.equal(prepare(data).engines[0].version,'Engine 159.0.0');
+  assert.equal(prepare(data).comparator,0);
+  data.browsers[2].version='160.0';
+  assert.equal(prepare(data).comparator,1);
+  data.browsers[1].version='161.0';
+  assert.equal(prepare(data).comparator,0);
+});
+
+test('supports a one-round subset and keeps site details distinct from Speedometer points',()=>{
+  const data=fixture(1);
+  data.browsers.length=2;
+  const rows=[['Browsy',1,8,2],['Chrome',1,6,4]];
+  data.tests=['speedometer','sites'].map(mode=>({
+    mode,timestamp:new Date(0).toISOString(),columns:['browser','round',
+      ...(mode==='sites'?['bytes','requests']:['score','editorMs'])],
+    measurements:mode==='sites'?{'Rust Vec':rows,'MDN Array.map':rows}:{'Speedometer 3.1':rows},
+  }));
+  const {jobs}=prepare(data);
+  assert.equal(jobs.length,3);
+  assert.deepEqual(jobs.map(j=>j.metrics[0].unit),['points','bytes','bytes']);
+  assert.equal(jobs[0].metrics[0].series[1].median,6);
+});
+
+test('embeds only the report fields, allows one hashed script, and needs no external resources',async()=>{
+  const html=await viewer(fixture());
+  const code=html.match(/<script>([\s\S]+?)<\/script>/)[1];
+  assert.doesNotThrow(()=>new Script(code));
+  const hash=createHash('sha256').update(code).digest('base64');
+  assert.ok(html.includes("default-src 'none'; script-src 'sha256-"+hash+"'"));
+  assert.doesNotMatch(html,/\.innerHTML|\/private\/fixture|\b(?:src|href)=|https?:\/\/|@@(?:REPORT|HASH)@@/);
+  const json=html.match(/<script type="application\/json" id="report">([\s\S]+?)<\/script>/)[1];
+  assert.deepEqual(JSON.parse(json),prepare(fixture()));
+});
+
+test('rejects duplicates, incomplete and invalid measurements and unexpected labels',async()=>{
+  for(const change of [
+    rows=>rows.pop(),rows=>rows[0]=rows[1],rows=>rows[0][1]=0,
+    rows=>rows[0][2]=Infinity,rows=>rows[0][2]=-1,rows=>rows[0][2]='4',
+  ]) {
+    const data=fixture();
+    change(data.tests[0].measurements['Four tabs']);
+    assert.throws(()=>prepare(data));
+  }
+  const data=fixture();
+  data.tests[0].measurements={'</script><script>alert(1)</script>':data.tests[0].measurements['Four tabs']};
+  await assert.rejects(viewer(data));
+});

@@ -1,0 +1,45 @@
+main { width: min(100% - 48px, 530px); margin: clamp(24px, 10vh, 104px) auto 52px; }
+header, label, button, nav a, dl div { display: flex; align-items: center; gap: 14px; }
+header { margin-bottom: 32px; }
+header a { line-height: 0; }
+h1 { font-size: 26px; font-weight: 600; letter-spacing: -.035em; margin: 0; }
+section { padding: 0 0 22px; }
+label, button, nav a, dl div { justify-content: space-between; }
+label, summary { cursor: pointer; }
+label span { font-weight: 550; font-size: 15px; }
+input { appearance: none; width: 34px; height: 21px; margin: 0; padding: 3px; flex: none; border-radius: 12px; background: var(--secondary); cursor: pointer; }
+input::before { content: ""; display: block; width: 15px; height: 15px; border-radius: 50%; background: var(--canvas); }
+input:checked { background: var(--foreground); }
+input:checked::before { transform: translateX(13px); }
+input:disabled { opacity: .48; cursor: default; }
+p, footer { font-size: 13px; color: var(--secondary); line-height: 1.6; }
+p { margin: 8px 44px 0 0; }
+#error { color: var(--foreground); }
+#error:empty { display: none; }
+button, nav a, summary { width: 100%; text-decoration: none; padding: 15px 0; border-top: 1px solid var(--line); }
+button:hover, nav a:hover, summary:hover { color: var(--secondary); }
+button::after, nav a::after { content: ""; width: 6px; height: 6px; border: solid var(--secondary); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); margin-right: 9px; }
+summary { list-style: none; }
+summary::after { content: "+"; float: right; margin-right: 6px; color: var(--secondary); }
+details[open] summary::after { content: "−"; }
+dl { margin: 0 0 8px; }
+dl div { padding: 5px 0; font-size: 13px; }
+dd { margin: 0; white-space: nowrap; color: var(--secondary); }
+details p { margin: 12px 0 20px; }
+footer { border-top: 1px solid var(--line); padding-top: 18px; }
+footer a { color: var(--foreground); text-underline-offset: 3px; }
+@media (max-width: 300px) {
+  main { width: calc(100% - 24px); overflow-wrap: anywhere; }
+  label, button, nav a, dl div { gap: 8px; }
+  p { margin-right: 0; }
+  button, nav a { text-align: left; }
+}
+@media (max-width: 220px) {
+  dl div { display: block; }
+}
+@media (max-width: 144px) {
+  label { flex-direction: column; align-items: flex-start; }
+  label span { font-size: 14px; }
+  button::after, nav a::after { display: none; }
+}
+@media (forced-colors: active) { input { appearance: auto; } input::before { display: none; } }

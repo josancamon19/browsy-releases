@@ -1,13 +1,94 @@
-# Browsy for Mac
+# Browsy
 
-[Download Browsy](https://getbrowsy.web.app) for Apple silicon Macs running macOS 15 or later.
+Browsy is an open source browser for Apple silicon Macs. It has a native left sidebar, Google search, Chrome extensions, tracker blocking and separate windows for debugging. There are no AI controls in the Browsy interface.
 
-Open the disk image and drag Browsy to Applications. The [installation guide](https://getbrowsy.web.app) includes the signing status of the current build. Only open an application you trust.
+The Rust core owns launch configuration, saved pages, window state and bookmark imports. AppKit draws the sidebar. The verified arm64 Brave Browser Framework supplies Chromium, V8, Metal rendering, DevTools, extensions, passwords and site permissions. The engine is linked into Browsy.app. You do not need Brave installed.
 
-Each [release](https://github.com/josancamon19/browsy-releases/releases) includes the disk image and its SHA-256 checksum. To verify a download, save both files in the same folder and run this command there.
+**Upgrading from JBrowse?** Quit it with ⌘Q before opening Browsy for the first time. Browsy moves the closed profile into its new folder, keeping tabs, settings, site data, extensions and saved pages together. If you already have a Browsy profile, it stays separate. The Keychain prompt can still say **JBrowse Encryption**. See [profile and recovery](docs/build.md#profile-and-recovery).
+
+## Download for Mac
+
+[Download Browsy](https://getbrowsy.web.app) for Apple silicon on macOS 15 or later. Open the disk image, drag Browsy to Applications, then launch it from there. Check the release status on the page first. The initial test build has a local signature and may be blocked by macOS. See [Apple’s guidance](https://support.apple.com/en-us/102445).
+
+## Build on this Mac
+
+Use an arm64 shell on macOS 15 or newer with Xcode command line tools, Rust and Cargo 1.86 or newer, Python 3 and Node 24. The tested setup is macOS 15.7.3, Xcode 26.3, Rust 1.86.0 and Node 24.4.1. No npm install is required.
 
 ```sh
-shasum -a 256 -c Browsy-arm64.dmg.sha256
+git clone https://github.com/josancamon19/browsy-releases.git browsy
+cd browsy
+make install
+open "$HOME/Applications/Browsy.app"
 ```
 
-This repository publishes downloads. GitHub’s automatically generated source archives contain the distribution workflow. See the [third-party licenses and engine source](https://getbrowsy.web.app/credits.html).
+`make install` builds the app, runs the local tests and installs it in your Applications folder. Quit the installed app before updating it. The app runs independently of the checkout. The first build downloads Cargo dependencies and the engine specified by [engine.json](engine.json). Building Browsy from a clean checkout uses this precompiled engine. It does not compile Chromium itself.
+
+If you already built and verified the update, quit Browsy with ⌘Q and double-click **Install Browsy.command** in the checkout’s `dist` folder. This installs the staged app without rebuilding it or opening a window in the browser. Keep the installer in that folder.
+
+Run `./browsy --status` to see which app the launcher uses, whether the installed executable is in use and whether it matches the staged build. Compare the ten-character build ID with **Browsy → About Browsy** to tell two builds apart even when the engine version is identical. This command leaves the browser and its profile alone.
+
+## Everyday use
+
+- **Sidebar** — Gmail, Calendar, ChatGPT and Claude are pinned at the top. They stay visible alongside the window switcher as you scroll, space permitting. Code contains GitHub and two local development servers. Drag a page onto a folder to save it, or between rows to reorder it. Hold the drag near the top or bottom of the list to scroll. Right-click for rename, move, remove and subfolder actions.
+- **Windows** — Click the window name to create, rename or switch windows. Windows share the saved tree and have separate live tabs. A closed saved page keeps its shortcut. Imported pages stay unloaded until opened.
+- **Resizing** — Drag the sidebar’s right edge or double-click it to reset the width. Press ⇧⌘L to collapse or restore the sidebar. New profiles let you adjust one window without resizing the others. New and restored windows start at the most recently saved width. For an existing profile, go to `chrome://settings/appearance` and enable **Auto expand vertical tabs independently per window**.
+- **Saved pages** — Click to open a page or return to its tab. After a restart, the GitHub and local server shortcuts can resume a single matching project in this window. If several projects match, the shortcut opens the home page separately. Command-click to open a background tab. Middle-click an unopened shortcut to load it in the background, or an open tab to close it.
+- **Browsing** — Press ⌘L for the address bar, ⌘T for a tab, ⌘W to close it, ⇧⌘T to reopen it and ⌃⌘N for a folder. Click the sidebar button beside the Mac window controls to minimize or expand the panel. The native Chromium tab strip is used when collapsed, in private windows and when the custom sidebar cannot attach.
+- **Extensions** — Use Web Store on the start page or the sidebar’s puzzle button to manage extensions. The Browsy extension provides the start page, local settings, imports and an extra tracker list. Keep it enabled. Third-party extensions can replace the start page or need Chrome-specific services.
+- **Settings** — Press ⌘, for one switch controlling the extra list. The shield in the address bar controls the engine’s site protection independently. Advanced browser settings, some menus and permission dialogs retain upstream UI. Google is the initial regular and private search provider.
+
+## Move from Arc or Chrome
+
+Choose **Browsy → Import Browser Data…** and select Arc or Chrome. The sidebar commands in **File** read the source after you choose **This Mac**. You can review the counts before saving. Imported pages stay closed.
+
+| Data | Steps |
+| --- | --- |
+| Arc spaces, favorites, folders and tabs | Choose **Import Arc Tabs and Folders… → This Mac**. Browsy puts the current sidebar under **From Arc**. It also checks for separate bookmark files in Arc’s local profiles. Turn off **Include bookmarks** to read the sidebar alone. To use [Arc’s Markdown export](https://resources.arc.net/hc/en-us/articles/25583851606039-How-Do-I-Export-My-Data-from-Arc), use **Choose File…** instead. |
+| Chrome bookmarks | Choose **Import Chrome Bookmarks… → This Mac**. If Chrome has several profiles, select one by folder. Find its name under **Profile Path** at `chrome://version`. Or use **Choose File…** with [Chrome’s HTML export](https://support.google.com/chrome/answer/96816?hl=en). Look under **From Chrome**. |
+| Chrome history | In **Import browser data**, choose **Chrome → Open history importer**. If your profile appears, select it and check **Browsing history**. Uncheck bookmarks to avoid also importing them into Chromium’s bookmark manager. |
+| Passwords | Export a CSV in Arc at `arc://password-manager/settings`, Chrome at `chrome://password-manager/settings`, or [Apple Passwords](https://support.apple.com/guide/passwords/mchl35b12625/mac). Choose **Import Passwords and Cookies… → Open password manager → Select file**. Choose the saved account on the matching sign-in page to fill the form. This makes a one-time copy. There’s no built-in iCloud password sync. |
+| Cookies | Choose your own JSON or Netscape cookies.txt file on the same import page. Filter by domain and select the sites to import. Matching cookies are replaced. Some sites require a fresh sign-in. |
+
+[Arc says the Mac app will stop opening on December 22, 2026](https://resources.arc.net/hc/en-us/articles/44412972248471-Arc-Sunset-Key-Dates-and-What-to-Expect). Make any exports you need before then. Keep password and cookie exports private and delete them after verifying the transfer.
+
+Browsy saves HTTP and HTTPS links, merges duplicates in the same folder and leaves out unsupported addresses, empty folders and archived items. Local bookmarks for History or New Tab become shortcuts to those controls. Only the separate history importer copies Chrome visits. The limits are 16 MiB for a local sidebar, 16 MiB total for local bookmarks, 4 MiB for HTML or Markdown, and 8 MiB for cookies. Arc history, passkeys, verification codes, cards, live tab state and installed extensions don’t transfer.
+
+## Development and agents
+
+Open Developer Tools with ⌥⌘I or the console with ⌥⌘J. For a separate automated session run
+
+```sh
+./browsy debug http://localhost:3000
+```
+
+Agent sessions run in the background and leave your keyboard focus alone. The first line on stdout is JSON containing `cdpURL`, `webSocketDebuggerUrl` and `pid`. Use the URL with a Chrome DevTools Protocol client or Playwright. Press Ctrl-C to stop the session. To watch the agent in a temporary window, add `--show --devtools`. See [the agent guide](docs/agents.md) for automation and unpacked extensions.
+
+**Use only test accounts in debug windows.** A debug session uses a temporary profile, a loopback listener and Chromium’s test key store. Other local software with the endpoint can control that browser. Normal launches have no Browsy debugging listener.
+
+## Verify and update
+
+| Command | What it does |
+| --- | --- |
+| `make build` | Assemble and locally sign the desktop app in `dist` and the non-activating agent helper in `.build`. |
+| `make test` | Run Rust and JavaScript unit tests. |
+| `make e2e` | Exercise the browser, agent CLI, native sidebar, imports, tracker blocking, extensions and restart in temporary profiles. |
+| `make verify` | Run the unit, end-to-end, signature and installation tests sequentially. |
+| `make verify-clean` | Rebuild committed source and run the local suite with empty Cargo and engine caches. |
+| `make live` | Test signed-out sites, the Rust Playground editor, native shortcuts, a Google extension sample and Playwright. Human checks are skipped. |
+| `make check-installed` | Open a local rendering check in the installed browser’s regular profile. |
+| `make bench` | Measure startup, page paint, tab clicks, scrolling, memory, idle CPU and restore using at most three tabs. [M1 Max measurements](docs/performance.md). |
+| `make compare` | Run the same four local sites in Browsy and Chrome, with optional ArcCore. [Method and options](docs/comparison.md). |
+| `make compare-compile` | Compare throughput, CPU and memory during 180 TypeScript edits in a worker. |
+| `make compare-speedometer` | Measure responsiveness, CPU and memory across the 20 default Speedometer 3.1 suites. |
+| `make compare-sites` | Compare fresh signed-out loads from Rust, React, GitHub and MDN. |
+| `make compare-project` | Keep those five sites open together, wait a minute and make 144 verified code edits. |
+| `make check-update` | Check the engine pin against GitHub’s latest stable release. |
+| `make update` | Download a newer engine when available, verify it, run the full suite and install the new build. |
+
+**Engine updates are manual.** Run `make check-update` regularly and `make update` when a newer release is available. Use `git pull --ff-only` and `make install` for Browsy source changes. This personal build is ad-hoc signed and has no Developer ID notarization. macOS may ask you to authorize Browsy’s own Keychain item again after a rebuild.
+
+See [the testing guide](docs/testing.md) for interactive import tests, live checks and coverage limits. See [the build guide](docs/build.md) for signing, packaging, storage and recovery.
+
+## License
+
+Browsy’s source code is available under the [Mozilla Public License 2.0](LICENSE). The browser engine, third-party libraries and site icons have their own licenses and terms. See [source and notices](NOTICE.md).

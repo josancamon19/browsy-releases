@@ -1,0 +1,188 @@
+"""Exercise release decisions with synthetic inputs and no signing credentials."""
+import importlib.util
+import os
+import plistlib
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("browsy_release", "scripts/release.py")
+release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release)
+
+
+class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+
+    def test_package_keeps_the_chromium_version_and_verifies_the_release_tag(self):
+        app = self.root / "Browsy.app"
+        plist = app / "Contents/Info.plist"
+        plist.parent.mkdir(parents=True)
+        (self.root / "Applications").symlink_to("/Applications")
+        chromium = {"CFBundleShortVersionString": "159.1.101.63", "CFBundleVersion": "201.63"}
+        plist.write_bytes(plistlib.dumps(chromium))
+        def info(*_):
+            return plistlib.loads(plist.read_bytes())
+        with patch.object(release, "check_app", side_effect=info), \
+                patch.object(release, "signature", return_value=("Signature=adhoc", {})), \
+                patch.object(release.subprocess, "run") as codesign, \
+                patch.dict(os.environ, BROWSY_VERSION="1.2.3"):
+            with self.assertRaises(SystemExit):
+                release.main("verify-content", "--local", self.root)
+            release.main("prepare", "--local", app)
+            self.assertEqual(info(), {**chromium, "BrowsyReleaseVersion": "1.2.3"})
+            self.assertEqual(codesign.call_count, 1)
+            self.assertEqual(codesign.call_args[0][0][-1], app)
+            release.main("verify-content", "--local", self.root)
+            for version in ["1.2.4", "v1.2.3", "1.02.3", "", "1.2.3\n"]:
+                os.environ["BROWSY_VERSION"] = version
+                with self.assertRaises(SystemExit):
+                    release.main("verify-content", "--local", self.root)
+            with self.assertRaises(SystemExit):
+                release.main("prepare", "--local", app)
+            os.environ["BROWSY_VERSION"] = "1.2.3"
+            with patch.object(release, "signature", return_value=("Authority=Developer ID", {})):
+                with self.assertRaises(SystemExit):
+                    release.main("prepare", "--local", app)
+
+    def test_missing_or_partial_credentials_fail_before_packaging(self):
+        for flags, values, error in [
+            (["--signed"], {}, "BROWSY_SIGN_IDENTITY"),
+            ([], {"BROWSY_NOTARY_PROFILE": "unused"}, "BROWSY_SIGN_IDENTITY"),
+            (["--notarized"], {"BROWSY_SIGN_IDENTITY": "a" * 40}, "BROWSY_NOTARY_PROFILE"),
+            (["--notarized"], {"BROWSY_SIGN_IDENTITY": "a" * 40, "BROWSY_NOTARY_PROFILE": "unused",
+                               "BROWSY_NOTARY_KEY_ID": "unused"}, "one notary credential source"),
+            (["--unknown"], {}, "Usage"),
+        ]:
+            with self.subTest(flags=flags, error=error):
+                result = subprocess.run(["scripts/package-release.sh", *flags], capture_output=True,
+                                        text=True, env={"PATH": os.environ["PATH"], **values})
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(error, result.stderr)
+                self.assertNotIn("unused", result.stderr)
+
+    def test_image_contains_only_app_and_applications_link(self):
+        (self.root / "Browsy.app").mkdir()
+        link = self.root / "Applications"
+        link.symlink_to("/Applications")
+        release.check_volume(self.root)
+        link.unlink()
+        link.symlink_to("/tmp")
+        with self.assertRaises(SystemExit):
+            release.check_volume(self.root)
+        link.unlink()
+        link.symlink_to("/Applications")
+        (self.root / "secret.p8").touch()
+        with self.assertRaises(SystemExit):
+            release.check_volume(self.root)
+
+    def test_bad_checksum_rejected_before_mount(self):
+        image = self.root / "Browsy-arm64.dmg"
+        image.write_bytes(b"changed")
+        Path(str(image) + ".sha256").write_text("0" * 64 + "  Browsy-arm64.dmg\n")
+        result = subprocess.run(["scripts/verify-release.sh", "--local", image],
+                                capture_output=True, text=True)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("checksum mismatch", result.stderr)
+
+    @patch.object(release.subprocess, "check_output", return_value=b"arm64")
+    def test_bundle_rejects_unexpected_code_credentials_and_links(self, _lipo):
+        app = self.root / "Browsy.app"
+        contents = app / "Contents"
+        resources = contents / "Resources"
+        magic = bytes.fromhex("cffaedfe")
+        for item in release.signing_order(app):
+            path = release.binary(item)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(magic)
+            path.chmod(0o755)
+        (contents / "_CodeSignature").mkdir()
+        (contents / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": release.APP_ID, "CFBundleExecutable": "Browsy",
+            "CFBundleDisplayName": "Browsy", "LSMinimumSystemVersion": "15.0",
+        }))
+        for directory, names in (("Browsy", release.EXTENSION_FILES),
+                                 ("sites", {"chatgpt.svg", "claude.ico", "github.svg"})):
+            (resources / directory).mkdir(parents=True)
+            for name in names:
+                (resources / directory / name).touch()
+        release.check_layout(app)
+        exe = release.binary(app)
+        exe.chmod(0o644)
+        with self.assertRaises(SystemExit):
+            release.check_layout(app)
+        exe.chmod(0o755)
+        _lipo.return_value = b"x86_64 arm64"
+        with self.assertRaises(SystemExit):
+            release.check_layout(app)
+        _lipo.return_value = b"arm64"
+        for name, data in (("extra", magic), ("signing.p12", b""), (".env", b""),
+                           ("Browsy/token.json", b"")):
+            with self.subTest(name=name):
+                path = resources / name
+                path.write_bytes(data)
+                with self.assertRaises(SystemExit):
+                    release.check_layout(app)
+                path.unlink()
+        (resources / "link").symlink_to("../../..")
+        with self.assertRaises(SystemExit):
+            release.check_layout(app)
+
+    def test_signing_seals_children_before_parents_and_keeps_entitlements_separate(self):
+        app = self.root / "Browsy.app"
+        commands = []
+
+        def record(args, check):
+            self.assertTrue(check)
+            commands.append(args)
+            if args[-1] == app:
+                plist = plistlib.loads(args[args.index("--entitlements") + 1].read_bytes())
+                self.assertEqual(release.APP_ENTITLEMENTS, plist)
+                self.assertFalse(any("keychain" in key or "cs." in key for key in plist))
+            else:
+                self.assertIn("--preserve-metadata=identifier,entitlements", args)
+
+        with patch.dict(os.environ, {"BROWSY_SIGN_IDENTITY": "a" * 40,
+                                     "BROWSY_SIGN_KEYCHAIN": "isolated.keychain-db"}), \
+                patch.object(release.subprocess, "run", record):
+            release.sign_app(app)
+        order = [args[-1] for args in commands]
+        self.assertEqual(app, order[-1])
+        self.assertEqual(len(order), len(set(order)))
+        self.assertTrue({"Brave Browser Helper (GPU).app", "Brave Browser Helper (Renderer).app",
+                         "chrome_crashpad_handler", "libaperitif.dylib"} <= {p.name for p in order})
+        self.assertTrue({"Sparkle.framework", "BraveSoftwareUpdate.bundle", "BraveUpdater.app"}
+                        .isdisjoint(p.name for p in order))
+        for i, args in enumerate(commands):
+            self.assertNotIn("--deep", args)
+            self.assertIn("--timestamp", args)
+            self.assertIn("isolated.keychain-db", args)
+            self.assertTrue(int(args[args.index("--options") + 1], 0) & 0x10000)
+            self.assertFalse(any(parent in order[:i] for parent in args[-1].parents))
+
+    def test_signed_mode_verifies_team_timestamp_and_hardened_runtime(self):
+        sample = "CodeDirectory v=20500 flags=0x10000(runtime)\nTeamIdentifier=A123456789\nTimestamp=now"
+        with patch.object(release.subprocess, "run") as verify:
+            self.assertEqual(release.verify_code(self.root, sample), "A123456789")
+            self.assertIn(release.DEVELOPER_ID, " ".join(map(str, verify.call_args[0][0])))
+            for invalid in ("Timestamp", "TeamIdentifier", "runtime"):
+                with self.assertRaises(SystemExit):
+                    release.verify_code(self.root, sample.replace(invalid, "missing"))
+            with self.assertRaises(SystemExit):
+                release.verify_code(self.root, sample.replace("Timestamp", "NoTimestamp"))
+            with self.assertRaises(SystemExit):
+                release.verify_code(self.root, sample, team="B123456789")
+
+    def test_allowlist_matches_the_packaged_extension(self):
+        names = {p.name for p in Path("extension").iterdir() if not p.name.startswith(".")}
+        names.update(f"icon{size}.png" for size in [16, 48, 128])
+        self.assertEqual(names, release.EXTENSION_FILES)
+
+
+if __name__ == "__main__":
+    unittest.main()

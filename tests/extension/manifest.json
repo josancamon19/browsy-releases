@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Browsy compatibility fixture",
+  "version": "1.0",
+  "action": {"default_title":"Local fixture"},
+  "background": {"service_worker":"worker.js"},
+  "permissions": ["storage","cookies","search"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "content_scripts": [{
+    "matches": ["http://127.0.0.1/*"],
+    "js": ["fixture.js"],
+    "run_at": "document_end"
+  }]
+}

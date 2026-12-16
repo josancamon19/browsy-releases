@@ -1,0 +1,106 @@
+// Read only the portable comparison report, never raw profiles or trace files.
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFile,writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {median} from '../tests/compare/results.mjs';
+
+const names={
+  Browsy:'Browsy',Chrome:'Chrome (installed)','Chrome additional':'Chrome (additional)',
+  'ArcCore (engine only)':'ArcCore (engine only)',
+};
+const labels={
+  firstReadyMs:'First page ready',startupCpuMs:'Setup CPU',singleMiB:'One tab memory',
+  activeMs:'Work duration',activeCpuMs:'Active CPU',activeMiB:'Active memory',activePeakMiB:'Peak active memory',
+  p95LagMs:'Action delay (p95)',paintMs:'First contentful paint',idleMiB:'Idle memory',
+  idleCpuMs:'Idle CPU time',idleCorePct:'Idle CPU share',finalMiB:'Memory after idle',
+  resumeMs:'Resumed work duration',resumeCpuMs:'Resumed CPU',resumeMiB:'Resumed memory',
+  resumeP95LagMs:'Resumed delay (p95)',finishedCpuMs:'Total CPU',
+  loadMs:'Load duration',loadCpuMs:'Load CPU',peakMiB:'Peak memory',settleCpuMs:'Settling CPU',
+  editCpuMs:'Editing CPU',editMs:'Editing duration',editMiB:'Editing memory',wholeCpuMs:'Total CPU',
+  ms:'Elapsed time',cpuMs:'CPU time',medianMiB:'Memory',compileMs:'Time per compilation',
+  p95FrameMs:'Frame interval (p95)',score:'Speedometer score',editorMs:'CodeMirror time',
+  largestMs:'Largest contentful paint',bytes:'HTML size',requests:'Request count',
+};
+const defaults={tabs:'activeMiB',project:'editMiB',compiler:'cpuMs',speedometer:'score',sites:'medianMiB'};
+
+function unit(key) {
+  if(key.endsWith('MiB'))return 'MiB';
+  if(key.endsWith('Ms') || key==='ms')return 'ms';
+  return {score:'points',idleCorePct:'%',bytes:'bytes',requests:'requests'}[key];
+}
+
+export function prepare({revision,chip,macOS,browsers,rounds,tests}) {
+  const version=/^\d{1,8}(?:\.\d{1,8}){1,4}$/;
+  assert.match(revision,/^[a-f0-9]{40}$/);
+  assert.match(chip,/^Apple [AM]\d{1,2}(?: Pro| Max| Ultra)?$/);
+  assert.match(macOS,version);
+  assert.ok(Number.isSafeInteger(rounds) && rounds>0 && tests.length,'Missing results');
+  const ids=browsers.map(b=>b.name);
+  assert.deepEqual(ids,Object.keys(names).filter((key,i)=>i<2 || ids.includes(key)),'Unexpected browser list');
+  const engines=browsers.map(({name,version:v})=>{
+    assert.match(v,version);
+    // The harness records CFBundleShortVersionString, not BrowsyReleaseVersion.
+    return {name:names[name],version:name==='Browsy'?'Engine '+v:v};
+  });
+  const newerChrome=ids[2]==='Chrome additional' &&
+    parseInt(engines[2].version,10)>parseInt(engines[1].version,10);
+
+  const jobs=[];
+  for(const {mode,columns,measurements,timestamp,idleSeconds,warm} of tests) {
+    assert.ok(Object.hasOwn(defaults,mode),'Unknown workload');
+    assert.equal(new Date(timestamp).toISOString(),timestamp,'Invalid timestamp');
+    assert.deepEqual(columns.slice(0,2),['browser','round']);
+    const keys=columns.slice(2);
+    assert.ok(keys.length && new Set(keys).size===keys.length &&
+      keys.every(k=>typeof k==='string' && Object.hasOwn(labels,k)),'Unexpected metric');
+    if(mode==='tabs')assert.ok(typeof warm==='boolean' && Number.isFinite(idleSeconds) && idleSeconds>0);
+    for(const [title,rows] of Object.entries(measurements)) {
+      assert.match(title,/^[\w .-]{1,80}$/);
+      const name=mode==='tabs'?title+' · '+(warm?'Restart':'Fresh')+' · '+idleSeconds+'s idle':title;
+      assert.ok(!jobs.some(j=>j.name===name),'Duplicate workload');
+      assert.ok(Array.isArray(rows) && rows.length===rounds*ids.length,'Missing trials');
+      // Trial order rotates by design. Display every series in round order.
+      const groups=ids.map(()=>[]);
+      for(const row of rows) {
+        assert.ok(Array.isArray(row) && row.length===columns.length,'Incomplete trial');
+        const [id,n,...values]=row,group=groups[ids.indexOf(id)];
+        assert.ok(group && Number.isSafeInteger(n) && n>0 && n<=rounds && !group[n-1],'Invalid or duplicate round');
+        assert.ok(values.every(v=>Number.isFinite(v) && v>=0 && v<=Number.MAX_SAFE_INTEGER),'Invalid measurement');
+        group[n-1]=values;
+      }
+      const metrics=keys.map((key,i)=>({
+        key,label:labels[key],unit:unit(key),
+        series:groups.map(group=>{
+          const values=group.map(row=>row[i]);
+          return {values,median:median(values),min:Math.min(...values),max:Math.max(...values)};
+        }),
+      }));
+      jobs.push({name,mode,timestamp,metrics,preferred:defaults[mode]});
+    }
+  }
+  assert.ok(jobs.length,'No workloads to display');
+  return {revision,chip,macOS,engines,rounds,jobs,comparator:newerChrome?1:0};
+}
+
+export async function viewer(report) {
+  const data=JSON.stringify(prepare(report)).replaceAll('<','\\u003c');
+  const html=await readFile(new URL('comparison-view.html',import.meta.url),'utf8');
+  const script=html.match(/<script>([\s\S]+?)<\/script>/)[1];
+  const hash=createHash('sha256').update(script).digest('base64');
+  return html.replace('@@HASH@@',hash).replace('@@REPORT@@',()=>data);
+}
+
+if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+  const [input,output,...extra]=process.argv.slice(2);
+  try {
+    if(!input || !output || extra.length || !/\.html$/i.test(output))
+      throw Error('Usage: node scripts/comparison-view.mjs comparison-trials.json output.html');
+    const html=await viewer(JSON.parse(await readFile(input,'utf8')));
+    await writeFile(output,html,{flag:'wx'});
+  } catch(error) {
+    console.error(error.code==='EEXIST'?'Choose a new HTML file.':error.message);
+    process.exitCode=1;
+  }
+}

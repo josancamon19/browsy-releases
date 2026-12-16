@@ -1,0 +1,43 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {"type": "block"},
+    "condition": {
+      "domainType": "thirdParty",
+      "excludedResourceTypes": ["main_frame"],
+      "requestDomains": [
+        "adnxs.com", "ads-twitter.com", "adsrvr.org", "advertising.com",
+        "analytics.google.com", "analytics.tiktok.com", "api.amplitude.com",
+        "api.mixpanel.com", "api.segment.io", "bat.bing.com", "cdn.segment.com",
+        "clarity.ms", "clicktale.net", "criteo.com", "criteo.net",
+        "demdex.net", "doubleclick.net", "everesttech.net", "fullstory.com",
+        "google-analytics.com", "googleadservices.com", "googlesyndication.com",
+        "googletagservices.com", "hotjar.com", "hotjar.io", "mouseflow.com",
+        "omtrdc.net", "outbrain.com", "pixel.quantserve.com", "px.ads.linkedin.com",
+        "quantcount.com", "rubiconproject.com", "scorecardresearch.com",
+        "snap.licdn.com", "taboola.com"
+      ]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": {"type": "block"},
+    "condition": {
+      "domainType": "thirdParty",
+      "urlFilter": "||connect.facebook.net/*/fbevents.js",
+      "resourceTypes": ["script"]
+    }
+  },
+  {
+    "id": 3,
+    "priority": 1,
+    "action": {"type": "block"},
+    "condition": {
+      "domainType": "thirdParty",
+      "urlFilter": "||facebook.com/tr^",
+      "excludedResourceTypes": ["main_frame"]
+    }
+  }
+]

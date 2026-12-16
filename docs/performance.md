@@ -1,0 +1,63 @@
+# Sidebar performance on Apple silicon
+
+The December 15, 2026 run compared two builds before and after the sidebar changes on an M1 Max running macOS 15.7.3. Both builds used the same arm64 engine, local pages, and signed-out background windows. Tests ran one browser at a time. These figures depend on other activity on the Mac and cover the sidebar only.
+
+| Median elapsed time | Before | After |
+| --- | ---: | ---: |
+| Click to selection highlight with a pending window update | 40.94 ms | 3.78 ms |
+| Click to selection highlight between updates | 9.10 ms | 3.82 ms |
+| Expand a folder containing 5,000 links | 29.97 ms | 9.78 ms |
+| Collapse the same folder | 15.35 ms | 7.69 ms |
+| Scroll by four rows and lay out controls | 1.04 ms | 0.15 ms |
+| Scroll by 30 rows and lay out controls | 5.78 ms | 0.52 ms |
+| Redraw the full sidebar in light mode | 7.34 ms | 4.64 ms |
+| Redraw the full sidebar in dark mode | 7.58 ms | 4.61 ms |
+
+## What changed
+
+A pending window notification used to hold up the highlight even after Chromium had changed tabs. A click now reads back Chromium’s selection before returning. Switching through the browser’s own controls also refreshes the sidebar when the engine attaches the new page.
+
+Rust now indexes the saved tree once per edit. AppKit asks for the visible links and a small margin on either side. It reuses controls that have just scrolled away, keeping a mouse press or drag attached to its original item. Moving or folding a saved item keeps the atomic save and rolls back the change if the write fails.
+
+## How to read the timings
+
+- For both builds, the timer started at the native button action and stopped when AppKit marked the selected row active. Each group included 20 switches between the local Start Page and Settings, split evenly by direction. One group posted a window update just before each click. Physical display latency is outside the measurement.
+- The folder timings include saving, reading the updated model and laying out AppKit controls. The comparison used five opens and five closes in a generated library. The scroll tests used 35 steps in each group. No websites opened for the saved links.
+- The redraw test captured the complete sidebar into an AppKit bitmap 31 times in each appearance. Both the light and dark PNGs matched the previous build byte for byte.
+
+## Resizing
+
+The same Mac ran the sidebar benchmark before and after the icon rendering change. AppKit can now reuse a system icon drawing at each display scale as the divider moves.
+
+| Full sidebar redraw, 20 samples per build | Median | 95th percentile |
+| --- | ---: | ---: |
+| Before | 4.95 ms | 5.36 ms |
+| After | 0.87 ms | 1.16 ms |
+
+The timer covers drawing into an AppKit bitmap. All 12 PNG comparisons matched across three sidebar widths, light and dark appearances, and 1× and 2× scales. In a separate layout run with 5,000 saved links, changing the height took a median 0.11 ms and moving the divider took 0.16 ms per step. These measurements exclude web page rendering and display refresh.
+
+Resize events also used to read every live tab in every visible window. On the same Mac, the native test issued 60 pairs of window and web view notifications in a two-window session with four tabs. The page remained still to isolate the notification cost. Before the change, that produced 120 checks of sidebar geometry and 240 tab reads. The new path checked the affected window 60 times and read zero tabs. A new window, attachment change or sidebar collapse still triggers a full update. Run `make ui-test` to repeat this check and the separate virtual window and divider tests.
+
+Run `make bench` to [measure the current build](build.md#reading-the-benchmarks). The built-in test checks both Chromium and the selected row at the end of each click. It reports native actions, rendering of a local code sample, startup, session restore, CPU, and memory separately.
+
+A window restored with its sidebar collapsed has no sidebar view yet. Resizing that window could still trigger full scans. The same 60-step test with a collapsed window and a second, expanded window recorded 182 geometry checks and 427 tab reads before the fix. After the fix it recorded 60 checks and no tab reads. The test then expands the first sidebar and checks its saved pages and selected tab. Counts can vary with independent window events.
+
+## Reclaiming memory after activity
+
+Two changes target rapid bursts of work in several tabs. Browsy keeps Chromium’s smaller cache of empty allocation spans by disabling `PartitionAllocAdjustSizeWhenInForeground` and `PartitionAllocLargeEmptySlotSpanRing` on macOS. It also sets V8’s `--gc-memory-reducer-start-delay-ms=12000`. This lets V8 consider reclaiming memory earlier. V8 still checks whether the page is busy and can make its usual second pass.
+
+These pilot results compare the same release candidate with and without both changes on the same M1 Max. Each column is the median of two runs, with the browser configurations tested in reverse order on the second pass. The [comparison workloads](comparison.md) check the rendered output and count the browser and its helpers. A 150-second setup preceded the restarted sessions.
+
+| Workload | Before | After |
+| --- | ---: | ---: |
+| Four tabs on restart, active | 424.0 MiB | 403.2 MiB |
+| Same tabs, first 15 seconds of idle | 470.5 MiB | 345.0 MiB |
+| Same tabs, last 45 seconds of a 90-second pause | 335.9 MiB | 341.3 MiB |
+| Same tabs, CPU from launch through resumed editing | 8.76 s | 8.44 s |
+| Five public coding sites, peak during page loads | 878.8 MiB | 790.3 MiB |
+| Same sites, CPU during page loads | 8.34 s | 8.81 s |
+| Same sites, CPU through the end of editing | 12.18 s | 11.96 s |
+| 180 TypeScript edits, elapsed | 4.07 s | 4.03 s |
+| Speedometer 3.1 score | 41.45 | 41.24 |
+
+The largest difference came just after activity stopped. By the end of the pause the memory readings were close. CPU increased during the public page loads and fell slightly across the whole task. Two runs are too few to draw conclusions about small differences. Background downloads, Safe Browsing updates, and other work on the Mac can affect the timings. Browser component updates remain enabled.

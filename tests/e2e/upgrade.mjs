@@ -1,0 +1,77 @@
+// With no argument, exercise recovery from stale bundled pages. An earlier
+// background build can also populate the profile for an actual upgrade.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {readFile,readdir,writeFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {join,resolve} from 'node:path';
+import {executable} from '../../scripts/agent.mjs';
+import {until} from '../../scripts/cdp.mjs';
+import {click,fixture,focus,home,log,visit,withProfile} from './session.mjs';
+
+function backgroundBinary(app) {
+  const bundle=resolve(app);
+  const info=join(bundle,'Contents/Info.plist');
+  assert.equal(execFileSync('plutil',['-extract','LSBackgroundOnly','raw',info],{encoding:'utf8'}).trim(),'true');
+  execFileSync('codesign',['--verify','--strict','--deep','-R=identifier "com.browsy.desktop.agent"',bundle]);
+  return join(bundle,'Contents/MacOS/Browsy');
+}
+
+const previous=process.argv[2]?backgroundBinary(process.argv[2]):executable;
+const resources=resolve(executable,'../../Resources/Browsy');
+let upgraded=false,returnedCookie=false;
+const server=createServer((req,res)=>{
+  res.setHeader('Content-Type','text/html');
+  res.setHeader('Cache-Control','no-store');
+  if (req.url==='/project') {
+    if (!upgraded) res.setHeader('Set-Cookie','project=fixture; Max-Age=900; Path=/; HttpOnly; SameSite=Lax');
+    else returnedCookie=req.headers.cookie==='project=fixture';
+  }
+  res.end('<!doctype html><title>Test project</title><main>Local project</main>');
+});
+await fixture(server,origin=>withProfile(async({directory,start,stop})=>{
+  const settings=home+'settings.html',project=origin+'/project';
+  const before=await start({binary:previous});
+  const tab=await before.page();
+  await visit(tab,settings,'document.querySelector("#trackers")?.disabled===false');
+  await focus(tab);
+  assert.ok(await tab.evaluate('document.querySelector("#trackers").checked'));
+  await click(tab,'#trackers');
+  await until(()=>tab.evaluate('!document.querySelector("#trackers").disabled && !document.querySelector("#trackers").checked'),'paused protection');
+  const paused=await tab.evaluate('chrome.declarativeNetRequest.getDynamicRules()');
+  assert.ok(paused.length>0);
+  await tab.evaluate('chrome.tabs.create({active:true,url:'+JSON.stringify(project)+'}).then(t=>t.id)');
+  const editor=await before.page(t=>t.url===project);
+  await until(()=>editor.evaluate('document.title==="Test project"'),'project page');
+  await editor.evaluate('localStorage.project="alpha"; sessionStorage.draft="unsaved"');
+  editor.close();
+  tab.close();
+  await stop();
+  const tools=join(directory,'Browsy Tools');
+  if (previous===executable) {
+    await writeFile(join(tools,'import.html'),'<title>Previous import page</title>');
+    await writeFile(join(tools,'import.js'),'// Previous import script');
+  }
+  upgraded=true;
+  const after=await start({binary:executable});
+  const restored=await after.page(t=>t.url===project);
+  await until(()=>restored.evaluate('document.title==="Test project"'),'restored project');
+  assert.ok(returnedCookie,'The server did not receive the persistent test cookie after restart');
+  assert.deepEqual(await restored.evaluate('[localStorage.project, sessionStorage.draft]'),['alpha','unsaved']);
+  assert.deepEqual((await after.pages()).map(t=>t.url).sort(),[settings,project].sort());
+  log('Updated a disposable session with both tabs, a draft, site storage and an HTTP-only cookie intact');
+  await restored.send('Page.close');
+  restored.close();
+  const options=await after.page(t=>t.url===settings);
+  await until(()=>options.evaluate('document.querySelector("#trackers")?.disabled===false'),'restored settings');
+  assert.equal(await options.evaluate('document.querySelector("#trackers").checked'),false);
+  const ordered=rules=>rules.sort((a,b)=>a.id-b.id);
+  assert.deepEqual(ordered(await options.evaluate('chrome.declarativeNetRequest.getDynamicRules()')),ordered(paused));
+  assert.equal(await options.evaluate('chrome.permissions.contains({permissions:["cookies"]})'),false);
+  for (const name of await readdir(resources)) {
+    if (!name.startsWith('.')) assert.ok((await readFile(join(tools,name))).equals(await readFile(join(resources,name))),name);
+  }
+  await visit(options,home+'import.html','!!document.querySelector("#filter") && !!document.querySelector("#choose")?.onclick');
+  log('Refreshed the bundled tools, loaded the current import page and preserved the protection and permission choices');
+  options.close();
+}));

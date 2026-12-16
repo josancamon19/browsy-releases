@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile, mkdtemp, rm, writeFile, mkdir, readdir} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
+
+test('the landing page has a single direct download and shows the actual release channel',async t=>{
+  const tmp=await mkdtemp(join(tmpdir(),'browsy-site-'));
+  t.after(()=>rm(tmp,{recursive:true,force:true}));
+  const dmg=join(tmp,'Browsy-arm64.dmg');
+  const file=Buffer.alloc(3456789,1);
+  const digest=createHash('sha256').update(file).digest('hex');
+  const checksum=digest+'  Browsy-arm64.dmg\n';
+  await writeFile(dmg,file);
+  await writeFile(dmg+'.sha256',checksum);
+  const render=(version,mode,dir)=>execFileSync('python3',['-I','scripts/render-site.py',dir,dmg,version,mode],
+    {stdio:'pipe',timeout:30000});
+  for(const channel of ['local','notarized']) {
+    const out=join(tmp,channel);await mkdir(out);
+    render('1.2.3',channel,out);
+    const html=await readFile(join(out,'index.html'),'utf8');
+    assert.match(html,/Browsy/);
+    assert.match(html,/1\.2\.3/);
+    assert.match(html,/3\.5 MB/);
+    assert.match(html,/Apple silicon/);
+    assert.match(html,/macOS 15/);
+    const url='https://github.com/josancamon19/browsy-releases/releases/download/v1.2.3/Browsy-arm64.dmg';
+    assert.equal(html.split('href="'+url+'"').length,2);
+    assert.match(html,/href="\/Browsy-arm64\.dmg\.sha256"/);
+    assert.equal(/not notarized/i.test(html),channel==='local');
+    assert.equal(/Privacy &amp; Security/.test(html),channel==='local');
+    assert.equal(/damage or malware/.test(html),channel==='local');
+    const guide=html.match(/<details>\s*<summary>How to install<\/summary>[\s\S]*?<\/details>/)?.[0];
+    assert.match(guide,/Quit JBrowse before opening Browsy/);
+    assert.match(guide,/moves your old profile if you don’t already have a Browsy profile/);
+    assert.match(guide,/Dock.*default browser/);
+    assert.match(guide,/JBrowse Encryption/);
+    assert.doesNotMatch(html.replace(guide,''),/JBrowse/);
+    assert.match(html,/replace your existing copy/);
+    assert.match(html,/Import Browser Data/);
+    assert.doesNotMatch(html,/<script|@@|https?:\/\/(?:www\.)?(?:gstatic|googleapis|googletagmanager)\./i);
+    assert.equal((await readFile(join(out,'Browsy-arm64.dmg.sha256'),'utf8')),checksum);
+    assert.deepEqual(await readFile(join(out,'Browsy-arm64.dmg')),file);
+    assert.deepEqual((await readdir(out)).sort(),['Browsy-arm64.dmg','Browsy-arm64.dmg.sha256','credits.html','index.html','licenses.txt','style.css']);
+    const notice=await readFile(join(out,'licenses.txt'),'utf8');
+    assert.match(notice,/Mozilla Public License/);
+    assert.match(notice,/brave\/brave-core\/tree\/v\d+\./);
+    assert.match(notice,/html5gum/);
+    assert.doesNotMatch(notice,/\/Users\/|\.env\b/);
+  }
+  const out=join(tmp,'bad');await mkdir(out);
+  assert.throws(()=>render('1.0.0<script>','local',out));
+  assert.throws(()=>render('1.0.0','test',out));
+  await writeFile(dmg,'modified');
+  assert.throws(()=>render('1.0.0','local',out));
+  assert.deepEqual(await readdir(out),[]);
+});
+
+test('Firebase serves only staged files with a revalidating download and strict privacy headers',async()=>{
+  const {hosting}=JSON.parse(await readFile('firebase.json','utf8'));
+  assert.equal(hosting.public,'.build/hosting');
+  const rules=source=>Object.fromEntries(hosting.headers.find(r=>r.source===source).headers.map(h=>[h.key,h.value]));
+  assert.match(rules('**')['Content-Security-Policy'],/default-src 'none'/);
+  assert.equal(rules('**')['Referrer-Policy'],'no-referrer');
+  assert.match(rules('**')['Cache-Control'],/no-cache/);
+  assert.ok(hosting.ignore.includes('**/*.dmg'));
+  assert.match(rules('/Browsy-arm64.dmg.sha256')['Content-Disposition'],/^attachment/);
+});

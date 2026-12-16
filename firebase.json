@@ -1,0 +1,25 @@
+{
+  "hosting": {
+    "public": ".build/hosting",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "**/*.dmg"],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          { "key": "Cache-Control", "value": "public, no-cache" },
+          { "key": "Content-Security-Policy", "value": "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" },
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "Referrer-Policy", "value": "no-referrer" },
+          { "key": "Permissions-Policy", "value": "camera=(), geolocation=(), microphone=()" }
+        ]
+      },
+      {
+        "source": "/Browsy-arm64.dmg.sha256",
+        "headers": [
+          { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
+          { "key": "Content-Disposition", "value": "attachment; filename=\"Browsy-arm64.dmg.sha256\"" }
+        ]
+      }
+    ]
+  }
+}

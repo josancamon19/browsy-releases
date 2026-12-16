@@ -1,0 +1,172 @@
+#!/bin/bash
+# Exercise the real installer without touching the user's Applications folder.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+scratch=$(mktemp -d "$PWD/.build/install-test.XXXXXXXX")
+holder=
+# macOS Bash can continue after a standalone [[ ... ]] even with -e.
+mismatch() { echo "Install assertion failed at line $1." >&2; exit 1; }
+stop_holder() {
+    if [[ -n "$holder" ]]; then
+        kill "$holder" 2>/dev/null || true
+        wait "$holder" 2>/dev/null || true
+        holder=
+    fi
+}
+trap 'stop_holder; rm -r "$scratch"' EXIT
+export HOME="$scratch"
+dest="$HOME/Applications/Browsy.app"
+installer="$PWD/dist/Install Browsy.command"
+# Capture desktop requests without handing any of them to Launch Services.
+mkdir "$scratch/shims"
+cat > "$scratch/shims/open" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$@" > "$HOME/open-arguments"
+exit 91
+EOF
+chmod 700 "$scratch/shims/open"
+launcher_status() { PATH="$scratch/shims:$PATH" ./browsy --status; }
+build_id() {
+    local hash
+    hash=$(codesign --display --verbose=4 --architecture arm64 "$1" 2>&1 | sed -n 's/^CDHash=//p')
+    [[ "$hash" =~ ^[0-9a-f]{10,}$ ]] || return 1
+    echo "${hash:0:10}"
+}
+release=$(plutil -extract release raw "${BROWSY_CANDIDATE:-engine.json}")
+printf '{"release":"%s","sha256":"bad"}\n' "$release" >"$scratch/invalid.json"
+if BROWSY_CANDIDATE="$scratch/invalid.json" ./scripts/engine.sh >"$scratch/engine" 2>&1; then
+    echo "Accepted a malformed engine pin" >&2
+    exit 1
+fi
+grep -q 'Invalid engine release or SHA-256' "$scratch/engine"
+if ./scripts/publish.sh "$scratch/unbuilt.app" "$scratch/unexpected.app" >"$scratch/path" 2>&1;then
+    echo 'Unexpected publish destination accepted' >&2
+    exit 1
+fi
+grep -q 'Unexpected application destination' "$scratch/path"
+echo '✓ Rejected an invalid engine pin and an unexpected install path before publishing'
+staged=$(build_id dist/Browsy.app)
+report=$(launcher_status)
+[[ "$report" == "No installed copy."* && "$report" == *"Staged build $staged"* ]] || mismatch "$LINENO"
+[[ -x "$installer" ]] || { echo 'Missing the Finder installer for the staged build' >&2; exit 1; }
+cmp scripts/install.sh "$installer"
+(cd "$HOME" && "$installer" >/dev/null)
+codesign --verify --strict --deep "$dest"
+report=$(launcher_status)
+[[ "$report" == *"executables match."* && "$report" == *"Installed build $staged"* && "$report" == *"Staged build $staged"* ]] || mismatch "$LINENO"
+echo '✓ Installed the staged build from a different working directory without launching the app'
+reject_option() {
+    local status=0
+    PATH="$scratch/shims:$PATH" ./browsy "$@" >"$scratch/flags.log" 2>&1 || status=$?
+    [[ "$status" == 2 && ! -e "$scratch/open-arguments" ]] || mismatch "$LINENO"
+    grep -Fq './browsy debug' "$scratch/flags.log" || mismatch "$LINENO"
+}
+url='http://localhost:3000/?q=--devtools'
+file='./a local page.html'
+reject_option --devtools
+reject_option --extension "$scratch"
+reject_option "$url" --show
+reject_option "$url" --args --agent
+reject_option "$file" -g "$url"
+status=0
+PATH="$scratch/shims:$PATH" ./browsy "$url" "$file" || status=$?
+[[ "$status" == 91 ]] || mismatch "$LINENO"
+printf '%s\n' -a "$dest" "$url" "$file" | cmp - "$scratch/open-arguments" || mismatch "$LINENO"
+rm "$scratch/open-arguments"
+echo '✓ Rejected flags before a desktop launch and preserved ordinary URLs and file paths'
+first=$(stat -f %i "$dest")
+./scripts/install.sh >/dev/null
+[[ "$(stat -f %i "$dest")" == "$first" ]] || mismatch "$LINENO"
+echo "✓ Installed and skipped an identical build"
+if BROWSY_SIGN_IDENTITY=invalid ./scripts/link.sh "$scratch/not-an-app" >"$scratch/signer.log" 2>&1; then
+    echo 'Accepted a malformed signing fingerprint' >&2
+    exit 1
+fi
+grep -q '40-character' "$scratch/signer.log"
+echo '✓ Refused a malformed signer before touching the bundle'
+if codesign -dv --verbose=3 "$dest" 2>&1 | grep -q '^Authority='; then
+    mkdir "$scratch/other"
+    candidate="$scratch/other/Browsy.app"
+    cp -cR "$dest" "$candidate"
+    codesign --force --sign - "$candidate" 2>"$scratch/other-sign.log"
+    if ./scripts/publish.sh "$candidate" "$dest" >"$scratch/identity.log" 2>&1; then
+        echo 'Lost the original signing identity' >&2
+        exit 1
+    fi
+    grep -q 'signing identity changed' "$scratch/identity.log"
+    echo '✓ Refused to replace a certificate-signed browser with an ad-hoc build'
+fi
+# Exercise a real executable mapping without starting a desktop browser.
+# Keep the engine version unchanged so only the build IDs distinguish them.
+program="$dest/Contents/MacOS/Browsy"
+xcrun clang -arch arm64 -x c -o "$scratch/standin" - <<'EOF'
+#include <unistd.h>
+int main(void) {
+    if (write(1, "ready\n", 6) != 6) return 1;
+    return sleep(60);
+}
+EOF
+mv "$scratch/standin" "$program"
+codesign --force --sign - "$dest" 2>"$scratch/sign.log"
+mkfifo "$scratch/ready"
+"$program" >"$scratch/ready" &
+holder=$!
+read -r ready <"$scratch/ready"
+[[ "$ready" == ready ]] || mismatch "$LINENO"
+[[ "$(launcher_status)" == *"installed app is in use."* ]] || mismatch "$LINENO"
+# Simulate the previous release still running without starting a browser.
+old="$scratch/Applications/JBrowse.app/Contents"
+mkdir -p "$old/MacOS"
+cp "$dest/Contents/Info.plist" "$old/Info.plist"
+plutil -replace CFBundleIdentifier -string com.jbrowse.desktop "$old/Info.plist"
+ln "$program" "$old/MacOS/JBrowse"
+[[ "$(launcher_status)" == *"Quit JBrowse before opening Browsy"* ]] || mismatch "$LINENO"
+echo '✓ Reported the previous release still running without touching its profile'
+# AppKit can also keep a read-only file descriptor for the same executable.
+exec 3<"$program"
+report=$(launcher_status)
+[[ "$report" == *"installed app is in use."* && "$report" == *"staged build differs."* ]] || mismatch "$LINENO"
+installed=$(build_id "$dest")
+[[ "$installed" != "$staged" && "$report" == *"Installed build $installed"* && "$report" == *"Staged build $staged"* ]] || mismatch "$LINENO"
+echo "✓ Distinguished two builds with the same engine version"
+printf '#!/bin/sh\nexit 2\n' > "$scratch/shims/codesign"
+chmod 700 "$scratch/shims/codesign"
+report=$(launcher_status)
+rm "$scratch/shims/codesign"
+[[ "$report" == *"Installed build unavailable"* && "$report" == *"staged build differs."* ]] || mismatch "$LINENO"
+echo "✓ Reported missing, matching and in-use outdated installs without opening the browser"
+if "$installer" >"$scratch/running.log" 2>&1; then echo "Updated an app in use" >&2; exit 1; fi
+grep -q 'Quit .* before replacing it' "$scratch/running.log"
+[[ "$(stat -f %i "$dest")" == "$first" ]] || mismatch "$LINENO"
+stop_holder
+[[ "$(launcher_status)" != *"Quit JBrowse before opening Browsy"* ]] || mismatch "$LINENO"
+# An open writer must still block an update, even alongside a reader.
+exec 4<>"$program"
+[[ "$(launcher_status)" == *"installed app is in use."* ]] || mismatch "$LINENO"
+exec 4>&-
+echo "✓ Recognized an executing app and a file open for writing"
+printf '#!/bin/sh\nexit 2\n' > "$scratch/shims/lsof"
+chmod 700 "$scratch/shims/lsof"
+if launcher_status >"$scratch/unavailable.log" 2>&1; then
+    echo "Reported app status without a working process check" >&2
+    exit 1
+fi
+grep -q 'Could not check' "$scratch/unavailable.log"
+rm "$scratch/shims/lsof"
+report=$(launcher_status)
+if [[ "$report" == *"installed app is in use."* || "$report" == *"quit Browsy"* ]]; then
+    echo "A read-only file handle was mistaken for a running browser" >&2
+    exit 1
+fi
+"$installer" >/dev/null
+exec 3<&-
+[[ "$(stat -f %i "$dest")" != "$first" ]] || mismatch "$LINENO"
+codesign --verify --strict --deep "$dest"
+echo "✓ Refused a running executable and updated the closed bundle with a read-only handle still open"
+mv "$dest" "$scratch/test.app"
+mkdir "$dest"
+touch "$dest/Keep"
+if ./scripts/install.sh >"$scratch/conflict.log" 2>&1; then echo "Replaced a different app" >&2; exit 1; fi
+grep -q 'Refusing to overwrite' "$scratch/conflict.log"
+[[ -f "$dest/Keep" ]] || mismatch "$LINENO"
+echo "✓ Preserved a different app at the same path"

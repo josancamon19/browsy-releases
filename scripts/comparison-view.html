@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@@HASH@@'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Browser comparison · Browsy</title>
+<style>
+:root{color-scheme:light dark;--page:#fff;--ink:#161618;--sub:#58585d;--line:#dcdce0;--track:#ededf0;--bar:#77777e}
+@media(prefers-color-scheme:dark){
+  :root{--page:#19191b;--ink:#f4f4f5;--sub:#bcbcc3;--line:#414145;--track:#36363c;--bar:#a2a2aa}
+}
+*{box-sizing:border-box}
+body{margin:auto;background:var(--page);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:880px;margin:auto;padding:clamp(24px,6vw,72px) clamp(17px,5vw,44px)}
+header,.tools{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header b{display:flex;align-items:center;gap:6px}
+h1,h2,p,ol,ul{margin:0;padding:0}
+h1{font-size:clamp(26px,5vw,38px);letter-spacing:-.045em;line-height:1.15;margin:28px 0 7px}
+h2{font-size:19px;letter-spacing:-.025em}
+small,footer,.muted{font-size:13px;color:var(--sub)}
+.filters{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:14px;margin:32px 0 24px}
+label{min-width:0;font-size:13px;font-weight:550}
+select,button{font:inherit;font-weight:450;color:var(--ink);background:var(--page);border-radius:9px;cursor:pointer}
+select{display:block;width:100%;height:40px;margin-top:6px;padding:0 9px;border:1px solid var(--bar);font-size:14px}
+button{border:none;padding:7px 10px;background:var(--track);white-space:nowrap;font-size:13px}
+button:hover{background:var(--line)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.summary{border-top:1px solid var(--line);padding:23px 0 18px}
+#difference{font-size:16px;margin-top:4px}
+#context{margin-top:4px}
+.tools{margin-top:8px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+li{list-style:none;min-width:0;overflow-wrap:anywhere}
+#chart>li{display:grid;align-items:center;grid-template-columns:1fr 1.5fr 1fr;gap:16px;padding:17px 0;border-bottom:1px solid var(--line)}
+.result{text-align:right}
+.result b{font-size:17px;letter-spacing:-.02em}
+small{display:block;margin-top:2px}
+.track,.fill{height:9px;border-radius:5px;background:var(--track)}
+.fill{background:var(--bar)}
+#chart>li:first-child .fill{background:var(--ink)}
+ol{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:12px;font-size:14px}
+#chart.compact ol{display:none}
+footer{margin-top:22px;line-height:1.65}
+@media(max-width:720px){
+  .filters{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:22px}
+  label:first-child{grid-column:1/-1}
+  #chart>li{grid-template-columns:1fr 1fr;gap:12px}
+  .track{grid-column:1/-1;grid-row:2}
+}
+@media(max-width:500px){
+  .filters{grid-template-columns:1fr;gap:10px}
+  select{margin-top:3px}
+  #chart>li{font-size:14px}
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <b><svg width="23" height="23" viewBox="0 0 64 64" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" transform="translate(7.75 0) skewX(-10)" d="M15 11H34C49 11 49 31 34 31H36C52 31 52 53 36 53H15ZM30 31H35"/></svg>Browsy</b>
+    <small id="run"></small>
+  </header>
+  <h1>Browser comparison</h1>
+  <p id="machine" class="muted"></p>
+  <div class="filters">
+    <label>Workload<select id="job"></select></label>
+    <label>Metric<select id="metric"></select></label>
+    <label>Compare Browsy with<select id="compare"></select></label>
+  </div>
+  <section class="summary" aria-live="polite" aria-atomic="true">
+    <h2 id="title"></h2>
+    <p id="difference"></p>
+    <p id="context" class="muted"></p>
+  </section>
+  <div class="tools">
+    <p id="legend" class="muted"></p>
+    <button id="toggle" aria-controls="chart" aria-expanded="false">Show rounds</button>
+  </div>
+  <ul id="chart" class="compact" aria-labelledby="title" role="list"></ul>
+  <footer>
+    <p id="method"></p>
+    <p id="source"></p>
+  </footer>
+  <noscript>Enable JavaScript to view the local measurements.</noscript>
+</main>
+<script type="application/json" id="report">@@REPORT@@</script>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const {engines,jobs,chip,macOS,revision,rounds,comparator}=JSON.parse(byId('report').textContent);
+const job=byId('job'),metric=byId('metric'),compare=byId('compare'),chart=byId('chart');
+const text=(id,value)=>byId(id).textContent=value;
+function add(parent,tag,value='',style=''){
+  const el=document.createElement(tag);
+  el.className=style;
+  el.textContent=value;
+  parent.append(el);
+  return el;
+}
+const number=new Intl.NumberFormat('en-US',{maximumFractionDigits:4});
+function draw(){
+  const task=jobs[job.selectedIndex];
+  const {key,label,unit,series}=task.metrics[metric.selectedIndex];
+  const format=n=>number.format(n)+(unit==='%'?'':' ')+unit;
+  const basis=compare.selectedIndex+1,base=series[basis].median,value=series[0].median;
+  const percent=base?Math.abs(value-base)/base*100:0;
+  const amount=base?(percent<0.1?'under 0.1':number.format(+percent.toFixed(1)))+'%':format(value);
+  const other=engines[basis].name;
+  text('title',label);
+  text('difference',value===base?'Browsy and '+other+' had the same median.':
+    'Browsy’s median was '+amount+(value<base?' lower than ':' higher than ')+other+'.');
+  text('context',key==='score'?'Higher scores indicate better responsiveness.':
+    unit==='MiB'?'Physical memory of the browser and its child processes.':
+    unit==='%'?'Idle CPU as a percentage of one logical core.':
+    /cpuMs$/i.test(key)?'CPU time across the browser and its child processes.':
+    key==='bytes'?'Decoded HTML size for the main document.':
+    key==='requests'?'Requests observed during the measurement window.':
+    task.mode==='sites' && key==='ms'?'Duration of the fixed observation window.':
+    key.startsWith('p95') || key==='resumeP95LagMs'?'95th percentile across actions or frames in each round.':
+    'Elapsed time in milliseconds.');
+  text('run',task.timestamp.slice(0,10)+' UTC');
+  text('legend',rounds===1?'One observed value per browser':'Bars show medians. Ranges show the lowest and highest rounds.');
+  chart.replaceChildren();
+  const max=Math.max(...series.map(s=>s.median));
+  engines.forEach((engine,i)=>{
+    const {median,min,max:high,values}=series[i],row=add(chart,'li');
+    const name=add(row,'div');
+    add(name,'b',engine.name);
+    add(name,'small',engine.version);
+    const track=add(row,'div','','track');
+    track.setAttribute('aria-hidden','true');
+    add(track,'div','','fill').style.width=(max?100*median/max:0)+'%';
+    const result=add(row,'div','','result');
+    add(result,'b',format(median));
+    if(rounds>1)add(result,'small',number.format(min)+' – '+format(high));
+    const list=add(row,'ol');
+    list.setAttribute('aria-label',engine.name+' by round');
+    values.forEach((v,n)=>{
+      const cell=add(list,'li');
+      add(cell,'small','Round '+(n+1));
+      cell.append(format(v));
+    });
+  });
+}
+function choose(){
+  const {metrics,preferred}=jobs[job.selectedIndex];
+  const previous=metric.value;
+  metric.replaceChildren(...metrics.map(m=>new Option(m.label,m.key)));
+  const selected=[previous,preferred].find(id=>metrics.some(m=>m.key===id));
+  metric.value=selected || metrics[0].key;
+  draw();
+}
+text('machine',chip+' · macOS '+macOS+' · '+rounds+(rounds===1?' round':' rounds')+' per browser');
+text('source','Browsy revision '+revision.slice(0,10)+' · Medians calculated from the exported rounds.');
+text('method','Signed out and rendered offscreen.'+(engines.some(e=>e.name.startsWith('ArcCore'))?
+  ' ArcCore measures the engine alone. These results do not cover the full Arc desktop app.':''));
+job.replaceChildren(...jobs.map(j=>new Option(j.name)));
+compare.replaceChildren(...engines.slice(1).map(e=>new Option(e.name)));
+compare.selectedIndex=comparator;
+compare.disabled=engines.length===2;
+job.onchange=choose;
+metric.onchange=compare.onchange=draw;
+byId('toggle').onclick=event=>{
+  const expanded=!chart.classList.toggle('compact');
+  event.target.setAttribute('aria-expanded',String(expanded));
+  text('toggle',expanded?'Hide rounds':'Show rounds');
+};
+choose();
+</script>
+</body>
+</html>

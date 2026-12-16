@@ -1,0 +1,33 @@
+:root {
+  color-scheme: light dark;
+  --canvas: light-dark(#fafafa,#1b1b1d);
+  --foreground: light-dark(#202123,#f3f3f4);
+  --secondary: light-dark(#626469,#b4b5ba);
+  --line: light-dark(#dcdde1,#404044);
+  --field: light-dark(#fff,#29292c);
+  --hover: light-dark(#eeeef1,#353539);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
+  background: var(--canvas);
+  color: var(--foreground);
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: inherit; }
+button, input { font: inherit; color: inherit; }
+button, a { -webkit-user-select: none; cursor: pointer; }
+button { border: 0; padding: 0; background: none; }
+a { color: inherit; }
+button:disabled { cursor: default; opacity: .42; }
+:focus-visible { outline: 2px solid var(--secondary); outline-offset: 3px; }
+svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mark { display: block; filter: brightness(.14); }
+@media (max-width: 300px) {
+  main > header { gap: 8px; }
+  header img { width: 24px; height: 24px; }
+  header h1 { font-size: 20px; }
+}
+@media (max-width: 144px) {
+  body main { width: calc(100% - 12px); font-size: 13px; }
+  main > header { flex-direction: column; align-items: flex-start; }
+  header h1 { font-size: 16px; line-height: 1.25; }
+}
+@media (prefers-color-scheme: dark) { .mark { filter: none; } }

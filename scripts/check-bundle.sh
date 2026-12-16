@@ -1,0 +1,54 @@
+#!/bin/bash
+# Inspect the staged release without opening either app or a browser profile.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=$(cargo metadata --format-version 1 --locked --offline --no-deps |
+    python3 -I -c 'import json, sys; print(json.load(sys.stdin)["packages"][0]["version"])')
+
+fail() { echo "$*" >&2; exit 1; }
+check_value() {
+    local actual
+    actual=$(plutil -extract "$2" raw -expect "${4:-string}" "$1") || fail "Missing or invalid $2 in $1."
+    [[ "$actual" == "$3" ]] || fail "$1 has $2 set to '$actual', expected '$3'."
+}
+check_bundle() {
+    local bundle="$1/Contents" plist="$1/Contents/Info.plist"
+    local tools="$bundle/Resources/Browsy"
+    check_value "$plist" CFBundleIdentifier "$2"
+    check_value "$plist" CFBundleName "$3"
+    check_value "$plist" CFBundleDisplayName "$3"
+    check_value "$plist" CFBundleExecutable Browsy
+    check_value "$plist" CrProductDirName Browsy
+    check_value "$plist" CFBundleIconFile Browsy.icns
+    check_value "$plist" LSMinimumSystemVersion 15.0
+    check_value "$plist" BrowsyReleaseVersion "$version"
+    check_value "$tools/manifest.json" version "$version"
+    local engine="$bundle/Frameworks/Brave Browser Framework.framework"
+    [[ ! -e "$engine/Helpers/BraveUpdater.app" && ! -e "$engine/Frameworks/Sparkle.framework" ]] ||
+        fail "Unexpected vendor updater in $1."
+    [[ -x "$bundle/MacOS/Browsy" ]] || fail "Missing executable in $1."
+    [[ -s "$bundle/Resources/Browsy.icns" ]] || fail "Missing app icon in $1."
+    check_value "$tools/manifest.json" name Browsy
+    local strings="$bundle/Resources/en.lproj/InfoPlist.strings"
+    [[ "$(plutil -extract NSCameraUsageDescription raw "$strings")" == *Browsy* ]] ||
+        fail "Unexpected permission prompt label in $1."
+    cmp extension/manifest.json "$tools/manifest.json"
+    cmp extension/mark.svg "$tools/mark.svg"
+    for size in 16 48 128; do
+        [[ -s "$tools/icon$size.png" ]] || fail "Missing extension icon at size $size in $1."
+    done
+}
+
+check_bundle dist/Browsy.app com.browsy.desktop Browsy
+agent=".build/Browsy Agent.app"
+check_bundle "$agent" com.browsy.desktop.agent "Browsy Agent"
+check_value "$agent/Contents/Info.plist" LSBackgroundOnly true bool
+for key in CFBundleDocumentTypes CFBundleURLTypes NSUserActivityTypes; do
+    if plutil -type "$key" "$agent/Contents/Info.plist" >/dev/null 2>&1; then
+        fail "The background helper must not register $key."
+    fi
+done
+[[ -x ./browsy ]] || fail "Missing executable ./browsy launcher."
+[[ -x "dist/Install Browsy.command" ]] || fail "Missing executable Browsy installer."
+cmp scripts/install.sh "dist/Install Browsy.command"
+echo '✓ Verified Browsy, its icons, extension, launcher, installer and background-only helper'

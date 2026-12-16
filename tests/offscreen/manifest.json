@@ -1,0 +1,7 @@
+{
+  "name": "Browsy picker fixture",
+  "version": "1.0",
+  "manifest_version": 3,
+  "permissions": ["offscreen"],
+  "background": {"service_worker": "worker.js"}
+}

@@ -1,0 +1,83 @@
+#!/bin/bash
+set -euo pipefail
+# Resolve this checkout without changing the development project's working
+# directory. Relative extension (and file) paths belong to the caller.
+launcher=$(realpath "$0")
+root=$(dirname "$launcher")
+app="$root/dist/Browsy.app"
+installed="$HOME/Applications/Browsy.app"
+binary="Contents/MacOS/Browsy"
+ensure_build() { if [[ ! -x "$app/Contents/MacOS/Browsy" ]]; then make -C "$root" build >&2; fi; }
+case "${1:-}" in
+    debug|--agent)
+        shift
+        if [[ ! -x "$root/.build/Browsy Agent.app/Contents/MacOS/Browsy" ]]; then
+            make -C "$root" build >&2
+        else
+            ensure_build
+        fi
+        exec node "$root/scripts/agent.mjs" "$@"
+        ;;
+    --status)
+        # Read only the app files. Never build, launch or open a profile here.
+        source "$root/scripts/app-status.sh"
+        browsy_build_id() {
+            local hash
+            hash=$(codesign --display --verbose=4 --architecture arm64 "$1" 2>&1 |
+                awk -F= '/^CDHash=[0-9a-f]+$/ && length($2)>=10 {print substr($2,1,10)}') || hash=
+            echo "${hash:-unavailable}"
+        }
+        if [[ -x "$installed/$binary" ]]; then
+            echo "Desktop launches use $installed"
+            echo "Installed build $(browsy_build_id "$installed")"
+            state=$(browsy_executable_status "$installed/$binary")
+            if [[ "$state" == busy ]]; then
+                echo 'The installed app is in use.'
+            fi
+            if [[ -x "$app/$binary" ]]; then
+                echo "Staged build $(browsy_build_id "$app")"
+                if cmp -s "$installed/$binary" "$app/$binary"; then
+                    echo 'The installed and staged executables match.'
+                elif [[ "$state" == busy ]]; then
+                    echo 'The staged build differs. To install it, quit Browsy and open dist/Install Browsy.command.'
+                else
+                    echo 'The staged build differs. To install it, open dist/Install Browsy.command.'
+                fi
+            else
+                echo 'No staged build in this checkout.'
+            fi
+        elif [[ -x "$app/$binary" ]]; then
+            echo "No installed copy. Desktop launches use $app"
+            echo "Staged build $(browsy_build_id "$app")"
+        else
+            echo 'Browsy has not been built or installed.'
+        fi
+        previous="$HOME/Applications/JBrowse.app/Contents"
+        if [[ -x "$previous/MacOS/JBrowse" ]] &&
+           [[ "$(plutil -extract CFBundleIdentifier raw "$previous/Info.plist" 2>/dev/null)" == com.jbrowse.desktop ]]; then
+            state=$(browsy_executable_status "$previous/MacOS/JBrowse")
+            if [[ "$state" == busy ]]; then
+                echo 'Quit JBrowse before opening Browsy for the first time.'
+            fi
+        fi
+        ;;
+    --help|-h)
+        printf '%s\n' 'Usage: ./browsy [URL or FILE]...' '       ./browsy --status' '       ./browsy debug [URL] [--show] [--devtools] [--extension DIRECTORY]' 'Debug sessions run in the background. Use --show for a visible temporary window.'
+        ;;
+    *)
+        # Never pass agent flags or macOS open options to the everyday app.
+        for arg in "$@"; do
+            if [[ "$arg" == -* ]]; then
+                echo 'Desktop launches accept URLs and files only. Use ./browsy debug for agent options.' >&2
+                exit 2
+            fi
+        done
+        if [[ -x "$installed/$binary" ]]; then
+            app="$installed"
+        else
+            ensure_build
+        fi
+        if [[ $# == 0 ]]; then exec open "$app"; fi
+        exec open -a "$app" "$@"
+        ;;
+esac

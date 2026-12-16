@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Local editor</title>
+<style>
+  body {display:grid;grid-template-columns:1fr 1fr;gap:10px;font:14px system-ui}
+  textarea {height:110px}
+  pre {overflow:auto;max-height:320px}
+</style>
+<textarea aria-label="Program"></textarea><button id="run">Run</button>
+<output id="answer"></output><output id="log"></output>
+<canvas width="128" height="64"></canvas>
+<pre></pre>
+<script type="module" src="/editor.js"></script>

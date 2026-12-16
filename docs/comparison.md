@@ -1,0 +1,106 @@
+# Comparing Browsy with Chrome and ArcCore
+
+## Run on an Apple silicon Mac
+
+Close heavy applications if convenient. The test only starts one browser at a time, uses a fresh temporary home and profile for each trial, and leaves everyday windows alone. Allow about a minute per browser per round for the default run and about 5 minutes 20 seconds for the restart example below. All configurations use offscreen windows, an ephemeral loopback debugging port with no client attached, and GPU rendering. The harness checks the Google app signature and stops on elevated memory pressure.
+
+```sh
+make compare
+BROWSY_COMPARE_ARC=1 BROWSY_COMPARE_CHROME=stable BROWSY_COMPARE_WARM=1 BROWSY_COMPARE_IDLE_SECONDS=120 make compare
+```
+
+- The default pair uses the current Browsy source and `/Applications/Google Chrome.app`.
+- `BROWSY_COMPARE_CHROME=stable` adds the latest signed Google Chrome stable download in a temporary directory. It does not install an update. Pass a path to a signed Chrome app instead to repeat tests on a specific version.
+- `BROWSY_COMPARE_ARC=1` adds the installed Arc app’s signed **ArcCore engine** in a separate, background-only test host. The host loads the same pages into native web views and changes which view is visible. It has no Arc account, sidebar, sync or Swift desktop interface. This measures the engine only. It cannot establish resource use for the full Arc application.
+- `BROWSY_COMPARE_WARM=1` waits 150 seconds after serving one setup page on a new profile, exits, and measures the next launch of the same profile. The wait gives first-run component updates time to finish. Updates can still run later. The harness monitors memory pressure during preparation and excludes that launch from the CPU and memory results. Browsy restores the previous tab. All browsers take the same redirect on the second launch. Both fresh and restarted trials allow 20 seconds after the first measured page is ready before starting work. Neither mode clears the operating system’s file cache.
+- `BROWSY_COMPARE_IDLE_SECONDS=120` keeps all four tabs open for two minutes after the actions, so late memory reclamation and background CPU appear in the samples. The default is 15 seconds.
+- `BROWSY_COMPARE_ROUNDS` controls the number of rounds. Four is the default with two or four browsers, six with three. Use full multiples for balanced ordering. A single round is useful for checking the setup.
+
+Results go in `.build/comparisons/run.*`. Each folder includes the revision, machine and browser versions, per-trial measurements and medians. Do not mix fresh and restarted profiles in one median.
+
+For the four-tab test, open `memory.svg` in the results folder. The chart starts at the first action in each trial and ends at the shortest shared duration. Every half second it takes the closest footprint sample from each run and plots the median for that browser. Longer tests use wider intervals to keep the chart readable. Shading begins when every run has reached the idle interval.
+
+## What runs
+
+Four local sites serve the same JavaScript, styles, fonts and generated data. The first run fetches pinned npm archives, checks their SHA-512 hashes and extracts the specific assets. The test never opens an inbox or submits a login. The engines can still use the network for their own initialization.
+
+| Page | Operation |
+| --- | --- |
+| Inbox | Filter 480 messages and select 48 results |
+| FullCalendar | Navigate and switch views 24 times across 365 events |
+| Chat | Render 96 Markdown updates after 80 existing messages |
+| CodeMirror | Edit and scroll 144 times in 1,600 lines of JavaScript |
+
+The pages validate the output of every action. A trial rejects wrong hashes, a missing first contentful paint, a viewport other than 1,195 × 859 CSS pixels at 1×, an unsuccessful WebGL 2 hardware check or incorrect tab visibility. The first three tabs remain open in the background when the last tab is active. The local test builds allow the fixture to open its next tab without a click. The ordinary Browsy app and agent keep their popup policy.
+
+A restored window may still be resizing at first paint. The runner records that paint and the initial size (`firstViewport`), then allows up to a second for the page to hold the required dimensions for two animation frames. It saves the settled size (`viewport`) before work begins. Each page checks its size before and during work and again after idle.
+
+After the idle measurement, all four original documents have to respond. One timer per tab runs this check without polling during idle. The three hidden pages verify their full text, including a separate check for the inbox search and selected row. The editor checks all 144 unsaved edits, makes 144 more edits on different lines, then verifies all 288. A missing or discarded page, an unexpected change in visibility, or a check that starts during the idle measurement invalidates the run.
+
+After the last sample, Browsy checks that its native sidebar is attached and showing four live rows in the expected order. The tab IDs, URLs, titles and current editor selection must match the browser. No refresh is requested for this check.
+
+## How to read the numbers
+
+- **Setup CPU** includes launch, the first page and 20 seconds for background initialization. **Work CPU** counts user and kernel CPU seconds from the first action through completion of all four tasks. Work includes opening three new tabs. Less CPU time for equivalent output and comparable elapsed time means less processor work.
+- **Work memory** is the median of samples collected during the actions. **Peak** is the largest observed value. **Idle memory** is the median over the requested interval (15 seconds by default) starting 1.5 seconds after the last action. **Idle CPU** is the percentage of one logical core over that interval. The summary takes the median of the individual trial values for each browser.
+- **Resume** covers just the second pass in the same editor with all four tabs loaded. The memory chart ends before the retention checks and this pass. In the JSON, `totalCpuMs` runs from launch through the idle measurement and `finishedCpuMs` also includes the checks and resumed editing.
+- **p95 delay** measures from a scheduled action to completion of its synchronous page update. It includes waiting for the next animation frame. It cannot measure physical display latency.
+- The sampler reads macOS physical footprint for the launched process and its live descendants about every 400 ms and at phase changes. It adds cumulative CPU for exited children reaped by a parent. It excludes the test server, sampler, unrelated browser sessions, independent system services and processes that detach from the tree. Short peaks between samples can be missed.
+- Setup checks memory pressure once a second until the workload sampler takes over. The process breakdown groups GPU and utility processes together because they can share an executable. Exited children contribute only to the whole-tree CPU total.
+
+Expect variation from other work, component updates, thermal state and the page mix. A tied or mixed result on these tasks is insufficient evidence for a general performance advantage. For tab selection, folder scrolling and resize timings, see [Browsy’s native measurements](performance.md).
+
+## Public websites
+
+`make compare-sites` opens public coding pages, one at a time. It uses a fresh signed-out profile and the same browser selection and round options. It does not submit forms, use existing cookies or visit anyone’s account. The sites are [Rust’s Vec documentation](https://doc.rust-lang.org/1.86.0/std/vec/struct.Vec.html), [React Learn](https://react.dev/learn), [a pinned Rust source file on GitHub](https://github.com/rust-lang/rust/blob/1.86.0/library/std/src/lib.rs), [Rust Playground](https://play.rust-lang.org/) and [MDN’s Array.map reference](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map).
+
+The browser waits on a local page for 20 seconds, navigates to the public URL and records the next ten seconds of CPU and memory. All engines run startup tracing for this test. The runner verifies the exact address, HTTP 200 response, HTML size, first contentful paint and a largest contentful paint candidate for that navigation. Rust Playground also requires two distinct application scripts to download successfully. A document size change above 1% between trials stops the comparison. The temporary trace is deleted with its profile. Only timings, counts and sizes appear in saved results.
+
+Network latency, changing subresources and tracing overhead affect this test. The page checks cannot establish that all subresources are identical. Compare each site separately. These are page loads, with no typing or signed-in interactions.
+
+### Coding with reference tabs open
+
+`make compare-project` opens the same five public pages in order, in separate foreground tabs ten seconds apart. The sixth working tab holds the local CodeMirror editor. A small loopback controller tab stays open throughout the trial. Allow about 2 minutes 40 seconds per browser per round.
+
+All browsers use the same staging pages, dimensions and ten-second navigation intervals. The test builds let the controller open a tab without a click. ArcCore's host opens each tab on the same signal. Checks cover the HTTP response, scripts where applicable, paint and size of **each** document. The final sample has to contain the original renderer of every public page. This catches a terminated renderer but cannot guarantee a shared renderer kept every document unchanged. Process IDs and raw traces stay out of saved results.
+
+- **Load CPU and peak memory** cover opening the first site through the editor’s first paint and ready signal. The 80-second startup trace covers this phase.
+- **Settling CPU** covers the next 20 seconds. Tracing finishes during this pause, and loaded pages can continue processing background work.
+- **Idle memory and CPU** cover the following 60 seconds.
+- **Edit CPU, memory and delay** cover 144 edits and scrolls in CodeMirror. The editor must still be visible at the same size and its output must match the reference digest.
+- **Total CPU** includes all four phases. It excludes initial browser startup and the first 20 seconds on the controller page.
+
+The runner rejects sample gaps above two seconds and checks the elapsed time of fixed phases. All results use the same round ordering and process-tree accounting as the four-tab test.
+
+## Sustained TypeScript work
+
+`make compare-compile` loads TypeScript 5.9.3 in one web worker. The first four calls warm the compiler. Each of the next 180 calls transpiles a generated module with 260 generic functions, emits JavaScript and creates a source map. Every group of 36 edits must match the reference SHA-256 digest. The page updates its counter every six edits, for exactly 30 updates at every refresh rate. A separate animation callback records frame intervals without changing the page. This measures transpilation and emission with `transpileModule`. It excludes project-wide type checking.
+
+Compare elapsed time and CPU together. A configuration that uses fewer CPU seconds while taking much longer to finish can still make an editor feel slower. The test also records whole-tree footprint every 250 ms, median time per transpilation and the 95th percentile interval between animation frames in the page. Each trial starts fresh, uses the same 20-second settling period and runs without startup tracing.
+
+## Application responsiveness
+
+`make compare-speedometer` runs the [Speedometer 3.1 release](https://github.com/WebKit/Speedometer/tree/1386415be8fef2f6b6bbdbe1828872471c5d802a) on a local server. The first run downloads a 12 MiB archive and verifies its SHA-256 checksum. A small script on the entry page clicks Start after the same 20-second settling period and reads the summary when the run finishes. The work on the page uses Speedometer’s original app code, tests and timing functions.
+
+Each trial uses a new profile, the default 20 suites and ten iterations. The harness checks all 580 steps and recalculates each iteration’s score from the suite timings. It samples process-tree memory and CPU from Start to the summary, including test setup between iterations. The reported CodeMirror time is the median for Speedometer’s editor suite, separate from the four-tab test.
+
+Higher scores mean better responsiveness. Lower CPU seconds and MiB mean less resource use. Compare scores within this setup. Offscreen rendering, a low process priority and the sampler can affect the result compared with an interactive [BrowserBench run](https://browserbench.org/Speedometer3.1/).
+
+## Recheck the results offline
+
+Use the run directory printed by `make compare`. This example works with just the installed Chrome.
+
+```sh
+node scripts/comparison-report.mjs --subset --output .build/report .build/comparisons/run.EXAMPLE
+node scripts/comparison-view.mjs .build/report/comparison-trials.json .build/report/comparison.html
+```
+
+Open `comparison.html` locally to compare memory, CPU, timing and scores. Change the workload and metric or choose **Show rounds** to see the individual values. The viewer embeds the results in one offline file. It selects the newer Chrome version for the initial comparison. The Browsy version next to the graph is its Chromium framework version.
+
+For the full comparison, omit `--subset` and pass the six run directories in a single command. Use one checkout, the same four browser versions and four rounds for every test. Run fresh tabs with a 15-second idle, restarted tabs with 120 seconds, public sites, the open project, TypeScript and Speedometer. Use a new output folder.
+
+The script checks the browser order, workloads, phase boundaries and resource counters, recomputes the medians, and compares each four-tab chart with the original samples. It writes a compact `comparison-trials.json` with one row per trial and a `comparison-memory.svg` for the long restart test. Local file paths and raw samples stay in the run directories. Evidence checked only during the live test, such as renderers staying open and individual Speedometer iterations, cannot be reconstructed from the summary.
+
+Four-tab configurations and trials save the requested durations in milliseconds as `preparationMs` and `settle`. Restart trials also record the actual wait after serving the setup page in `preparation.elapsedMs` and the total time since that launch in `preparation.ms`. The report gives the requested durations as `preparationSeconds` and `settleSeconds`. It prints and saves `initialViewportMismatches`, the number of pages across all browsers and rounds that initially differed from the target size. A mismatched or missing settled size fails verification.
+
+Older runs without a recorded settled size require an exact match at the initial check. Use `--subset` to recheck an older restart run with the original 20-second preparation. The report labels that duration separately.

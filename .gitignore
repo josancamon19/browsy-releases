@@ -1,0 +1,33 @@
+# Local build output and browser runtimes
+.work/
+.build/
+.firebase/
+gha-creds-*.json
+*.p8
+*.keychain-db
+__pycache__/
+dist/
+node_modules/
+*.app/
+*.dmg
+*.zip
+.DS_Store
+*.xcuserstate
+xcuserdata/
+
+# Profiles, local exports, test traces and machine-specific information
+Profiles/
+User Data/
+*.sqlite*
+*.log
+*.har
+*.jsonl
+*.csv
+*ookies*.json
+*ookies*.txt
+*.pem
+*.key
+*.p12
+*.pfx
+.env*
+/target/

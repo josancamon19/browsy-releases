@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>New Tab</title>
+  <link rel="icon" href="icon48.png">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="newtab.css">
+  <script type="module" src="newtab.js"></script>
+</head>
+<body>
+  <main>
+    <img class="mark" src="mark.svg" alt="Browsy" width="56" height="56">
+    <form role="search" autocomplete="off">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+      <input name="query" type="text" aria-label="Search Google or enter address" placeholder="Search Google or enter address" autocomplete="off" spellcheck="false">
+      <button aria-label="Go" type="submit" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+      </button>
+    </form>
+  </main>
+  <nav aria-label="Browser tools">
+    <a href="https://chromewebstore.google.com/">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H4v6a2.7 2.7 0 1 1 0 5v4h6a2.7 2.7 0 1 1 5 0h4v-6a2.7 2.7 0 1 0 0-5V5h-6a2.7 2.7 0 1 0-5 0Z"/></svg>
+      Web Store
+    </a>
+    <a href="import.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+      Import
+    </a>
+  </nav>
+</body>
+</html>
