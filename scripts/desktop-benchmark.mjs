@@ -64,7 +64,7 @@ function version(app,key='CFBundleShortVersionString') {
 
 // AppKit queries only the three known bundle IDs. No System Events, simulated
 // input, browser scripting, inspection of tabs or remote debugging services.
-function running(quitPid=0) {
+function running(quitPid=0,checkExecutable=false) {
   const script=[
     "ObjC.import('AppKit')",
     "function run(args) {",
@@ -76,7 +76,9 @@ function running(quitPid=0) {
     "      const app=list.objectAtIndex(i);",
     "      if (app.isTerminated) continue;",
     "      const pid=app.processIdentifier;",
-    "      found.push({id,pid,active:app.isActive,path:ObjC.unwrap(app.bundleURL.path)});",
+    "      const item={id,pid,active:app.isActive,path:ObjC.unwrap(app.bundleURL.path)};",
+    checkExecutable?"      item.executable=ObjC.unwrap(app.executableURL.path);":"",
+    "      found.push(item);",
     "      if (pid===quit) app.terminate;",
     "    }",
     "  }",
@@ -85,14 +87,26 @@ function running(quitPid=0) {
   ].join('\n');
   return JSON.parse(run('osascript',['-l','JavaScript','-e',script,String(quitPid),...Object.values(bundles)]));
 }
-async function foreground(name,path) {
-  const list=running();
+export async function verifyForeground(name,path,list,canonical=realpath) {
   assert.ok(list.length===1 && list[0].id===bundles[name] && list[0].active===true,
     'Expected only '+name+' running and active');
-  const {pid,path:actual}=list[0];
-  assert.ok(Number.isSafeInteger(pid) && pid>1 && await realpath(actual)===await realpath(path),
+  const {pid,path:actual,executable}=list[0];
+  const matches=async(observed,expected)=>{
+    if(typeof observed!=='string' || !observed.startsWith('/')) return false;
+    // Filesystem errors may contain private paths. Report only which check failed.
+    try { return await canonical(observed)===await canonical(expected); }
+    catch { return false; }
+  };
+  assert.ok(Number.isSafeInteger(pid) && pid>1 && await matches(actual,path),
     'Different desktop app launched');
+  const binary=name==='Chrome'?'Google Chrome':name;
+  assert.ok(await matches(executable,join(path,'Contents','MacOS',binary)),
+    'Desktop executable did not match the installed app');
   return pid;
+}
+function foreground(name,path) {
+  // Check the executable before loading the workload and again at its boundaries.
+  return verifyForeground(name,path,running(0,true));
 }
 async function openWindow(name,path) {
   // When an app restores a session, a URL delivered at launch can wind up

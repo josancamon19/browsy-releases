@@ -178,6 +178,7 @@ async function checkMetrics(page) {
       await page.send('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
     }
     await selected(key);
+    if(key==='elapsed')await screenshot(page,'performance-elapsed-320','.lead');
     assert.equal(await page.evaluate('document.activeElement.id'),key);
   }
   await click(page,'.runs summary');
@@ -228,22 +229,23 @@ async function checkMetrics(page) {
     reading(project,'idleMiB',index).toFixed(1)+' MiB',reading(project,'editMiB',index).toFixed(1)+' MiB',
     (reading(project,'wholeCpuMs',index)/1000).toFixed(2)+' s']));
   const measures={
-    memory:['medianMiB',n=>n.toFixed(1),'Median memory in MiB'],
-    cpu:['cpuMs',n=>(n/1000).toFixed(2),'Median CPU time in seconds'],
-    paint:['paintMs',Math.round,'Median time to first contentful paint in milliseconds'],
+    memory:['medianMiB',n=>n.toFixed(1),'Memory','Median memory in MiB'],
+    cpu:['cpuMs',n=>(n/1000).toFixed(2),'CPU time','Median CPU time in seconds'],
+    paint:['paintMs',Math.round,'FCP','Median time to first contentful paint in milliseconds'],
   };
   const checkSites=async key=>{
-    const [metric,format,caption]=measures[key];
+    const [metric,format,label,caption]=measures[key];
     const shown=await page.evaluate(`(()=>{
       const group=document.querySelector('.pages[open] .metrics');
       const tables=[...group.querySelectorAll('table')].filter(node=>node.offsetWidth>0);
       const {scrollWidth,clientWidth}=document.documentElement;
       const rows=[...tables[0].rows].map(r=>[...r.cells].map(c=>c.innerText.trim()));
-      return [group.querySelector(':checked').id,tables.length,tables[0].caption.innerText,
+      const selected=group.querySelector(':checked');
+      return [selected.id,selected.labels[0].innerText,tables.length,tables[0].caption.innerText,
         rows,scrollWidth-clientWidth];
     })()`);
     const rows=sites.map(job=>[job.name,...indices.map(i=>String(format(reading(job,metric,i))))]);
-    assert.deepEqual(shown,['site-'+key,1,caption,[['Site',...names],...rows],0]);
+    assert.deepEqual(shown,['site-'+key,label,1,caption,[['Site',...names],...rows],0]);
     await selected('memory');
   };
   for(const width of [320,800]) {
@@ -267,6 +269,50 @@ async function checkMetrics(page) {
   console.log('✓ Memory, CPU time and elapsed charts with a pointer and arrow keys, plus both 18-row tables at 320px');
 }
 
+// Native select boxes can clip a label even when the document fits.
+async function trialControls(page) {
+  const clipped=[];
+  for(const width of [320,501,540,541,720,721,800,801,1280]) {
+    await resize(page,width,900,width===320?'dark':'light');
+    const result=await page.evaluate('('+(()=>{
+      const job=document.querySelector('#job');
+      const metric=document.querySelector('#metric');
+      const context=document.createElement('canvas').getContext('2d');
+      const missing=[];
+      function check(element) {
+        const css=getComputedStyle(element);
+        context.font=css.fontWeight+' '+css.fontSize+' '+css.fontFamily;
+        const room=element.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)-18;
+        for(const {text} of element.options) {
+          const needed=Math.ceil(context.measureText(text).width);
+          if(needed>room)missing.push([innerWidth,element.id,text,room,needed]);
+        }
+      }
+      check(job);
+      check(document.querySelector('#compare'));
+      for(const option of job.options) {
+        job.selectedIndex=option.index;
+        job.dispatchEvent(new Event('change'));
+        check(metric);
+      }
+      job.selectedIndex=Array.from(job.options).findIndex(o=>o.text.includes('Restart'));
+      job.dispatchEvent(new Event('change'));
+      metric.value='finishedCpuMs';
+      metric.dispatchEvent(new Event('change'));
+      return {missing,overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,
+        title:document.querySelector('#title').textContent,
+        bars:Array.from(document.querySelectorAll('.fill'),bar=>bar.getBoundingClientRect().width)};
+    }).toString()+')()');
+    assert.equal(result.overflow,0);
+    assert.equal(result.title,'CPU through resumed edits');
+    assert.equal(result.bars.length,trials.engines.length);
+    assert.ok(result.bars.every(width=>width>0));
+    clipped.push(...result.missing);
+    if([320,541,721,801].includes(width))await screenshot(page,'trials-'+width,'main');
+  }
+  assert.deepEqual(clipped,[]);
+}
+
 async function comparisons(page,base,version) {
   const expected=base+'/browsy.png?v='+version;
   const checkIcon=async()=>assert.equal(await page.evaluate('document.querySelector("link[rel=icon]")?.href'),expected);
@@ -288,6 +334,7 @@ async function comparisons(page,base,version) {
   for(const name of ['TypeScript','Speedometer','Open project','Rust Vec','React Learn','GitHub source',
     'Rust Playground','MDN Array.map','Four tabs · Fresh','Four tabs · Restart'])
     assert.ok(jobs.some(job=>job.includes(name)),'Missing benchmark '+name);
+  await trialControls(page);
   assert.equal(await page.evaluate('document.querySelector("#toggle").getAttribute("aria-expanded")'),'false');
   await click(page,'#toggle');
   assert.equal(await page.evaluate('document.querySelector("#toggle").getAttribute("aria-expanded")'),'true');

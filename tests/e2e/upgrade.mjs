@@ -6,7 +6,7 @@ import {realpathSync} from 'node:fs';
 import {cp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {join,resolve} from 'node:path';
-import {until} from '../../scripts/cdp.mjs';
+import {DevTools,until} from '../../scripts/cdp.mjs';
 import {binary,click,fixture,focus,home,log,visit,withProfile} from './session.mjs';
 
 function backgroundBinary(app) {
@@ -15,6 +15,26 @@ function backgroundBinary(app) {
   assert.equal(execFileSync('plutil',['-extract','LSBackgroundOnly','raw',info],{encoding:'utf8'}).trim(),'true');
   execFileSync('codesign',['--verify','--strict','--deep','-R=identifier "com.browsy.desktop.agent"',bundle]);
   return join(bundle,'Contents/MacOS/Browsy');
+}
+
+// Query the fixture worker while it is awake after the project visit. The
+// inactive Settings tab may not have a live document until the project closes.
+async function checkTabOrder(app,page,project) {
+  const script=new URL('worker.js',await page.evaluate('document.documentElement.dataset.testURL')).href;
+  const target=await until(async()=>{
+    const response=await fetch(app.debug.cdpURL+'/json/list',{redirect:'error',signal:AbortSignal.timeout(2500)});
+    return (await response.json()).find(t=>t.type==='service_worker' && t.url===script);
+  },'the local fixture worker');
+  const worker=await DevTools.connect(target.webSocketDebuggerUrl);
+  try {
+    const tabs=await worker.evaluate('chrome.tabs.query({})');
+    tabs.sort((a,b)=>a.index-b.index);
+    assert.deepEqual(tabs.map(t=>[t.index,t.active]),[[0,false],[1,true]]);
+    assert.equal(tabs[0].windowId,tabs[1].windowId);
+    // The fixture has host permission only for the local project. Check the
+    // other tab's identity on its own when it becomes active.
+    assert.equal(tabs[1].url,project);
+  } finally {worker.close();}
 }
 
 // The hosted install test uses the same absolute binary path before and
@@ -55,6 +75,7 @@ export async function checkUpgrade({executable=binary,previous,beforeQuit,afterQ
     // the live tab and read back the matching badge.
     const visits=page=>until(()=>page.evaluate('document.documentElement.dataset.fixture'),'extension visit count and badge');
     assert.equal(await visits(editor),'1');
+    await checkTabOrder(before,editor,project);
     await editor.evaluate('localStorage.project="alpha"; sessionStorage.draft="unsaved"');
     await beforeQuit?.(editor);
     editor.close();
@@ -84,16 +105,16 @@ export async function checkUpgrade({executable=binary,previous,beforeQuit,afterQ
     const restored=await after.page(t=>t.url===project);
     await until(()=>restored.evaluate('document.title==="Test project"'),'restored project');
     assert.equal(await visits(restored),'2');
+    await checkTabOrder(after,restored,project);
     log('An independent MV3 worker read its saved count and set the restored tab’s badge to 2');
     assert.ok(returnedCookie,'The server did not receive the persistent test cookie after restart');
     if(earlier)assert.equal(await restored.evaluate('Notification.permission'),'denied');
     assert.deepEqual(await restored.evaluate('[localStorage.project, sessionStorage.draft]'),['alpha','unsaved']);
-    assert.deepEqual((await after.pages()).map(t=>t.url).sort(),[settings,project].sort());
-    log('Updated a disposable session with both tabs, a draft, site storage and an HTTP-only cookie intact');
     await restored.send('Page.close');
     restored.close();
     const options=await after.page(t=>t.url===settings);
     await until(()=>options.evaluate('document.querySelector("#trackers")?.disabled===false'),'restored settings');
+    log('Restored Settings first and the active project second in one window, with a draft, site storage and an HTTP-only cookie intact');
     assert.equal(await options.evaluate('document.querySelector("#trackers").checked'),false);
     const ordered=rules=>rules.sort((a,b)=>a.id-b.id);
     assert.deepEqual(ordered(await options.evaluate('chrome.declarativeNetRequest.getDynamicRules()')),ordered(paused));

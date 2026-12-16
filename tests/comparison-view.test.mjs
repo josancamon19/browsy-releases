@@ -27,6 +27,23 @@ test('separates restarts, preserves round order and computes the median from the
   assert.equal(prepare(fixture(3)).jobs[1].metrics[0].series[2].median,7);
 });
 
+test('labels reflect the phase measured by each workload',()=>{
+  const data=fixture(1);
+  const {timestamp,measurements}=data.tests[0];
+  const workload=(mode,title,...keys)=>({mode,timestamp,columns:['browser','round',...keys],
+    measurements:{[title]:measurements['Four tabs']}});
+  data.tests=[
+    {...workload('tabs','Four tabs','activePeakMiB','resumeCpuMs','finishedCpuMs'),warm:false,idleSeconds:15},
+    workload('project','Open project','peakMiB','loadCpuMs','wholeCpuMs'),
+    workload('sites','Rust Vec','peakMiB','cpuMs','paintMs'),
+  ];
+  assert.deepEqual(prepare(data).jobs.map(job=>job.metrics.map(m=>m.label)),[
+    ['Peak active memory','Resumed CPU','CPU through resumed edits'],
+    ['Peak memory on load','Load CPU','CPU after startup'],
+    ['Peak memory','CPU time','First contentful paint'],
+  ]);
+});
+
 test('distinguishes engine and app versions and prefers the higher Chrome major',()=>{
   const data=fixture();
   assert.equal(prepare(data).engines[0].version,'Engine 159.0.0');
@@ -61,24 +78,30 @@ test('only the measured source and engine combination carries the release label'
   assert.equal(prepare(data).engines[0].name,'Browsy');
 });
 
-test('recognizes the 0.1.7 source in both viewers without changing earlier labels',async()=>{
-  const data=fixture();
-  const revision='2132bb8e3505499689b01d58ee200dfb0fa72601',engine='159.1.101.63';
-  const release=comparisonRelease(revision,engine);
-  assert.deepEqual(release,{revision,engine,version:'0.1.7'});
-  assert.ok(Object.isFrozen(release));
-  assert.equal(comparisonRelease(revision,'159.1.101.64'),undefined);
-  assert.equal(comparisonRelease('a'.repeat(40),engine),undefined);
-  assert.equal(comparisonRelease(measuredRelease.revision,measuredRelease.engine),measuredRelease);
-  data.revision=revision;
-  assert.equal(prepare(data).engines[0].name,'Browsy');
-  data.browsers[0].version=engine;
-  assert.equal(prepare(data).engines[0].name,'Browsy 0.1.7');
-  assert.match((await hostedViewer(data))['index.html'],/Browsy 0\.1\.7/);
-  assert.match(await viewer(data),/Browsy 0\.1\.7/);
-  data.revision='312d6bdde0637852b6c837cbe751366e4bcc611e';
-  assert.equal(prepare(data).engines[0].name,'Browsy 0.1.2');
-});
+for(const [version,revision] of [
+  ['0.1.7','2132bb8e3505499689b01d58ee200dfb0fa72601'],
+  ['0.1.8','a8f5d3ebcd7957b65b65315d1cff455a43ea2bfe'],
+]){
+  test('both viewers require the source and engine for Browsy '+version,async()=>{
+    const data=fixture();
+    const engine='159.1.101.63';
+    const release=comparisonRelease(revision,engine);
+    assert.deepEqual(release,{revision,engine,version});
+    assert.ok(Object.isFrozen(release));
+    assert.equal(comparisonRelease(revision,'159.1.101.64'),undefined);
+    assert.equal(comparisonRelease('a'.repeat(40),engine),undefined);
+    assert.equal(comparisonRelease(measuredRelease.revision,measuredRelease.engine),measuredRelease);
+    data.revision=revision;
+    assert.equal(prepare(data).engines[0].name,'Browsy');
+    data.browsers[0].version=engine;
+    const expected='Browsy '+version;
+    assert.equal(prepare(data).engines[0].name,expected);
+    assert.ok((await hostedViewer(data))['index.html'].includes(expected));
+    assert.ok((await viewer(data)).includes(expected));
+    data.revision='312d6bdde0637852b6c837cbe751366e4bcc611e';
+    assert.equal(prepare(data).engines[0].name,'Browsy 0.1.2');
+  });
+}
 
 test('the staged trials use the measured build even when the download changes',async()=>{
   const data=fixture();

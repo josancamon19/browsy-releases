@@ -123,6 +123,9 @@ test('the website compares like runs on each machine before taking the median',(
   assert.equal(result.chrome.memory.percent,18);
   assert.equal(result.safari.memory.wins,1);
   assert.equal(result.chrome.elapsed.wins,3);
+  const copy=foregroundCopy(verified);
+  assert.equal(copy.RELEASE_TIME_ROUNDS,'3 of 6 rounds');
+  assert.equal(copy.RELEASE_CPU_ROUNDS,result.chrome.cpu.wins+' of 6 rounds');
   assert.deepEqual(result.medians.map(row=>row.name),['Browsy','Chrome 159','Safari 27.2']);
   assert.equal(result.medians[0].memory,247.5);
   assert.equal(result.medians[1].memory,445);
@@ -172,4 +175,36 @@ test('the foreground charts share the same 18 trials and label their exact relea
   }
   assert.equal(foregroundCopy(regression).RELEASE_LIGHTEST,'');
   assert.equal(foregroundCopy(regression).RELEASE_SAFARI_MEMORY,'20% more memory');
+});
+
+function memoryReport(browsy,chrome,safari) {
+  const inputs=measured();
+  for(const [i,{trials}] of inputs.entries()) for(const {name,resources} of trials) {
+    const mib={Browsy:browsy,Chrome:chrome,Safari:safari}[name];
+    const bytes=(Array.isArray(mib)?mib[i]:mib)*2**20;
+    resources.peakBytes=resources.medianBytes=bytes;
+    for(const sample of resources.samples) sample[2]=bytes;
+  }
+  return desktopReport(inputs);
+}
+
+test('rounds a half-percent change equally in both directions',()=>{
+  assert.equal(pairedMetrics(memoryReport(199,200,300)).chrome.memory.percent,1);
+  assert.equal(pairedMetrics(memoryReport(201,200,300)).chrome.memory.percent,-1);
+  assert.equal(pairedMetrics(memoryReport(200.5,200,300)).chrome.memory.percent,0);
+});
+
+test('memory headlines require agreement with the displayed bars',()=>{
+  // Browsy wins four paired rounds, but has a higher median than either peer.
+  const report=memoryReport([200,200,500,500,500,500],[240,240,530,530,210,210],[220,220,510,510,200,200]);
+  const {chrome,safari,medians}=pairedMetrics(report);
+  assert.equal(chrome.memory.wins,4);
+  assert.equal(safari.memory.wins,4);
+  assert.deepEqual(medians.map(m=>m.memory),[500,240,220]);
+  const copy=foregroundCopy(report);
+  assert.doesNotMatch(copy.HIGHLIGHT,/less memory/);
+  assert.equal(copy.RELEASE_LIGHTEST,'');
+  // At displayed precision Chrome and Safari tie. Neither gets a superlative.
+  assert.equal(foregroundCopy(memoryReport(500,400.03125,400)).RELEASE_LIGHTEST,'');
+  assert.equal(foregroundCopy(memoryReport(400.25,500,400)).RELEASE_LIGHTEST,'');
 });

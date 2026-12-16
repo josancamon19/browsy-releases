@@ -35,14 +35,14 @@
         </figure>
         <figure class="series cpu">
           <ol class="bars">@@RELEASE_CPU@@</ol>
-          <figcaption>Time spent working across all CPU cores. Several cores can work at once.</figcaption>
+          <figcaption>Total time across CPU cores. Browsy used less CPU time than Chrome in @@RELEASE_CPU_ROUNDS@@.</figcaption>
         </figure>
         <figure class="series elapsed">
           <ol class="bars">@@RELEASE_TIME@@</ol>
-          <figcaption>Time from the first measured edit to the last result, excluding startup and warm-up.</figcaption>
+          <figcaption>Time for 180 edits after warm-up. Browsy finished ahead of Chrome in @@RELEASE_TIME_ROUNDS@@.</figcaption>
         </figure>
       </fieldset>
-      <p class="note">The bars show each browser’s median. For percentages, we compared the apps within each round, then took the median of the six percentage differences.</p>
+      <p class="note">The bars show each browser’s median. We compared apps within each round and took the median of the six percentage differences. The two methods can rank browsers differently.</p>
       <p>Compared with Chrome, Browsy used @@RELEASE_CHROME_CPU@@ and @@RELEASE_CHROME_TIME@@.</p>
       <p>@@RELEASE_LIGHTEST@@Compared with Safari, Browsy @@RELEASE_SAFARI_TIME@@, used @@RELEASE_SAFARI_CPU@@ and needed @@RELEASE_SAFARI_MEMORY@@.</p>
       <details class="runs">
@@ -67,7 +67,7 @@
       </table>
       <p class="note">Idle RAM is the median memory used during the pause. Idle CPU is a share of one core. Total CPU time includes all 456 actions, opening three more tabs, the pause and the checks.</p>
       <p>We compared the browsers in each round and took the median of the six differences. Compared with Chrome, Browsy @@TABS_BROWSY@@ used @@TABS_MEMORY_DELTA@@ during the pause and @@TABS_CPU_DELTA@@ across the full task. Compared with Safari, it used @@TABS_SAFARI_MEMORY@@ during the pause and @@TABS_SAFARI_CPU@@ across the full task.</p>
-      <p class="note">@@TABS_END@@ At that point Browsy used @@TABS_END_DELTA@@.</p>
+      <p class="note">@@TABS_END@@ Across six paired measurements, Browsy used @@TABS_END_DELTA@@.</p>
       <p>Against Chrome, Browsy used @@TABS_ACTIVE_CPU@@ for the first 312 actions. @@TABS_IDLE_LEADER@@</p>
       <details class="phases">
         <summary>Compare memory and CPU time by phase</summary>
@@ -100,10 +100,10 @@
       <p>We opened Rust’s Vec documentation, React Learn, a source file on GitHub, Rust Playground and MDN. We kept all five tabs open, paused for one minute and made 144 edits in CodeMirror.</p>
       <table>
         <caption>Median of four runs on an M1 Max with Browsy @@MEASURED@@</caption>
-        <thead><tr><th scope="col">Browser</th><th scope="col">Paused</th><th scope="col">Editing</th><th scope="col">Total CPU</th></tr></thead>
+        <thead><tr><th scope="col">Browser</th><th scope="col">Paused</th><th scope="col">Editing</th><th scope="col">CPU time</th></tr></thead>
         <tbody>@@PROJECT_ROWS@@</tbody>
       </table>
-      <p class="note">Paused and Editing show memory use. CPU time covers loading the sites, settling, the pause and editing. Each run also had a local control tab open. ArcCore measures the engine alone.</p>
+      <p class="note">Paused and Editing show memory use. We measured CPU time from opening the first site through the final edit, excluding browser startup. Each run also had a local control tab open. ArcCore measures the engine alone.</p>
       <details class="pages">
         <summary>Compare each site on its own</summary>
         <p>@@SITE_COMPARE@@ @@FIRST_PAINT@@ We opened each site in a fresh profile and measured the whole browser for ten seconds.</p>
@@ -113,8 +113,8 @@
           <label for="site-memory">Memory</label>
           <input type="radio" name="page-metric" id="site-cpu">
           <label for="site-cpu">CPU time</label>
-          <input type="radio" name="page-metric" id="site-paint">
-          <label for="site-paint">First paint</label>
+          <input type="radio" name="page-metric" id="site-paint" aria-label="FCP (first contentful paint)">
+          <label for="site-paint" title="First contentful paint">FCP</label>
           <table class="site-data memory">
             <caption>Median memory in MiB</caption>
             <thead><tr><th scope="col">Site</th><th scope="col">Browsy</th><th scope="col">@@SITE_CHROME@@</th><th scope="col">ArcCore</th></tr></thead>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import {runInNewContext} from 'node:vm';
-import {evidence,jobRound,requireHosted,rounds} from '../scripts/desktop-benchmark.mjs';
+import {evidence,jobRound,requireHosted,rounds,verifyForeground} from '../scripts/desktop-benchmark.mjs';
 
 test('the foreground job refuses local, self-hosted and non-arm64 execution',()=>{
   const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',RUNNER_OS:'macOS',RUNNER_ARCH:'ARM64',
@@ -13,6 +13,28 @@ test('the foreground job refuses local, self-hosted and non-arm64 execution',()=
   assert.throws(()=>requireHosted({...env,RUNNER_ENVIRONMENT:'self-hosted'},'darwin','arm64'));
   assert.throws(()=>requireHosted(env,'darwin','x64'));
   assert.throws(()=>requireHosted(env,'linux','arm64'));
+});
+
+test('AppKit must identify the expected bundle and its exact executable before timing',async()=>{
+  const canonical=async path=>{
+    if(path.includes('missing')) throw Error('No such file: '+path);
+    return path.replace(/^\/private\/tmp\//,'/tmp/');
+  };
+  for(const [name,binary,id] of [
+    ['Browsy','Browsy','com.browsy.desktop'],['Chrome','Google Chrome','com.google.Chrome'],
+    ['Safari','Safari','com.apple.Safari'],
+  ]) {
+    const path='/tmp/fixture/'+binary+'.app';
+    const executable=path+'/Contents/MacOS/'+binary;
+    const app={id,pid:42,path:'/private'+path,active:true,executable:'/private'+executable};
+    const check=entry=>verifyForeground(name,path,[entry],canonical);
+    assert.equal(await check(app),42);
+    for(const wrong of [undefined,'relative',executable+' Helper','/other'+executable,'/missing'+executable])
+      await assert.rejects(check({...app,executable:wrong}),{message:'Desktop executable did not match the installed app'});
+    await assert.rejects(check({...app,path:'/other'+path}),/Different desktop app/);
+    await assert.rejects(check({...app,pid:0}),/Different desktop app/);
+    await assert.rejects(check({...app,active:false}),/running and active/);
+  }
 });
 
 test('six rounds cover every desktop order with two turns per position',()=>{

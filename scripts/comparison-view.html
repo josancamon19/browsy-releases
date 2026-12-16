@@ -19,7 +19,7 @@ h1,h2,p,ol,ul{margin:0;padding:0}
 h1{font-size:clamp(26px,5vw,38px);letter-spacing:-.045em;line-height:1.15;margin:28px 0 7px}
 h2{font-size:19px;letter-spacing:-.025em}
 small,footer,.muted{font-size:13px;color:var(--sub)}
-.filters{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:14px;margin:32px 0 24px}
+.filters{display:grid;grid-template-columns:1.2fr 1.15fr 1fr;gap:14px;margin:32px 0 24px}
 label{min-width:0;font-size:13px;font-weight:550}
 select,button{font:inherit;font-weight:450;color:var(--ink);background:var(--page);border-radius:9px;cursor:pointer}
 select{display:block;width:100%;height:40px;margin-top:6px;padding:0 9px;border:1px solid var(--bar);font-size:14px}
@@ -41,13 +41,15 @@ small{display:block;margin-top:2px}
 ol{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:12px;font-size:14px}
 #chart.compact ol{display:none}
 footer{margin-top:22px;line-height:1.65}
-@media(max-width:720px){
+@media(max-width:800px){
   .filters{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:22px}
   label:first-child{grid-column:1/-1}
+}
+@media(max-width:720px){
   #chart>li{grid-template-columns:1fr 1fr;gap:12px}
   .track{grid-column:1/-1;grid-row:2}
 }
-@media(max-width:500px){
+@media(max-width:540px){
   .filters{grid-template-columns:1fr;gap:10px}
   select{margin-top:3px}
   #chart>li{font-size:14px}

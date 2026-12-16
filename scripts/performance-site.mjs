@@ -74,11 +74,15 @@ function completeComparison(report,expected) {
   return {jobs,names:['Browsy',engines[1].name,engines[2].name,'ArcCore']};
 }
 
+// Use the same rounding threshold for faster and slower results.
+function roundedPercent(delta) {
+  return Math.sign(delta)*Math.round(Math.abs(delta)) || 0;
+}
+
 // Offscreen percentages compare the medians, unlike the paired desktop tests.
 function saving(series,other) {
   const base=series[other].median;
-  const delta=100*(base-series[0].median)/base;
-  return Math.sign(delta)*Math.round(Math.abs(delta)) || 0;
+  return roundedPercent(100*(base-series[0].median)/base);
 }
 
 function memoryAgainst(percent,name,short=false) {
@@ -189,7 +193,7 @@ function paired({rounds,...common},verify,read) {
       return (baseline-row.Browsy[metric])*100/baseline;
     });
     // Present changes under half a percent as ties, including small losses.
-    const percent=Math.round(median(differences)) || 0;
+    const percent=roundedPercent(median(differences));
     return [metric,{wins:differences.filter(p=>p>0).length,percent}];
   }));
   return {medians,chrome:compare('Chrome'),safari:compare('Safari'),data};
@@ -264,7 +268,11 @@ export function foregroundCopy(report) {
     trials.find(trial=>trial.name===name).resources.samples[0][2]/1048576))));
   const opponent=medians[1].name;
   const savings=chrome.memory.percent;
-  const positive=savings>0 && chrome.memory.wins>data.length/2;
+  // The paired median can point in the opposite direction to the bars.
+  // Only highlight an advantage when both comparisons support it.
+  const [browsyMiB,chromeMiB,safariMiB]=medians.map(row=>Number(row.memory.toFixed(1)));
+  const positive=savings>0 && chrome.memory.wins>data.length/2 && browsyMiB<chromeMiB;
+  const lightest=safari.memory.percent<0 && safariMiB<Math.min(browsyMiB,chromeMiB);
   const title=positive?savings+'% less memory than '+opponent:'Memory and speed on Mac';
   const highlight=positive?'Browsy '+versions.Browsy+' used <strong>'+savings+'% less memory</strong> than '+
     opponent+' in our TypeScript test':'Compare memory and speed with Chrome and Safari';
@@ -280,9 +288,10 @@ export function foregroundCopy(report) {
       initial[1]+' for Chrome and '+initial[2]+' for Safari.',
     RELEASE_DECK:positive?'Browsy '+versions.Browsy+' used less memory than Chrome in '+times(chrome.memory.wins)+'.':
       'We tested Browsy '+versions.Browsy+', Chrome and Safari in six rounds.',
-    RELEASE_LIGHTEST:medians[2].memory<Math.min(medians[0].memory,medians[1].memory)?
-      'Safari used the least memory. ':'',
+    RELEASE_LIGHTEST:lightest?'Safari used the least memory. ':'',
     RELEASE_MEMORY:draw('memory',mib),RELEASE_CPU:draw('cpu',sec),RELEASE_TIME:draw('elapsed',sec),
+    RELEASE_CPU_ROUNDS:chrome.cpu.wins+' of '+data.length+' rounds',
+    RELEASE_TIME_ROUNDS:chrome.elapsed.wins+' of '+data.length+' rounds',
     RELEASE_ROWS:rows.join('\n'),RELEASE_MAC:macOS,RELEASE_CHROME:versions.Chrome,RELEASE_SAFARI:versions.Safari,
     RELEASE_CHROME_CPU:relative(chrome.cpu,'CPU time'),RELEASE_CHROME_TIME:finish(chrome.elapsed),
     RELEASE_SAFARI_CPU:relative(safari.cpu,'CPU time'),RELEASE_SAFARI_TIME:finish(safari.elapsed),

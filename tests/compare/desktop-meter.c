@@ -72,7 +72,7 @@ static int renderer(const char *name, const char *app) {
 }
 
 static const char *measure(Sample *out, pid_t root, uint64_t start, const char *app,
-                           uint64_t id, ReadUsage readUsage) {
+                           uint64_t id, ReadUsage readUsage, int *identityError) {
     Usage before = {0};
     if (readUsage(id, &before, sizeof(before))) return "cannot read coalition CPU";
     pid_t pids[4096];
@@ -102,11 +102,14 @@ static const char *measure(Sample *out, pid_t root, uint64_t start, const char *
         int updater = !strcmp(app, "Google Chrome") && !strcmp(name+1, "GoogleUpdater") &&
             strstr(path, "/GoogleUpdater.app/Contents/MacOS/GoogleUpdater");
         if (strstr(path, ".app/Contents/MacOS/") && !strstr(path, bundle) && !updater) {
+            *identityError = 1;
             return "another app shares the browser coalition";
         }
         if (pid == root) {
-            if (usage.ri_proc_start_abstime != start || strcmp(name+1, app) || found)
+            if (usage.ri_proc_start_abstime != start || strcmp(name+1, app) || found) {
+                *identityError = 1;
                 return "browser identity changed";
+            }
             found = 1;
         } else if (renderer(name+1, app)) {
             out->renderers++;
@@ -205,7 +208,10 @@ int main(int argc, char **argv) {
     const char *problem = NULL;
     for (int attempt = 0; attempt < 4; ++attempt) {
         Sample sample = {0};
-        problem = measure(&sample, root, initial.ri_proc_start_abstime, app, id, readUsage);
+        int identityError = 0;
+        problem = measure(&sample, root, initial.ri_proc_start_abstime, app, id, readUsage, &identityError);
+        // A transient process-list race can clear. A confirmed mismatch invalidates the trial.
+        if (identityError) return fail(problem);
         if (problem) {
             usleep(2000);
             continue;

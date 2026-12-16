@@ -82,11 +82,11 @@ To send a real public Google search for “Rust programming language”, run `no
 node tests/e2e/upgrade.mjs "../previous/.build/Browsy Agent.app"
 ```
 
-The earlier helper creates the temporary session. The current one restores it. Both builds load the same unpacked Manifest V3 extension. Its service worker must read the saved visit count and update the restored tab’s badge from one to two. The test verifies that the previous bundle is signed as the Browsy background helper before starting it. Use only builds you trust, since a local ad-hoc signature does not establish the publisher's identity.
+The earlier helper creates the temporary session. The current one restores it. Both builds load the same unpacked Manifest V3 extension. Its service worker must read the saved visit count and update the restored tab’s badge from one to two. Before and after the upgrade, the test checks that one window holds Settings first and the active project second. It checks the restored Settings page after closing the project so the background tab can load on demand. The test verifies that the previous bundle is signed as the Browsy background helper before starting it. Use only builds you trust, since a local ad-hoc signature does not establish the publisher's identity.
 
 ### Test two published downloads
 
-Run [Check a published Mac upgrade](../.github/workflows/upgrade.yml) in GitHub Actions with the old tag and a newer target, for example `v0.1.3` and `v0.1.6`. Use a target at least as new as `v0.1.4` to include the notification setting. The workflow compares the public disk images with their release digests, verifies both arm64 signatures and ejects each disk.
+Run [Check a published Mac upgrade](../.github/workflows/upgrade.yml) in GitHub Actions with the old tag and a newer target, for example `v0.1.3` and `v0.1.8`. Use a target at least as new as `v0.1.4` to include the notification setting. The workflow compares the public disk images with their release digests, verifies both arm64 signatures and ejects each disk.
 
 On a disposable Mac, the installer creates a copy of the earlier release in a temporary home. It must refuse a running copy, replace it after a clean exit, and skip an identical reinstall. The same path and profile must restore the tabs, draft, cookie and tracker choice. The upgrade uses debug mode with test keys. After that test, the runner’s ordinary Browsy support folder must still be untouched. The test launches the installed app through Launch Services with no URL or arguments, verifies a visible active window for three seconds, quits normally and checks for a new profile. An existing macOS Keychain prompt and personal accounts remain outside this check.
 

@@ -12,6 +12,7 @@ const releases=[
   {version:'0.1.2',revision:'312d6bdde0637852b6c837cbe751366e4bcc611e',engine:'159.1.101.63'},
   {version:'0.1.6',revision:'36e2043c1afca40717e5bf8ef9a01661f5294eb6',engine:'159.1.101.63'},
   {version:'0.1.7',revision:'2132bb8e3505499689b01d58ee200dfb0fa72601',engine:'159.1.101.63'},
+  {version:'0.1.8',revision:'a8f5d3ebcd7957b65b65315d1cff455a43ea2bfe',engine:'159.1.101.63'},
 ].map(Object.freeze);
 // Publishing a newer app does not relabel existing measurements.
 export const measuredRelease=releases[0];
@@ -30,9 +31,9 @@ const labels={
   p95LagMs:'Action delay (p95)',paintMs:'First contentful paint',idleMiB:'Idle memory',
   idleCpuMs:'Idle CPU time',idleCorePct:'Idle CPU share',finalMiB:'Memory after idle',
   resumeMs:'Resumed work duration',resumeCpuMs:'Resumed CPU',resumeMiB:'Resumed memory',
-  resumeP95LagMs:'Resumed delay (p95)',finishedCpuMs:'Total CPU',
+  resumeP95LagMs:'Resumed delay (p95)',finishedCpuMs:'CPU through resumed edits',
   loadMs:'Load duration',loadCpuMs:'Load CPU',peakMiB:'Peak memory',settleCpuMs:'Settling CPU',
-  editCpuMs:'Editing CPU',editMs:'Editing duration',editMiB:'Editing memory',wholeCpuMs:'Total CPU',
+  editCpuMs:'Editing CPU',editMs:'Editing duration',editMiB:'Editing memory',wholeCpuMs:'CPU after startup',
   ms:'Elapsed time',cpuMs:'CPU time',medianMiB:'Memory',compileMs:'Time per compilation',
   p95FrameMs:'Frame interval (p95)',score:'Speedometer score',editorMs:'CodeMirror time',
   largestMs:'LCP candidate within 10 s',bytes:'HTML size',requests:'Request count',
@@ -91,7 +92,7 @@ export function prepare({revision,chip,macOS,browsers,rounds,tests}) {
         group[n-1]=values;
       }
       const metrics=keys.map((key,i)=>({
-        key,label:labels[key],unit:unit(key),
+        key,label:mode==='project' && key==='peakMiB'?'Peak memory on load':labels[key],unit:unit(key),
         series:groups.map(group=>{
           const values=group.map(row=>row[i]);
           return {values,median:median(values),min:Math.min(...values),max:Math.max(...values)};
