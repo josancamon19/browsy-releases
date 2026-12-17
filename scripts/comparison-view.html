@@ -92,7 +92,7 @@ footer{margin-top:22px;line-height:1.65}
 <script>
 'use strict';
 const byId=id=>document.getElementById(id);
-const {engines,jobs,chip,macOS,revision,rounds,comparator,engineSources,siteVisit}=JSON.parse(byId('report').textContent);
+const {engines,jobs,chip,macOS,revision,rounds,comparator,engineSources,siteVisit,coding}=JSON.parse(byId('report').textContent);
 const job=byId('job'),metric=byId('metric'),compare=byId('compare'),chart=byId('chart');
 const text=(id,value)=>byId(id).textContent=value;
 function add(parent,tag,value='',style=''){
@@ -188,6 +188,12 @@ if(engineSources){
   document.querySelector('.filters').classList.add('single');
   text('method','We ran the same TypeScript edits offscreen, signed out. The Arc '+engineSources.arc+
     ' and Dia '+engineSources.dia+' results include their rendering engines and exclude their desktop interfaces and account services.');
+}else if(coding){
+  document.title='Coding and web apps · Browsy';
+  text('method','We tested five sites individually on one Mac and kept all five open alongside an editor on another. '+
+    'A third Mac ran Speedometer 3.1. All tests ran offscreen and signed out. '+
+    'Chrome 159 is the stable download. Chrome 158 came with the runner. '+
+    'ArcCore measures Arc’s rendering engine alone.');
 }else{
   text('method','Signed out and rendered offscreen.'+(engines.some(e=>e.name.startsWith('ArcCore'))?
     ' ArcCore measures the engine alone. These results do not cover the full Arc desktop app.':''));

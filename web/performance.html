@@ -87,6 +87,41 @@
         <p class="note">Each browser order appears once in the six valid rounds. We tested on Apple silicon with macOS @@TABS_MAC@@, Browsy @@TABS_BROWSY@@, Chrome @@TABS_CHROME@@ and Safari @@TABS_SAFARI@@. <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-tabs.json">View all readings</a>.</p>
       </details>
     </section>
+    <section id="references">
+      <h2>Working with five reference tabs</h2>
+      <p>We opened Rust’s Vec documentation, React Learn, GitHub source, Rust Playground and MDN. With those tabs open, we paused for one minute and made 144 edits in CodeMirror.</p>
+      <table>
+        <caption>Median of four runs · @@CODING_APP@@ · @@CODING_CHIP@@</caption>
+        <thead><tr><th scope="col">Browser</th><th scope="col">Paused</th><th scope="col">Editing</th><th scope="col">CPU time</th></tr></thead>
+        <tbody>@@CODING_ROWS@@</tbody>
+      </table>
+      <p>Compared with Chrome 159, Browsy used @@CODING_MEMORY@@ while editing and @@CODING_CPU@@ over the full task.</p>
+      <p class="note">Paused and Editing show <a class="coding-memory" href="@@CODING_EDITOR@@">memory use</a>. <a class="coding-cpu" href="@@CODING_URL@@">CPU time</a> runs from the first navigation through the last edit. It includes a local control tab and excludes browser startup.</p>
+      <details>
+        <summary>Compare the same sites one at a time</summary>
+        <p>@@CODING_PAGES@@</p>
+        <table class="deltas">
+          <caption>Difference from Chrome 159. Negative means less memory, less CPU time or an earlier paint.</caption>
+          <thead><tr><th scope="col">Site</th><th scope="col">Memory</th><th scope="col">CPU time</th><th scope="col"><abbr title="First contentful paint">FCP</abbr></th></tr></thead>
+          <tbody>@@CODING_VISITS@@</tbody>
+        </table>
+        <p>@@CODING_PAIRS@@</p>
+        <p class="note">Select a percentage to see the four readings for each browser. We compared medians for each page and rounded to the nearest percent. FCP means first contentful paint. Each visit used a fresh profile for ten seconds. We rotated who visited first. The network and page content can still vary.</p>
+      </details>
+      <details class="interactions">
+        <summary>Web app responsiveness</summary>
+        <p>Speedometer 3.1 measures how quickly web apps respond to interactions. Higher scores mean faster responses.</p>
+        <table>
+          <caption>Median of four runs per browser</caption>
+          <thead><tr><th scope="col">Browser</th><th scope="col">Score</th><th scope="col">Memory</th><th scope="col">CPU time</th></tr></thead>
+          <tbody>@@CODING_SCORES@@</tbody>
+        </table>
+        <p>Compared with Chrome 159, Browsy used @@CODING_WEB_CPU@@ and @@CODING_WEB_MEMORY@@ during this test.</p>
+        <p class="note"><a class="speed-data" href="@@CODING_SPEED@@">Compare individual scores</a></p>
+      </details>
+      <p class="note">We ran all three tests offscreen and signed out on separate GitHub-hosted Macs with macOS @@CODING_MAC@@. The Chrome @@CODING_CHROME@@ download is the reference. Chrome @@CODING_INSTALLED@@ came with each Mac. Arc’s engine @@CODING_ARC@@ ran without its desktop interface or account services.</p>
+      <p class="note"><a class="coding-data" href="/trials/coding/">Explore all 112 trials</a> · <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-coding.json">View the data (JSON)</a></p>
+    </section>
     <section id="engines">
       <h2>Arc and Dia engines</h2>
       <p>On a GitHub-hosted Mac, we ran the same 180 TypeScript edits with the rendering engines from Arc @@ARC_APP@@ and Dia @@DIA_APP@@. @@ENGINES_SUMMARY@@</p>

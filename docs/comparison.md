@@ -66,6 +66,58 @@ The [original 0.1.10 results](comparison-results.md) used the same order at the 
 
 Network latency, changing subresources and tracing overhead affect this test. The page checks cannot establish that all subresources are identical. Compare each site separately. These are page loads, with no typing or signed-in interactions.
 
+### Five reference pages and web apps in 0.1.13
+
+[Explore the 112 trials](https://getbrowsy.web.app/trials/coding/) or [inspect the measurements](comparison-coding.json). Three separate GitHub-hosted Apple silicon Macs ran the same [0.1.13 source](https://github.com/josancamon19/browsy-releases/tree/v0.1.13) with matching versions on macOS 15.8.3. The runners identified the chip as Apple M1 (Virtual).
+
+We tested the Browsy background helper with its native sidebar, the signed Chrome 159.0.8154.108 download, the runner’s Chrome 158.0.8127.108 and the signed Chromium 159.0.8154.59 framework from Arc 1.177.0. ArcCore runs without Arc’s interface and account services. All four ran signed out, offscreen, one at a time. We used the stable download as the Chrome reference throughout and included both Chrome builds in the charts.
+
+Each workload ran four times per configuration. Every configuration took each position once. The tables use the median of four readings. For percentages, we divided the difference between medians by the reference median. The desktop tests below calculate within-session differences instead.
+
+#### Editing with the five sites open
+
+The [project run](https://github.com/josancamon19/browsy-releases/actions/runs/49955961345) loaded all five reference pages, paused for a minute and completed 144 edits and scrolls in CodeMirror. A local controller tab stayed open. Total CPU time starts at the first navigation, after the initial startup wait. The raw results also separate load, settling, idle and editing costs.
+
+| Configuration | Paused | Editing | Idle CPU, one core | Editing time | Total CPU time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Browsy 0.1.13 | 827.0 MiB | 893.5 MiB | 1.36% | 7.41 s | 18.76 s |
+| Chrome 159 | 854.8 MiB | 923.2 MiB | 1.22% | 7.87 s | 20.68 s |
+| Chrome 158 | 872.0 MiB | 979.0 MiB | 1.62% | 7.96 s | 17.73 s |
+| Arc engine | 741.5 MiB | 821.9 MiB | 0.96% | 6.87 s | 17.48 s |
+
+Against Chrome 159, Browsy used **3% less memory while editing and 9% less total CPU time**. Editing finished 6% sooner. Chrome 159 used less CPU during the pause. Chrome 158 used less CPU time overall than Browsy. The Arc engine used the least memory and CPU time and finished editing first.
+
+#### Opening the five sites individually
+
+The [page-load run](https://github.com/josancamon19/browsy-releases/actions/runs/49960952461) used a separate fresh profile for each visit. Each measurement covers ten seconds after starting navigation. We varied which browser made the first visit to each site. Network conditions and subresources can still change. The runner checks that the main document size stayed within 1% of the first visit for each site. In an earlier [incomplete run](https://github.com/josancamon19/browsy-releases/actions/runs/49952202503) GitHub stopped the job on the 80th visit. We discarded the session, extended the job limit and repeated the entire workload.
+
+Each pair shows **Browsy / Chrome 159**. A negative percentage means Browsy used less memory, spent less CPU time or showed the first content sooner. CPU time covers the process tree during the observation window. First contentful paint (FCP) measures elapsed time from navigation. Percentages use the unrounded medians.
+
+| Page | Memory (MiB) | CPU time (ms) | FCP (ms) |
+| --- | ---: | ---: | ---: |
+| [Rust Vec](https://getbrowsy.web.app/trials/coding/#Rust%20Vec/medianMiB) | 286.4 / 356.3 (−20%) | 1907 / 1475 (+29%) | 861 / 693 (+24%) |
+| [React Learn](https://getbrowsy.web.app/trials/coding/#React%20Learn/medianMiB) | 418.1 / 483.3 (−13%) | 2322 / 2385 (−3%) | 481 / 396 (+21%) |
+| [GitHub source](https://getbrowsy.web.app/trials/coding/#GitHub%20source/medianMiB) | 359.5 / 429.2 (−16%) | 1635 / 1675 (−2%) | 494 / 370 (+34%) |
+| [Rust Playground](https://getbrowsy.web.app/trials/coding/#Rust%20Playground/medianMiB) | 247.8 / 308.9 (−20%) | 928 / 933 (−1%) | 495 / 416 (+19%) |
+| [MDN Array.map](https://getbrowsy.web.app/trials/coding/#MDN%20Array.map/medianMiB) | 298.3 / 364.9 (−18%) | 1633 / 1510 (+8%) | 494 / 430 (+15%) |
+
+Browsy used **13% to 20% less memory** than Chrome 159 on each page. It used slightly less CPU time on React, GitHub and Rust Playground. It used 8% more CPU time on MDN and 29% more on Rust Vec. **Chrome 159 reached first contentful paint sooner on every page.** Browsy’s median time to first content was 15% to 34% longer. These results describe fresh visits under tracing. The experiment does not isolate network, rendering and browser overhead.
+
+The medians hide substantial variation. Comparing the browsers at the same site in the same round, Browsy used less memory **20 times out of 20**, used less CPU time 6 times and painted first 9 times. On MDN, Browsy painted first in three of four rounds but had a slower median. In the first round Browsy took 1,534 ms and Chrome 159 took 332 ms. Each pair consists of separate visits, so conditions can change even within a round.
+
+#### Web app responsiveness
+
+In the [Speedometer 3.1 run](https://github.com/josancamon19/browsy-releases/actions/runs/49961319966), the median scores for Chrome 159 and Browsy were within 0.5% of each other. A higher score means faster responses. Browsy used **7% less CPU time and 6% more memory** than Chrome 159. Chrome 158 had the lowest median memory use. The Arc engine used the least CPU time and had the lowest score.
+
+| Configuration | Score | Memory | Peak memory | CPU time |
+| --- | ---: | ---: | ---: | ---: |
+| Browsy 0.1.13 | 20.96 | 728.2 MiB | 779.0 MiB | 42.28 s |
+| Chrome 159 | 21.06 | 685.2 MiB | 809.4 MiB | 45.57 s |
+| Chrome 158 | 20.36 | 653.8 MiB | 725.7 MiB | 46.14 s |
+| Arc engine | 19.93 | 689.1 MiB | 743.1 MiB | 40.95 s |
+
+**Memory** is the median of each run’s median footprint. **Peak memory** is the median of the four highest readings, one per run. [See all 16 scores](https://getbrowsy.web.app/trials/coding/#Speedometer%203.1/score) or [read the method](#application-responsiveness). Four trials per configuration are too few to establish a reliable difference between such close scores.
+
 ### Coding with reference tabs open
 
 `make compare-project` opens the same five public pages in order, in separate foreground tabs ten seconds apart. The sixth working tab holds the local CodeMirror editor. A small loopback controller tab stays open throughout the trial. Allow about 2 minutes 40 seconds per browser per round.
