@@ -1,98 +1,71 @@
 name: Desktop browser comparison
-run-name: Desktop ${{ inputs.workload }} comparison${{ inputs.preview && ' (preview)' || '' }}
+run-name: Four fresh visits per browser on each of five coding sites
 
 on:
   workflow_dispatch:
-    inputs:
-      workload:
-        type: choice
-        description: TypeScript edits or four tabs with a 30 second pause
-        options:
-          - typescript
-          - tabs
-        default: typescript
-      preview:
-        type: boolean
-        description: Check one round without generating a report
-        default: false
 
 permissions:
   contents: read
 
 jobs:
-  desktop:
+  sites:
     runs-on: macos-15
-    timeout-minutes: 15
-    # No session restore or component state from an earlier round.
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        round: ${{ fromJSON(inputs.preview && '[1]' || '[1,2,3,4,5,6]') }}
+    if: github.repository == 'josancamon19/browsy-releases' && github.ref == 'refs/heads/verify/sites-013'
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+          ref: 5502e04f53cd0a7152c7c2cc1f88fd161a780969
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Test the runner guard, workload and evidence checks
-        run: node --test tests/desktop*.test.mjs
-      - name: Build the hosted resource sampler
-        run: xcrun clang -arch arm64 -O2 -Wall -Wextra -Werror tests/compare/desktop-meter.c -o "$RUNNER_TEMP/desktop-meter"
-      - name: Reject a different executable owned by the same runner
-        run: |
-          if "$RUNNER_TEMP/desktop-meter" "$$" Browsy 2>"$RUNNER_TEMP/identity"; then
-            exit 1
-          fi
-          grep -Fx 'desktop-meter: browser executable suffix mismatch' "$RUNNER_TEMP/identity"
-      - name: Compare the published Browsy app, Google Chrome stable and Safari
-        env:
-          BROWSY_DESKTOP_ROUND: ${{ matrix.round }}
-          BROWSY_DESKTOP_WORKLOAD: ${{ inputs.workload }}
-        run: node scripts/desktop-benchmark.mjs
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-round-${{ matrix.round }}
-          overwrite: true
-          path: ${{ runner.temp }}/desktop-results/round-*.json
-          if-no-files-found: error
-          retention-days: 14
-
-  verify:
-    if: ${{ !inputs.preview }}
-    needs: desktop
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: desktop-round-*
-          path: ${{ runner.temp }}/results
-          merge-multiple: true
-          digest-mismatch: error
-      - name: Verify six complete rounds with the same apps, CPU count and memory
-        env:
-          WORKLOAD: ${{ inputs.workload }}
+      - name: Build the exact release source on a clean Mac
         run: |
           set -euo pipefail
-          case "$WORKLOAD" in
-            typescript) node scripts/desktop-report.mjs "$RUNNER_TEMP/results" > "$RUNNER_TEMP/comparison-release.json" ;;
-            tabs) node scripts/desktop-tabs-report.mjs "$RUNNER_TEMP/results" > "$RUNNER_TEMP/comparison-tabs.json" ;;
-            *) exit 1 ;;
-          esac
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse 'HEAD^{tree}')" = fe66ba1c7521e200bc1d3c53c691d758853cdb0d
+          test "$(plutil -extract version raw extension/manifest.json)" = 0.1.13
+          sw_vers
+          sysctl machdep.cpu.brand_string hw.memsize hw.logicalcpu
+          make build
+      - name: Verify pinned vendor archives before extracting
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          test ! -e /Applications/Arc.app
+          test ! -L /Applications/Arc.app
+          # Pinned Homebrew archive at 9990d44a444e270a2d58f9311f1113d72056741d.
+          unpack() {
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 350 -o "$1.zip" "$2"
+            echo "$3  $1.zip" | shasum -a 256 -c -
+            mkdir "$1"
+            ditto -xk "$1.zip" "$1/"
+            test -d "$1/$1.app"
+            test ! -L "$1/$1.app"
+          }
+          unpack Arc https://releases.arc.net/release/Arc-1.177.0-92859.zip 851ff5bbea02a07a02b9eb3647ee9313d396e0324f036fe2b05d7795ef32d938
+          app="$RUNNER_TEMP/Arc/Arc.app"
+          codesign --verify --strict --deep --architecture arm64 \
+            -R='anchor apple generic and certificate leaf[subject.OU] = "S6N382Y83G" and identifier "company.thebrowser.Browser"' "$app"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = 1.177.0
+          codesign -d --arch arm64 -vvv "$app/Contents/Frameworks/ArcCore.framework" 2>&1 | grep -Fx 'CandidateCDHashFull sha256=b11ca9a7f98bdd808bda867d50eb6992543c94c317ae6bb4d583070f36d123f4'
+          mv -n "$app" /Applications/Arc.app
+      - name: Check signed apps and engine identities and run one browser at a time
+        env:
+          BROWSY_COMPARE_ROUNDS: '4'
+          BROWSY_COMPARE_CHROME: stable
+          BROWSY_COMPARE_ARC: '1'
+        run: |
+          set -euo pipefail
+          ./scripts/compare.sh sites
+          node scripts/comparison-report.mjs --subset --output "$RUNNER_TEMP/report" .build/comparisons/run.*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: desktop-report
+          name: sites-report
+          path: ${{ runner.temp }}/report/comparison-trials.json
           overwrite: true
-          path: ${{ runner.temp }}/comparison-*.json
           if-no-files-found: error
           retention-days: 14
