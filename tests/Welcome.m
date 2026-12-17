@@ -92,6 +92,49 @@ static BOOL rowVisible(BrowsyRail *rail,NSString *title) {
     return NO;
 }
 
+// The caller gives every launch its own generated input. Exercise native
+// failure and recovery at the combined size limit, including existing pins.
+static NSString *capacityCase;
+static NSString *checkCapacity(id<BrowsyWindow> win) {
+    BOOL arc=[capacityCase isEqual:@"arc"], chrome=[capacityCase isEqual:@"chrome"];
+    if ([capacityCase isEqual:@"restore"]) {
+        return saved(@"arc/0/0") && saved(@"arc/44/99") && saved(@"chrome/0/0") &&
+            saved(@"chrome/49/99") && saved(@"last/0")?@"RESTORED":@"Missing saved pages";
+    }
+    if (!panel) {
+        panel=[[BrowsyWelcomePanel alloc] initWithSources:BrowsyImportSources.discover
+            windowID:@(win.uniqueID.longLongValue) firstRun:YES];
+        NSButton *review=button(arc?@"reviewArc":@"reviewChrome");
+        if (!review) return @"Missing generated source";
+        [review performClick:nil];
+        return nil;
+    }
+    if (contains(@"No pages added")) {
+        BOOL full=[capacityCase isEqual:@"overflow"], duplicate=[capacityCase isEqual:@"repeat"];
+        if ((!full && !duplicate) || !contains(full?@"The sidebar is full":@"No new web links") ||
+            !button(@"importBack") || button(@"importConfirm") || !button(@"retryHTML"))
+            return @"Wrong recovery for a full or repeated import";
+        [button(@"importBack") performClick:nil];
+        if (!button(@"reviewChrome")) return @"Could not return to the profile";
+        return full?@"FULL":@"REPEAT";
+    }
+    if (!button(@"importConfirm")) return nil;
+    NSInteger expected=arc?4500:chrome?5000:capacityCase.integerValue;
+    NSTextField *counts=(id)findView(panel.contentView,@"importCounts",NO);
+    if (!expected || counts.stringValue.integerValue!=expected || !contains(arc?@"From Arc":@"From Chrome · Profile 2"))
+        return [NSString stringWithFormat:@"Wrong preview for %@ (%@)",capacityCase,counts.stringValue];
+    if (chrome && !contains(@"Skipping 50 duplicate")) return @"Account duplicates";
+    NSString *first=arc?@"arc/0/0":chrome?@"chrome/0/0":@"last/0";
+    if (saved(first))
+        return @"A preview saved a page";
+    [button(@"importConfirm") performClick:nil];
+    BOOL offersHistory=button(@"importHistory")!=nil;
+    if (!saved(first) || !button(@"importDone") || !button(@"importAgain") || offersHistory!=(!arc))
+        return @"Incomplete large import";
+    [button(@"importDone") performClick:nil];
+    return @"SAVED";
+}
+
 static NSString *nextCheck(void) {
     static int ticks;
     if (++ticks>160) return [NSString stringWithFormat:@"Timed out at welcome step %d",step];
@@ -105,6 +148,7 @@ static NSString *nextCheck(void) {
     }
     if (![win.activeTab.uniqueID isEqual:originalTab] || ![win.activeTab.URL containsString:@"newtab"])
         return @"Import replaced the current tab";
+    if (capacityCase) return checkCapacity(win);
     if (step<=Stale && [NSFileManager.defaultManager fileExistsAtPath:sidebar])
         return @"A preview or cancellation wrote the sidebar";
     if (step==StartGuide || step==ReviewGuide || step==ReviewHistory) {
@@ -420,6 +464,8 @@ void BrowsyRunNativeTests(int count,const char **args) {
         sources=[directory URLByAppendingPathComponent:@"Library/Application Support/Google" isDirectory:YES];
         step=ReviewHistory;
     }
+    capacityCase=[NSString stringWithContentsOfFile:[root stringByAppendingPathComponent:@"welcome-capacity"]
+        encoding:NSUTF8StringEncoding error:nil];
     NSString *guide=[NSString stringWithContentsOfFile:[root stringByAppendingPathComponent:@"welcome-guide"]
         encoding:NSUTF8StringEncoding error:nil];
     if ([guide isEqual:@"before"]) step=StartGuide;

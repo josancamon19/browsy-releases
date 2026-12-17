@@ -182,3 +182,108 @@ for(const source of ['arc','chrome']) {
     });
   }
 }
+
+
+// A migration can include thousands of tabs. Use the same sidebar across
+// launches so folder overhead, saved IDs and errors all affect the next read.
+await withProfile(async({directory,start,stop})=>{
+  const sources=join(directory,'Sources');
+  const arc=join(sources,'Arc','StorableSidebar.json');
+  const chrome=join(sources,'Chrome','Profile 2');
+  const local=join(chrome,'Bookmarks'),account=join(chrome,'AccountBookmarks');
+  const sidebar=join(directory,'Sidebar.json'),result=join(directory,'welcome-result');
+  const make=(n,fn)=>Array.from({length:n},(_,i)=>fn(i));
+  const expected=new Map();
+  function remember(path,parents) {
+    expected.set(base+path,parents);
+    return path;
+  }
+  const spaces=[],items=[];
+  for(let i=0;i<45;i++) {
+    const id='space-'+i,title='Space '+i,root='pins-'+i;
+    spaces.push(id,{id,title,newContainerIDs:[{pinned:{}},root]});
+    const childrenIds=make(100,j=>{
+      const id=remember('arc/'+i+'/'+j,['From Arc',title,'Pinned']);
+      items.push(id,{id,data:{tab:{savedURL:base+id,savedTitle:id}}});
+      return id;
+    });
+    items.push(root,{id:root,childrenIds,data:{itemContainer:{}}});
+  }
+  await mkdir(dirname(arc),{recursive:true});
+  const arcBody=JSON.stringify({sidebar:{containers:[{global:{}},{spaces,items}]}});
+  await writeFile(arc,arcBody);
+  async function run(mode,status) {
+    await writeFile(join(directory,'welcome-capacity'),String(mode));
+    const app=await start({binary});
+    try {
+      assert.equal(await until(()=>readFile(result,'utf8'),'capacity check '+mode,15000),status);
+      const pages=await app.pages();
+      assert.equal(pages.length,1);
+      assert.match(pages[0].url,/newtab/);
+    } finally {await stop();}
+    await rm(result);
+    return readFile(sidebar,'utf8');
+  }
+  function verify(snapshot) {
+    const {entries}=JSON.parse(snapshot);
+    const byID=new Map(entries.map(e=>[e.id,e]));
+    assert.equal(byID.size,entries.length);
+    const seen=new Set();
+    for(const item of entries) {
+      if(!item.url?.startsWith(base))continue;
+      assert.ok(!seen.has(item.url),'Repeated '+item.url);
+      seen.add(item.url);
+      const parents=expected.get(item.url);
+      assert.ok(parents,item.url);
+      let parent=item.parent;
+      for(let i=parents.length-1;i>=0;i--) {
+        const folder=byID.get(parent);
+        assert.equal(folder?.name,parents[i],item.url);
+        parent=folder.parent;
+      }
+      assert.equal(parent,0);
+    }
+    assert.equal(seen.size,expected.size);
+    return entries;
+  }
+  verify(await run('arc','SAVED'));
+  assert.equal(await readFile(arc,'utf8'),arcBody);
+  const parent=['From Chrome · Profile 2','Projects'];
+  // The account file repeats bookmark 49 in each of the 50 folders.
+  const part=(from,to)=>make(50,i=>{
+    const title='Collection '+i;
+    return folder(title,make(to-from,j=>{
+      const path=remember('chrome/'+i+'/'+(from+j),[...parent,title]);
+      return link(path,path);
+    }));
+  });
+  const store=entries=>JSON.stringify({roots:{bookmark_bar:folder('Projects',entries)}});
+  const localBody=store(part(0,50)),accountFolders=part(49,100),accountBody=store(accountFolders);
+  await mkdir(chrome,{recursive:true});
+  await writeFile(local,localBody);
+  await writeFile(account,accountBody);
+  const both=await run('chrome','SAVED');
+  const imported=verify(both);
+  assert.equal(await readFile(local,'utf8'),localBody);
+  assert.equal(await readFile(account,'utf8'),accountBody);
+  assert.equal(expected.size,9500);
+  log('Restored 4,500 Arc tabs and 5,000 Chrome pages in their folders, excluding 50 repeats.');
+  const available=10000-imported.length;
+  assert.ok(available>0 && available<500);
+  const extra=make(available,i=>link('Extra '+i,remember('last/'+i,parent)));
+  const over=store([...accountFolders,...extra,link('One too many','extra')]);
+  await writeFile(account,over);
+  assert.equal(await run('overflow','FULL'),both,'Partial save after overflow');
+  assert.equal(await readFile(account,'utf8'),over);
+  const fits=store([...accountFolders,...extra]);
+  await writeFile(account,fits);
+  const full=await run(available,'SAVED');
+  assert.equal(verify(full).length,10000);
+  assert.equal(await run('repeat','REPEAT'),full,'Duplicate import changed the full sidebar');
+  assert.equal(await readFile(account,'utf8'),fits);
+  assert.equal(await readFile(local,'utf8'),localBody);
+  assert.equal(await readFile(arc,'utf8'),arcBody);
+  await rm(sources,{recursive:true});
+  assert.equal(await run('restore','RESTORED'),full);
+  log('Rejected an import one entry over the limit without partial changes, then filled all 10,000 entries and restarted without the sources.');
+});
