@@ -135,6 +135,7 @@ test('the landing page has a single direct download and shows the actual release
     assert.match(migration,/Passwords and cookies are separate, optional imports/);
     assert.match(migration,/⌃⌘I[\s\S]+Browsy → Import Browser Data…[\s\S]+Choose File…/);
     assert.match(migration,/Show in Sidebar[\s\S]+Numbered Chrome profiles get separate folders/);
+    assert.match(migration,/Current sidebar[\s\S]+Use HTML…/);
     assert.doesNotMatch(migration,/<(?:form|input|iframe)\b/i);
     assert.doesNotMatch(html,/<script|@@|https?:\/\/(?:www\.)?(?:gstatic|googleapis|googletagmanager)\./i);
     assert.equal((await readFile(join(out,'Browsy-arm64.dmg.sha256'),'utf8')),checksum);

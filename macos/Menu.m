@@ -30,8 +30,8 @@ NSURL *BrowsyChooseImportFile(BOOL chrome) {
         open.allowedContentTypes = @[UTTypeHTML];
     } else {
         open.title = @"Import Arc tabs and folders";
-        open.message = @"Select StorableSidebar.json, a dated sidebar backup or an Arc Markdown export. Only the selected file will be imported.";
-        open.allowedContentTypes = @[[UTType typeWithFilenameExtension:@"md"] ?: UTTypePlainText, UTTypePlainText, UTTypeJSON];
+        open.message = @"Select StorableSidebar.json, a dated backup, an Arc Markdown export or a bookmarks HTML file. Only the selected file will be imported.";
+        open.allowedContentTypes = @[[UTType typeWithFilenameExtension:@"md"] ?: UTTypePlainText, UTTypePlainText, UTTypeJSON, UTTypeHTML];
         // Arc keeps dated snapshots in the normally hidden Library directory.
         NSURL *directory=BrowsyImportSources.arcDirectory;
         if (directory) open.directoryURL=directory;

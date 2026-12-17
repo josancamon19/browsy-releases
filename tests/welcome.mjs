@@ -46,6 +46,10 @@ async function fixtures(sources) {
            'brief',{id:'brief',data:{tab:{savedTitle:'Brief',savedURL:base+'brief'}}},
            'retired',{id:'retired',data:{tab:{savedTitle:ignored.name,savedURL:ignored.url}}}]
   }]}}));
+  for (const [date,label] of [['2026-01-01','Older snapshot'],['2026-02-01','Newer snapshot']]) {
+    const saved=await readFile(join(arc,'StorableSidebar.json'),'utf8');
+    await writeFile(join(arc,'StorableSidebar.'+date+'-03-04-05-006.json'),saved.replace('Brief',label));
+  }
 }
 
 await withProfile(async({directory,start,stop})=>{
@@ -85,6 +89,7 @@ await withProfile(async({directory,start,stop})=>{
   ];
   for(const [name,path,parent] of pages) assert.equal(item(name,parent.id).url,base+path);
   assert.equal(entries.filter(entry=>entry.url?.startsWith(base)).length,pages.length);
+  log('Reviewed a dated Arc backup, preserved the selection after refresh and returned to the current sidebar.');
   log('Reviewed Arc and Chrome, declined a stale preview and imported only the selected pages.');
 
   await rm(sources,{recursive:true});
@@ -97,5 +102,16 @@ await withProfile(async({directory,start,stop})=>{
   await check('RESTORED');
   assert.equal(await readFile(sidebar,'utf8'),saved);
   log('Restarted without source profiles and reviewed Arc Markdown and Chrome HTML, including recovery from an empty file.');
-  log('Kept Use HTML tied to the encrypted profile and Choose File independent of the previous choice.');
+  log('Retried a failed HTML export in the encrypted profile and kept Choose File independent of the previous choice.');
+  await rm(result);
+  await writeFile(join(directory,'welcome-arc-html'),'1');
+  await check('ARC HTML');
+  const imported=JSON.parse(await readFile(sidebar,'utf8')).entries;
+  const bookmarks=imported.find(entry=>entry.name==='Bookmarks' && entry.parent===arc.id);
+  const exported=imported.filter(entry=>entry.url===base+'export');
+  assert.equal(exported.length,1);
+  assert.equal(exported[0].parent,bookmarks.id);
+  assert.equal(bookmarks.collapsed,false);
+  assert.equal(imported.find(item=>item.id===arc.id).collapsed,false);
+  log('Saved an Arc HTML export in Bookmarks, expanded both levels of the sidebar and kept every page closed.');
 });

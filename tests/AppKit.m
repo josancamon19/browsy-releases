@@ -39,7 +39,8 @@ NSURL *BrowsySelectExport(NSOpenPanel *panel) {
         return [exportFile.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Chrome Bookmarks.html"];
     }
     UTType *markdown=[UTType typeWithFilenameExtension:@"md"] ?: UTTypePlainText;
-    if (![panel.allowedContentTypes containsObject:markdown]) return nil;
+    if (![panel.allowedContentTypes containsObject:markdown] ||
+        ![panel.allowedContentTypes containsObject:UTTypeHTML]) return nil;
     if (importSource==ArcBackup) {
         if (![panel.allowedContentTypes containsObject:UTTypeJSON]) return nil;
         return [exportFile.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"StorableSidebar.2026-01-02-03-04-05-006.JSON"];

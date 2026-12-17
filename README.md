@@ -52,7 +52,7 @@ The launcher looks first in `~/Applications`, then in `/Applications` and finall
 
 ## Move from Arc or Chrome
 
-On your first launch, Browsy looks for an Arc sidebar and Chrome bookmark files on this Mac. If it finds either, you’ll see **Welcome to Browsy**.
+On your first launch, Browsy looks for Arc’s current sidebar, dated backups and Chrome bookmark files on this Mac. If it finds either, you’ll see **Welcome to Browsy**.
 
 1. Choose **Review…** next to Arc or Chrome. If you have several Chrome profiles, pick one first.
 2. Check the destination, counts, titles and skipped links. Choose **Import** to save the reviewed pages. Your original files stay untouched.
@@ -60,12 +60,14 @@ On your first launch, Browsy looks for an Arc sidebar and Chrome bookmark files 
 
 You can **Skip for Now**. To start again, press **⌃⌘I** or choose **Browsy → Import Browser Data…**. This also works after an upgrade or if you opened a link on first launch. The Arc and Chrome commands in **File** open the same review for just that browser.
 
-**From Arc** keeps spaces with matching titles in separate numbered folders. **From Chrome** holds the default profile and HTML exports selected with **Choose File…**. Other local profiles get their own folder, such as **From Chrome · Profile 2**, including when you use **Use HTML…** beside an encrypted profile. Repeating the same import skips links already in the same folder. Browsy leaves older, combined imports where they were, so you might see a second copy the first time you separate them.
+**From Arc** keeps same-named spaces and sibling folders separate with numbered labels. **From Chrome** holds the default profile and Chrome HTML exports selected with **Choose File…**. Other local profiles get their own folder, such as **From Chrome · Profile 2**, including when you use **Use HTML…** beside an encrypted profile. Repeating the same import skips links already in the same folder. Browsy leaves older, combined imports where they were, so you might see a second copy the first time you separate them.
 
 | Data | Steps |
 | --- | --- |
 | Arc spaces, favorites, folders and tabs | Review the current sidebar. To leave out separate bookmark files from Arc profiles, turn off **Include bookmarks from all profiles**. |
-| An earlier Arc sidebar | Use **Choose File… → Arc sidebar or Markdown…** and select a dated `StorableSidebar.*.json` from `~/Library/Application Support/Arc` or [Arc’s Markdown export](https://resources.arc.net/hc/en-us/articles/25583851606039-How-Do-I-Export-My-Data-from-Arc). Browsy reads only the selected file. |
+| An earlier Arc sidebar | Open **Current sidebar** and choose a date. If only backups remain, the most recent appears first. Browsy checks the selected file again before previewing it. |
+| Arc profile bookmarks | If any profile is encrypted or unavailable, Browsy offers the sidebar alone. To add a bookmarks HTML file separately, use **Choose File… → Arc sidebar, Markdown or HTML…**. The pages go in **From Arc › Bookmarks**. |
+| An Arc export or a backup stored elsewhere | Use **Choose File… → Arc sidebar, Markdown or HTML…** and select a dated `StorableSidebar.*.json` from `~/Library/Application Support/Arc` or [Arc’s Markdown export](https://resources.arc.net/hc/en-us/articles/25583851606039-How-Do-I-Export-My-Data-from-Arc). Browsy reads only the selected file. |
 | Chrome bookmarks | Profiles appear by folder name. To identify yours, look at the end of **Profile Path** in `chrome://version`. Browsy checks local and account bookmarks on this Mac. For encrypted profiles, choose **Use HTML…** with [Chrome’s bookmarks export](https://support.google.com/chrome/answer/96816?hl=en). You can also use **Choose File…** if a browser is missing. |
 | Open Chrome tabs | Before you review the profile, [press ⇧⌘D in each Chrome window](https://support.google.com/chrome/answer/157179?co=GENIE.Platform%3DDesktop&hl=en) to save its tabs in a bookmark folder. If the profile is missing, click the refresh arrow in Browsy to check again. |
 | Chrome history | After importing bookmarks, choose **Browsing history → Choose…**. If your profile appears, select it and check only **Browsing history**. You can also open the history importer from the Chrome guide. |

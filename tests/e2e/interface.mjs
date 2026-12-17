@@ -47,6 +47,9 @@ async function checkSource(tab,browser) {
     assert.ok(!text.includes('This Mac'));
     assert.ok(visible.includes('⌃⌘I') && visible.includes('Show in Sidebar'));
     assert.equal(visible.includes('numbered profile folder'),browser==='chrome');
+    assert.equal(text.includes('Use HTML…'),browser==='chrome');
+    for (const hint of ['Current sidebar','From Arc › Bookmarks','skips all separate bookmark files'])
+      assert.equal(text.includes(hint),browser==='arc');
   }
   for (const hint of ['Include bookmarks','Markdown export'])
     assert.equal(text.includes(hint),browser==='arc');
