@@ -70,6 +70,19 @@ jobs:
           set -euo pipefail
           node --test tests/navigation-page.test.mjs
           make build
+      - name: Let the hosted build load subside
+        run: |
+          set -euo pipefail
+          for ((check=1;check<=30;check++)); do
+            sysctl vm.loadavg kern.memorystatus_vm_pressure_level
+            if [[ $(sysctl -n kern.memorystatus_vm_pressure_level) == 1 ]] &&
+               sysctl -n vm.loadavg | awk '{exit !($2>0 && $2<7)}'; then
+              exit 0
+            fi
+            sleep 6
+          done
+          echo 'Still too busy to measure after three minutes' >&2
+          exit 1
       - name: Open each page in a disposable offscreen session
         run: bash tests/compare/paint-local.sh
       - name: Verify that the result covers every comparison
