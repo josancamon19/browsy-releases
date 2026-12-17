@@ -128,6 +128,8 @@ typedef NS_ENUM(NSInteger,BrowsyDropMark) {BrowsyDropNone,BrowsyDropBefore,Brows
 @property(nonatomic) NSArray<NSDictionary *> *windows;
 @property(nonatomic,readwrite) NSDictionary *view;
 @property(nonatomic) NSArray<NSDictionary *> *savedRows;
+@property(nonatomic) NSArray<NSDictionary *> *folderCache;
+@property(nonatomic) NSDictionary<NSNumber *,NSNumber *> *folderParents;
 @property(nonatomic) NSInteger savedStart;
 @property(nonatomic) NSScrollView *scroll;
 @property(nonatomic) BrowsyFlippedView *list;
@@ -646,9 +648,11 @@ static void configureRow(BrowsyRow *button,NSString *kind,NSString *name,NSStrin
     BOOL changed=![_revision isEqual:next[@"revision"]];
     _revision=next[@"revision"];
     [next removeObjectForKey:@"revision"];
-    if (!next[@"folders"]) next[@"folders"]=_view[@"folders"];
-    if (changed) _savedRows=nil;
-    else if ([_view isEqual:next]) {
+    if (changed) {
+        _savedRows=nil;
+        _folderCache=nil;
+        _folderParents=nil;
+    } else if ([_view isEqual:next]) {
         [self updateWindows:windows];
         return;
     } else if ([self canRefreshLiveTabs:next]) {
@@ -905,20 +909,38 @@ static void configureRow(BrowsyRow *button,NSString *kind,NSString *name,NSStrin
     menuItem(menu,@"Settings",^{BrowsyShowPage(self.windowID,BrowsySettingsURL);});
     [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,0) inView:sender];
 }
+- (void)viewDidHide {
+    [super viewDidHide];
+    _folderCache=nil;
+    _folderParents=nil;
+}
+// A destination list can be much larger than the visible sidebar. Keep it
+// out of the snapshots used for tab updates, scrolling and layout.
+- (NSArray<NSDictionary *> *)folderDestinations {
+    if (!_windowID || !_revision.unsignedLongLongValue || self.isHiddenOrHasHiddenAncestor ||
+        !self.window.isVisible || self.window.isMiniaturized) return nil;
+    if (!_folderCache) {
+        NSDictionary *reply=BrowsyRequest(@{@"op":@"folders",@"window":_windowID,@"revision":_revision});
+        _folderCache=reply[@"folders"];
+    }
+    return _folderCache;
+}
 - (BOOL)canMove:(NSDictionary *)source to:(NSNumber *)parent {
     if (![source[@"folder"] boolValue]) return YES;
     if ([parent isEqual:@1]) return NO;
     if ([parent isEqual:@0]) return YES;
-    NSArray *folders=_view[@"folders"];
-    NSInteger position=[folders indexOfObjectPassingTest:^BOOL(NSDictionary *row,NSUInteger i,BOOL *stop){
-        return [row[@"id"] isEqual:parent];
-    }];
-    if (position==NSNotFound) return NO;
-    for (;position>=0;--position) {
-        NSDictionary *folder=folders[position];
-        if (![folder[@"id"] isEqual:parent]) continue;
+    NSArray *folders=[self folderDestinations];
+    if (!folders) return NO;
+    // Check just the ancestors on each drag update, even in a wide tree.
+    if (!_folderParents) {
+        NSMutableDictionary *parents=[NSMutableDictionary dictionaryWithCapacity:folders.count];
+        for (NSDictionary *folder in folders) parents[folder[@"id"]]=folder[@"parent"];
+        _folderParents=parents;
+    }
+    if (!source[@"id"] || !_folderParents[source[@"id"]]) return NO;
+    for (NSUInteger steps=0; parent && steps<folders.count; ++steps) {
         if ([parent isEqual:source[@"id"]]) return NO;
-        parent=folder[@"parent"];
+        parent=_folderParents[parent];
         if ([parent isEqual:@0]) return YES;
     }
     return NO;
@@ -977,12 +999,14 @@ static void configureRow(BrowsyRow *button,NSString *kind,NSString *name,NSStrin
 - (NSMenu *)destinationMenuForRow:(NSDictionary *)row {
     BOOL saved=[row[@"id"] longLongValue]!=0;
     if (!saved && !isWebAddress(row[@"url"])) return nil;
+    NSArray *destinations=[self folderDestinations];
+    if (!destinations) return nil;
     NSMenu *folders=[NSMenu new];
     if (!saved || [row[@"parent"] longLongValue]) menuItem(folders,@"Sidebar",^{[self saveRow:row in:@0];});
     // Rust lists every folder in depth-first order, including collapsed
     // descendants. Skip the source's whole subtree in one pass.
     NSInteger skipDepth=-1;
-    for (NSDictionary *f in _view[@"folders"]) {
+    for (NSDictionary *f in destinations) {
         NSInteger depth=[f[@"depth"] integerValue];
         if (skipDepth>=0) {
             if (depth>skipDepth) continue;

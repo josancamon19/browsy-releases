@@ -174,12 +174,16 @@ static void libraryBench(void) {
     rail.windowID=@0;
     NSArray *windows=@[@{@"window":rail.windowID,@"name":@"Benchmark"}];
     NSDictionary *command=@{@"op":@"view",@"window":rail.windowID,@"tabs":@[]};
+    NSDictionary *initial=request(command);
+    NSCAssert(!initial[@"folders"],@"First paint included every folder");
+    NSDictionary *destinations=@{@"op":@"folders",@"window":rail.windowID,@"revision":initial[@"revision"]};
     NSDictionary *toggle=nil;
-    for (NSDictionary *folder in request(command)[@"folders"]) {
+    for (NSDictionary *folder in request(destinations)[@"folders"]) {
         if ([folder[@"name"] isEqual:@"From Arc"]) request(@{@"op":@"toggle",@"id":folder[@"id"]});
         if ([folder[@"name"] isEqual:@"Benchmark"]) toggle=@{@"op":@"toggle",@"id":folder[@"id"]};
     }
     NSCAssert(toggle,@"Missing generated folder");
+    NSCAssert(BrowsyRequest(destinations)[@"error"],@"A stale destination request succeeded");
     [rail update:request(command) windows:windows];
     for (int i=0;i<21;++i) @autoreleasepool {
         BOOL open=(i%2==0);
@@ -189,6 +193,7 @@ static void libraryBench(void) {
         [rail update:view windows:windows];
         [rail layoutSubtreeIfNeeded];
         double end=now();
+        NSCAssert(!view[@"folders"] && ![rail valueForKey:@"folderCache"],@"Layout loaded every folder");
         NSCAssert(([view[@"saved_count"] integerValue]>=5000)==open,@"Wrong folder state");
         if (i) record(open ? @"expand" : @"collapse",end-begin);
     }

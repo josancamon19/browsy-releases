@@ -393,7 +393,9 @@ static void disableChoices(NSView *view) {
 - (void)readFile:(NSURL *)file chrome:(BOOL)chrome profile:(NSString *)profile {
     if (_draft) return;
     _chrome=chrome;
-    _retryProfile=file && chrome ? profile : nil;
+    // A local read can fail after discovery (truncated or newly synced stores).
+    // Only a generic file selection is independent of the chosen profile.
+    _retryProfile=chrome ? profile : nil;
     NSString *backup=(chrome || file) ? nil : _backup;
     BOOL include=!chrome && !file && !backup && _bookmarks;
     if (chrome && !file && !profile) return;

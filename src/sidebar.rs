@@ -154,7 +154,8 @@ struct Location {
 #[derive(Default)]
 struct Outline {
     favorites: Vec<usize>,
-    folders: Vec<Slot>,
+    // Include collapsed descendants in menu order without materializing rows.
+    folders: Vec<(usize, usize)>,
     saved: Vec<Slot>,
     locations: HashMap<Id, Location>,
     by_url: Vec<usize>,
@@ -181,11 +182,7 @@ impl Outline {
             let location = outline.locations.get_mut(&item.id).unwrap();
             let entry = location.entry;
             if item.url.is_none() {
-                outline.folders.push(Slot {
-                    entry,
-                    depth,
-                    next: None,
-                });
+                outline.folders.push((entry, depth));
             } else if !item.is_shortcut() {
                 outline.by_url.push(entry);
             }
@@ -263,15 +260,7 @@ impl Window {
             .collect()
     }
 
-    fn render(
-        &mut self,
-        entries: &[Item],
-        outline: &Outline,
-        tabs: &[Tab],
-        revision: u64,
-        stamp: u64,
-    ) -> Value {
-        let full = revision == 0 || revision != self.revision;
+    fn render(&mut self, entries: &[Item], outline: &Outline, tabs: &[Tab], stamp: u64) -> Value {
         let previous = std::mem::take(&mut self.activity);
         let (favorites, open, stable_bindings) = self.refresh(entries, outline, tabs, true);
         // An ordinary tab switch can reuse the native viewport, even when
@@ -294,7 +283,7 @@ impl Window {
             .bound
             .iter()
             .find_map(|(&id, &tab)| (tab == selection).then_some(id));
-        let mut reply = json!({
+        json!({
             "favorites":favorites,
             "tabs":open,
             "saved_count":outline.saved.len(),
@@ -303,16 +292,7 @@ impl Window {
             "selection":selection,
             "selected_item":selected_item,
             "stable_selection":stable_selection,
-        });
-        if full {
-            let folders: Vec<_> = outline
-                .folders
-                .iter()
-                .map(|slot| Row::saved(&entries[slot.entry], slot.depth, None))
-                .collect();
-            reply["folders"] = json!(folders);
-        }
-        reply
+        })
     }
 
     // A hidden window still needs sticky, per-window tab bindings. The
@@ -495,6 +475,8 @@ pub enum Command {
     View {
         window: Id,
         tabs: Vec<Tab>,
+        // Existing clients send the previous revision. Only requests for
+        // saved rows and folder destinations need to match a snapshot.
         #[serde(default)]
         revision: u64,
     },
@@ -507,6 +489,10 @@ pub enum Command {
         revision: u64,
         start: usize,
         count: usize,
+    },
+    Folders {
+        window: Id,
+        revision: u64,
     },
     Forget {
         window: Id,
@@ -694,13 +680,17 @@ impl Sidebar {
         }
     }
 
+    fn rendered_outline(&self, window: Id, revision: u64) -> Result<(&Window, &Outline)> {
+        self.windows
+            .get(&window)
+            .filter(|w| revision != 0 && revision == w.revision)
+            .zip(self.outline.as_ref())
+            .ok_or_else(|| "The saved list changed.".into())
+    }
+
     pub fn run(&mut self, command: Command) -> Result<Value> {
         match command {
-            Command::View {
-                window,
-                tabs,
-                revision,
-            } => {
+            Command::View { window, tabs, .. } => {
                 let outline = self
                     .outline
                     .get_or_insert_with(|| Outline::new(&self.library));
@@ -709,7 +699,6 @@ impl Sidebar {
                     self.library.entries(),
                     outline,
                     &tabs,
-                    revision,
                     self.stamp,
                 ));
             }
@@ -729,15 +718,22 @@ impl Sidebar {
                 start,
                 count,
             } => {
-                let Some((state, outline)) = self
-                    .windows
-                    .get(&window)
-                    .filter(|w| revision != 0 && revision == w.revision)
-                    .zip(self.outline.as_ref())
-                else {
-                    return Err("The saved list changed.".into());
-                };
+                let (state, outline) = self.rendered_outline(window, revision)?;
                 return Ok(json!({"rows":state.rows(self.library.entries(),outline,start,count)}));
+            }
+            Command::Folders { window, revision } => {
+                let (_, outline) = self.rendered_outline(window, revision)?;
+                let entries = self.library.entries();
+                let mut reply = json!({});
+                reply["folders"] = outline
+                    .folders
+                    .iter()
+                    .map(|&(entry, depth)| {
+                        let item = &entries[entry];
+                        json!({"id":item.id,"parent":item.parent,"depth":depth,"name":item.name})
+                    })
+                    .collect();
+                return Ok(reply);
             }
             Command::Forget { window } => {
                 self.windows.remove(&window);
@@ -1480,19 +1476,19 @@ mod tests {
         };
         let mut visible = Window::default();
         let mut hidden = Window::default();
-        let first = visible.render(entries, &outline, &tabs, 0, 1);
+        let first = visible.render(entries, &outline, &tabs, 1);
         let shortcuts = hidden.shortcuts(entries, &outline, &tabs);
         check(&first);
         check(&shortcuts);
         assert_eq!(first["selected_item"], pins[0]);
         tabs[1].name = "Inbox (42)".into();
         tabs[2].name = "Another mailbox".into();
-        let next = visible.render(entries, &outline, &tabs, 1, 2);
+        let next = visible.render(entries, &outline, &tabs, 2);
         check(&next);
         assert_eq!(next["favorites"], first["favorites"]);
         assert_eq!(next["tabs"][0]["name"], tabs[2].name);
         assert_eq!(hidden.shortcuts(entries, &outline, &tabs), shortcuts);
-        let expanded = hidden.render(entries, &outline, &tabs, 0, 1);
+        let expanded = hidden.render(entries, &outline, &tabs, 1);
         assert_eq!(expanded["favorites"], next["favorites"]);
         assert_eq!(expanded["tabs"], next["tabs"]);
     }
@@ -1518,15 +1514,13 @@ mod tests {
         tabs[5].loading = true;
         tabs.extend((8..=100).map(|i| page(i, &format!("https://example.com/{i}"))));
         let mut window = Window::default();
-        let mut cached = window.render(entries, &outline, &tabs, 0, 1);
+        let mut cached = window.render(entries, &outline, &tabs, 1);
         assert_eq!(cached["stable_selection"], true);
         assert_eq!(cached["favorites"][0]["tab"], 2);
         assert_eq!(cached["favorites"][1]["tab"], 3);
         let bindings = window.bound.clone();
         let activity = window.activity.clone();
         assert!(!activity.is_empty());
-        let revision = cached["revision"].as_u64().unwrap();
-        cached.as_object_mut().unwrap().remove("folders");
         for (i, next) in [100, 2, 3, 4, 5, 7, 1, 5, 2, 100].into_iter().enumerate() {
             for t in &mut tabs {
                 t.active = t.tab == next;
@@ -1549,7 +1543,7 @@ mod tests {
             assert_eq!(changed, 2);
             cached["selection"] = json!(next);
             cached["selected_item"] = item;
-            let full = window.render(entries, &outline, &tabs, revision, i as u64 + 2);
+            let full = window.render(entries, &outline, &tabs, i as u64 + 2);
             assert_eq!(full, cached, "switch to tab {next}");
             assert_eq!(window.bound, bindings);
             assert_eq!(window.activity, activity);
@@ -1569,14 +1563,14 @@ mod tests {
             page(3, "https://mail.google.com/mail/u/0/#inbox"),
         ];
         let mut window = Window::default();
-        let first = window.render(entries, &outline, &tabs, 0, 1);
+        let first = window.render(entries, &outline, &tabs, 1);
         assert_eq!(window.bound[&saved], 2);
         assert_eq!(first["favorites"][0]["tab"], 1);
         assert_eq!(first["tabs"][0]["tab"], 3);
         assert_eq!(first["stable_selection"], false);
         tabs[1].active = false;
         tabs[2].active = true;
-        let switched = window.render(entries, &outline, &tabs, 1, 2);
+        let switched = window.render(entries, &outline, &tabs, 2);
         assert_eq!(window.bound[&saved], 2);
         assert_eq!(switched["favorites"][0]["tab"], 3);
         assert_eq!(switched["tabs"][0]["tab"], 1);
@@ -1588,7 +1582,7 @@ mod tests {
         let mut library = Library::default();
         let folder = library.children(0).next().unwrap().id;
         let visible = |library: &Library, tabs: &[Tab]| {
-            Window::default().render(library.entries(), &Outline::new(library), tabs, 0, 1)
+            Window::default().render(library.entries(), &Outline::new(library), tabs, 1)
         };
         let saved = [page(1, "https://github.com/")];
         assert_eq!(visible(&library, &saved)["stable_selection"], false);
@@ -1657,7 +1651,7 @@ mod tests {
         let github = library.children(folder).next().unwrap().id;
         let gmail = library.children(FAVORITES).next().unwrap().id;
         let mut render = |lib: &Library, url: &str| {
-            window.render(lib.entries(), &Outline::new(lib), &[page(1, url)], 0, 1)
+            window.render(lib.entries(), &Outline::new(lib), &[page(1, url)], 1)
         };
         let open = render(&library, "https://github.com/");
         assert_eq!(open["selected_item"], github);
@@ -1917,6 +1911,59 @@ mod tests {
         Ok(model.run(command)?["rows"].take())
     }
 
+    fn folders(model: &mut Sidebar, window: Id, view: &Value) -> Result<Value> {
+        let command = serde_json::from_value(json!({"op":"folders","window":window,
+            "revision":view["revision"]}))
+        .map_err(|e| e.to_string())?;
+        Ok(model.run(command)?["folders"].take())
+    }
+
+    #[test]
+    fn a_large_collapsed_import_only_sends_folder_destinations_on_demand() {
+        let path = std::env::temp_dir().join(format!("browsy-folders-{}.json", std::process::id()));
+        let mut model = Sidebar::open(path).unwrap();
+        let mut index = crate::library::ImportIndex::new(&mut model.library);
+        let (root, _) = index.folder(0, "From Arc").unwrap();
+        let (space, _) = index.folder(root, "Work").unwrap();
+        for n in 0..4000 {
+            let (folder, _) = index.folder(space, &format!("Project {n}")).unwrap();
+            index
+                .page(folder, "Saved", format!("https://test.invalid/{n}"))
+                .unwrap();
+        }
+        let render = |window| Command::View {
+            window,
+            tabs: (1..=4)
+                .map(|i| page(i, &format!("https://other.invalid/{i}")))
+                .collect(),
+            revision: 0,
+        };
+        let first = model.run(render(1)).unwrap();
+        let other = model.run(render(2)).unwrap();
+        for view in [&first, &other] {
+            assert!(view.get("folders").is_none());
+            assert!(view.to_string().len() < 2048);
+            assert_eq!(view["saved_count"], 5);
+        }
+        assert!(folders(&mut model, 1, &other).is_err());
+        assert!(folders(&mut model, 1, &json!({"revision":0})).is_err());
+        let list = folders(&mut model, 1, &first).unwrap();
+        assert_eq!(list.as_array().unwrap().len(), 4003);
+        assert_eq!(list[0]["name"], "Code");
+        assert_eq!(
+            list[1],
+            json!({"id":root,"parent":0,"depth":0,"name":"From Arc"})
+        );
+        assert_eq!(
+            list[2],
+            json!({"id":space,"parent":root,"depth":1,"name":"Work"})
+        );
+        assert_eq!(list[3]["name"], "Project 0");
+        assert_eq!(list[4002]["name"], "Project 3999");
+        assert_eq!(list[4002]["parent"], space);
+        assert_eq!(list[4002]["depth"], 2);
+    }
+
     #[test]
     fn a_tab_change_does_not_resend_the_saved_library() {
         let path = std::env::temp_dir().join(format!("browsy-update-{}.json", std::process::id()));
@@ -1974,7 +2021,9 @@ mod tests {
         assert!(rows(&mut model, 1, &first, 1203, 1).is_err());
         let other = render(&mut model, 2, &next["revision"], json!([]));
         assert_eq!(model.run(binding(2)).unwrap()["tab"], 0);
-        assert_eq!(other["folders"], first["folders"]);
+        assert!(other.get("folders").is_none());
+        assert!(folders(&mut model, 1, &first).is_err());
+        let destinations = folders(&mut model, 2, &other).unwrap();
         assert_eq!(rows(&mut model, 2, &other, 1200, 4).unwrap(), tail);
         assert!(rows(&mut model, 2, &next, 1203, 1).is_err());
         let closed = render(&mut model, 1, &next["revision"], json!([]));
@@ -1992,6 +2041,7 @@ mod tests {
         let folder = head[0]["id"].as_u64().unwrap();
         model.run(Command::Toggle { id: folder }).unwrap();
         assert!(rows(&mut model, 1, &closed, 0, 4).is_err());
+        assert!(folders(&mut model, 2, &other).is_err());
         let changed = render(&mut model, 1, &closed["revision"], json!([]));
         assert_eq!(changed["saved_count"], 1201);
         assert_eq!(
@@ -2000,10 +2050,12 @@ mod tests {
         );
         assert!(rows(&mut model, 2, &other, 0, 4).is_err());
         let stale = render(&mut model, 1, &first["revision"], json!([]));
-        assert_eq!(stale["folders"], changed["folders"]);
+        assert!(stale.get("folders").is_none());
+        assert_eq!(folders(&mut model, 1, &stale).unwrap(), destinations);
         assert_eq!(stale["saved_count"], changed["saved_count"]);
         model.run(Command::Forget { window: 1 }).unwrap();
         assert!(rows(&mut model, 1, &stale, 0, 1).is_err());
+        assert!(folders(&mut model, 1, &stale).is_err());
         std::fs::remove_file(path).unwrap();
     }
 
@@ -2085,6 +2137,7 @@ mod tests {
         assert_eq!(result["favorites"][8]["url"], "https://test.invalid/4");
         assert_eq!(result["tabs"], json!([]));
         assert!(result.to_string().len() < 1024);
+        assert!(folders(&mut model, 8, &json!({"revision":0})).is_err());
         model.run(Command::Forget { window: 8 }).unwrap();
         assert!(!model.windows.contains_key(&8));
     }

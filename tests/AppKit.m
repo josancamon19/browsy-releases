@@ -176,17 +176,34 @@ static BOOL resizeWithSelectedFavorite(void) {
 
 // Inspect the actual destinations without displaying a popup menu.
 @interface BrowsyRail (FolderMenuChecks)
+- (NSArray<NSDictionary *> *)folderDestinations;
+- (BOOL)canMove:(NSDictionary *)source to:(NSNumber *)parent;
 - (NSMenu *)destinationMenuForRow:(NSDictionary *)row;
 @end
 
 static BOOL validDestinationMenus(BrowsyRail *rail) {
-    NSArray *folders=[rail valueForKey:@"view"][@"folders"];
+    NSDictionary *fromArc=[button(rail,@"From Arc") valueForKey:@"item"];
+    NSDictionary *workRow=[button(rail,@"Work") valueForKey:@"item"];
+    if (!fromArc || !workRow || rail.view[@"folders"] || [rail valueForKey:@"folderCache"]) return NO;
+    if ([rail destinationMenuForRow:@{@"id":@0,@"parent":@0,@"url":BrowsySettingsURL}] ||
+        [rail valueForKey:@"folderCache"]) return NO;
+    // The first drag over a folder loads the destinations. The menu and
+    // subsequent drag updates share that list until the next revision.
+    if ([rail canMove:fromArc to:workRow[@"id"]]) return NO;
+    NSArray *folders=[rail valueForKey:@"folderCache"];
+    NSDictionary *parents=[rail valueForKey:@"folderParents"];
     NSArray *names=[folders valueForKey:@"name"];
     if (![names isEqual:@[@"Code",@"From Arc",@"Work",@"Personal",@"Notes"]]) return NO;
+    if (parents.count!=folders.count || [folders[4] count]!=4 ||
+        [rail canMove:fromArc to:folders[4][@"id"]] || [rail canMove:workRow to:workRow[@"id"]] ||
+        [rail canMove:@{@"folder":@YES,@"id":@999999} to:fromArc[@"id"]] ||
+        [rail canMove:fromArc to:@999999] ||
+        ![rail canMove:workRow to:folders[4][@"id"]] || [rail canMove:workRow to:@1] ||
+        ![rail canMove:workRow to:@0]) return NO;
     // Personal is collapsed. Exclude Notes when moving Personal or From Arc,
     // but offer it at the original depth when moving Work.
-    NSMenu *arc=[rail destinationMenuForRow:folders[1]];
-    NSMenu *work=[rail destinationMenuForRow:folders[2]];
+    NSMenu *arc=[rail destinationMenuForRow:fromArc];
+    NSMenu *work=[rail destinationMenuForRow:workRow];
     NSMenu *personal=[rail destinationMenuForRow:folders[3]];
     if (![[arc.itemArray valueForKey:@"title"] isEqual:@[@"Code"]] ||
         ![[work.itemArray valueForKey:@"title"] isEqual:@[@"Sidebar",@"Code",@"Personal",@"Notes"]] ||
@@ -199,7 +216,7 @@ static BOOL validDestinationMenus(BrowsyRail *rail) {
     return [[page.itemArray valueForKey:@"title"] isEqual:@[@"Sidebar",@"Code",@"From Arc",@"Personal",@"Notes"]] &&
         [[favorite.itemArray valueForKey:@"title"] isEqual:all] &&
         [[live.itemArray valueForKey:@"title"] isEqual:all] &&
-        ![rail destinationMenuForRow:@{@"id":@0,@"parent":@0,@"url":BrowsySettingsURL}];
+        [rail folderDestinations]==folders && [rail valueForKey:@"folderParents"]==parents && !rail.view[@"folders"];
 }
 
 static BOOL reachable(NSView *host, NSView *control) {
@@ -596,7 +613,11 @@ static void runStep(void) {
                 finish(@"A background sidebar operation requested desktop input");return;
             }
             [logText appendString:@"✓ Report a duplicate folder and cancel text prompts without a dialog\n"];
-            if ([rail destinationMenuForRow:[code valueForKey:@"item"]]) {
+            if (rail.view[@"folders"] || [rail valueForKey:@"folderCache"]) {
+                finish(@"Folder destinations loaded before the first menu or drag");return;
+            }
+            if ([rail destinationMenuForRow:[code valueForKey:@"item"]] ||
+                [[rail valueForKey:@"folderCache"] count]!=1 || [rail valueForKey:@"folderParents"]) {
                 finish(@"The only root folder had an invalid move destination");return;
             }
             originalCode=code;
@@ -606,6 +627,9 @@ static void runStep(void) {
         }
         case 1: {
             if (!rail || button(rail,@"GitHub")) break;
+            if ([rail valueForKey:@"folderCache"]) {
+                finish(@"A folder toggle kept stale destinations");return;
+            }
             ImportState state=importAfterCancel(NO);
             if (state==Waiting) break;
             if (state==Failed) {finish(@"Arc file review failed");return;}
@@ -1570,7 +1594,11 @@ static void runStep(void) {
                 finish(@"Restored the wrong tabs in a named window");return;
             }
             for (id<BrowsyWindow> restored in wins) {
-                NSArray *folders=[[railFor(restored) valueForKey:@"view"][@"folders"] valueForKey:@"name"];
+                BrowsyRail *restoredRail=railFor(restored);
+                if (restoredRail.view[@"folders"] || [restoredRail valueForKey:@"folderCache"]) {
+                    finish(@"Restoring a window loaded every folder destination");return;
+                }
+                NSArray *folders=[[restoredRail folderDestinations] valueForKey:@"name"];
                 if (![folders containsObject:@"Recovery"] || ![folders containsObject:@"Open tabs"] ||
                     button(railFor(restored),@"Open tabs")) {
                     finish(@"The restored Arc backup was missing or expanded");return;
@@ -1789,6 +1817,12 @@ static void runStep(void) {
             static BOOL checking;
             NSView *host=win.nativeHandle.contentView;
             if (checking || rail || contentLeft(host)>=115 || !railFor(BrowsyFindWindow(second))) break;
+            for (NSView *view in host.subviews) {
+                if ([view isKindOfClass:BrowsyRail.class] && ([(BrowsyRail *)view folderDestinations] ||
+                    [view valueForKey:@"folderCache"] || [view valueForKey:@"folderParents"])) {
+                    finish(@"The collapsed sidebar still held folder destinations");return;
+                }
+            }
             for (NSView *page in host.subviews) {
                 if (page.hidden || NSIsEmptyRect(page.bounds) ||
                     ![page isKindOfClass:NSClassFromString(@"WebContentsViewCocoa")]) continue;
