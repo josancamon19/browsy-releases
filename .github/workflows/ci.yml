@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
@@ -24,8 +25,8 @@ jobs:
         id: build
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "5502e04f53cd0a7152c7c2cc1f88fd161a780969"
-          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ci.yml'
+          git merge-base --is-ancestor 5502e04f53cd0a7152c7c2cc1f88fd161a780969 HEAD
+          test "$(git diff --name-only 5502e04f53cd0a7152c7c2cc1f88fd161a780969 HEAD)" = '.github/workflows/ci.yml'
           make build
           test "$(plutil -extract LSBackgroundOnly raw '.build/Browsy Agent.app/Contents/Info.plist')" = true
       # Follow make live in order so a network failure on one site
