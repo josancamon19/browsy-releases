@@ -57,6 +57,23 @@ if any(flag in data for flag in (b"--use-fake-device-for-media-stream", b"--use-
                                  b"--auto-select-tab-capture-source-by-title", b"--auto-select-desktop-capture-source")):
     sys.exit("Found a media test override in " + sys.argv[1])
 ' "$bundle/MacOS/Browsy"
+    # A misspelled or retired feature is silently ignored by Chromium.
+    # Confirm the pinned Mac framework recognizes our two capture switches.
+    if [[ "$2" == com.browsy.desktop ]]; then
+        python3 -I - "$bundle/MacOS/Browsy" "$engine/Brave Browser Framework" <<'PYTHON'
+from mmap import ACCESS_READ, mmap
+from pathlib import Path
+import sys
+app = Path(sys.argv[1]).read_bytes()
+for name in (b"CGPreflightScreenCaptureAccess", b"CGRequestScreenCaptureAccess"):
+    if name in app:
+        sys.exit("Unexpected global screen capture call in Browsy")
+with open(sys.argv[2], "rb") as file, mmap(file.fileno(), 0, access=ACCESS_READ) as engine:
+    for name in (b"UseSCContentSharingPicker", b"WarmScreenCaptureSequoia"):
+        if name not in app or engine.find(name + b"\0") < 0:
+            sys.exit(f"Check support for {name.decode()} in the pinned Mac engine")
+PYTHON
+    fi
     cmp extension/manifest.json "$tools/manifest.json"
     cmp extension/mark.svg "$tools/mark.svg"
     for size in 16 48 128; do

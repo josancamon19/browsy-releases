@@ -162,7 +162,7 @@ static NSArray<NSString *> *readBookmarks(int root, NSString *path, BookmarkFile
 }
 
 + (instancetype)discover {
-    return [self discoverSources:BrowsyImportArcSidebar|BrowsyImportArcBookmarks|BrowsyImportChromeBookmarks];
+    return [self discoverSources:BrowsyImportAll];
 }
 
 + (instancetype)discoverSources:(BrowsyImportOptions)options {
@@ -172,6 +172,7 @@ static NSArray<NSString *> *readBookmarks(int root, NSString *path, BookmarkFile
 - (instancetype)initWithOptions:(BrowsyImportOptions)options {
     self=[super init];
     if (!self) return nil;
+    _options=options;
     _arcFiles=@{};
     if (options & BrowsyImportArcSidebar) {
         NSURL *source=BrowsyLocalSource(NO);
@@ -215,9 +216,12 @@ static NSArray<NSString *> *readBookmarks(int root, NSString *path, BookmarkFile
                 close(chrome);
             }
         }
-        if (stores.count==2) return @{@"op":@"import_chrome_bookmarks",@"json":stores[0],
-                                      @"account":stores[1],@"preview":@YES};
-        if (stores.count==1) return @{@"op":@"import_chrome_bookmarks",@"json":stores[0],@"preview":@YES};
+        if (stores.count) {
+            NSMutableDictionary *request=[@{@"op":@"import_chrome_bookmarks",@"profile":profile,
+                @"json":stores[0],@"preview":@YES} mutableCopy];
+            if (stores.count==2) request[@"account"]=stores[1];
+            return [request copy];
+        }
         if (error) *error=encrypted?
             @"This Chrome profile has encrypted bookmarks. In Chrome’s Bookmark Manager, choose ⋮ → Export bookmarks, then select the HTML file in Browsy.":
             @"Couldn’t read this Chrome profile’s bookmarks. Review the profile again or choose an HTML export.";

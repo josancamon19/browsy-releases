@@ -60,7 +60,6 @@ NSURL *BrowsyImportTestHome(void) {
     expect(home.length>0,"missing temporary home");
     return [NSURL fileURLWithPath:home isDirectory:YES];
 }
-NSModalResponse BrowsyChooseSource(NSAlert *choice) { expect(NO,"unexpected source dialog"); return NSAlertThirdButtonReturn; }
 static BOOL choseHTML;
 NSURL *BrowsySelectExport(NSOpenPanel *panel) {
     expect(step==Encrypted && !choseHTML && [panel.title isEqual:@"Import Chrome bookmarks"] &&
@@ -68,7 +67,6 @@ NSURL *BrowsySelectExport(NSOpenPanel *panel) {
     choseHTML=YES;
     return nil; // Cancel without ever presenting an open panel.
 }
-BOOL BrowsyReviewExport(NSAlert *review) { expect(NO,"unexpected review dialog"); return NO; }
 
 static NSButton *button(NSView *view,NSString *name) {
     if (view.hidden) return nil;
@@ -165,9 +163,15 @@ static void pollPanel(NSTimer *timer) {
             if (++stable<20) return;
             if (step!=Restart) {finish(timer);return;}
             NSMenuItem *item=[NSApp.mainMenu.itemArray.firstObject.submenu itemWithTag:40014];
+            NSEventModifierFlags flags=NSEventModifierFlagControl|NSEventModifierFlagCommand;
+            NSEvent *shortcut=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+                modifierFlags:flags timestamp:NSProcessInfo.processInfo.systemUptime
+                windowNumber:win.nativeHandle.windowNumber context:nil characters:@"i"
+                charactersIgnoringModifiers:@"i" isARepeat:NO keyCode:34];
             expect([item.target isKindOfClass:NSClassFromString(@"BrowsyMenu")] &&
-                [item.target validateMenuItem:item] && [NSApp sendAction:item.action to:item.target from:item],
-                "could not reopen from the application menu");
+                [item.keyEquivalent isEqual:@"i"] && item.keyEquivalentModifierMask==flags &&
+                [item.target validateMenuItem:item] && [NSApp.mainMenu performKeyEquivalent:shortcut],
+                "could not reopen from the application menu shortcut");
             step=Reopened;
             return;
         }

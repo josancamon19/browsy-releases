@@ -478,10 +478,12 @@ pub enum Command {
         preview: bool,
     },
     ImportChrome {
+        profile: Option<String>,
         html: String,
         preview: bool,
     },
     ImportChromeBookmarks {
+        profile: Option<String>,
         json: String,
         account: Option<String>,
         preview: bool,
@@ -530,6 +532,9 @@ pub enum Command {
     Toggle {
         id: Id,
     },
+    Reveal {
+        id: Id,
+    },
     Rename {
         id: Id,
         name: String,
@@ -550,15 +555,26 @@ impl Command {
             Self::ImportArc { markdown, preview } => {
                 Ok((crate::arc::merge(target, &markdown)?, preview))
             }
-            Self::ImportChrome { html, preview } => {
-                Ok((crate::chrome::merge(target, &html)?, preview))
-            }
+            Self::ImportChrome {
+                html,
+                profile,
+                preview,
+            } => Ok((
+                crate::chrome::merge(target, &html, profile.as_deref())?,
+                preview,
+            )),
             Self::ImportChromeBookmarks {
+                profile,
                 json,
                 account,
                 preview,
             } => Ok((
-                crate::chrome::merge_bookmarks(target, &json, account.as_deref())?,
+                crate::chrome::merge_bookmarks(
+                    target,
+                    &json,
+                    account.as_deref(),
+                    profile.as_deref(),
+                )?,
                 preview,
             )),
             Self::ImportArcSidebar {
@@ -602,6 +618,17 @@ impl ImportDraft {
             .map(|item| item.name.as_str())
             .collect();
         result["examples"] = json!(examples);
+        // The first appended entry may be deep inside a previous import.
+        // Return its actual top-level folder, including the stable row ID.
+        let mut root = tree
+            .entries()
+            .get(before)
+            .ok_or("No new pages to import.")?;
+        while root.parent != crate::library::ROOT {
+            root = tree.get(root.parent)?;
+        }
+        result["destination"] = json!(root.name);
+        result["folder"] = json!(root.id);
         *self = Self::Reviewed(revision, tree);
         Ok(result)
     }
@@ -734,6 +761,20 @@ impl Sidebar {
                 self.invalidate_rows();
                 return Ok(json!({}));
             }
+            Command::Reveal { id } => {
+                if self.library.reveal_and_save(id, &self.path)? {
+                    self.invalidate_rows();
+                }
+                let outline = self
+                    .outline
+                    .get_or_insert_with(|| Outline::new(&self.library));
+                let index = outline
+                    .locations
+                    .get(&id)
+                    .and_then(|pos| pos.saved)
+                    .ok_or("The folder is not visible in the sidebar.")?;
+                return Ok(json!({"index":index}));
+            }
             Command::Toggle { id } => {
                 self.library.toggle_and_save(id, &self.path)?;
                 self.invalidate_rows();
@@ -844,7 +885,8 @@ mod tests {
         let source = json!({"roots":{"other":{"type":"folder","children":links.map(
             |url| json!({"type":"url","name":"Shortcut","url":url})
         )}}});
-        let summary = crate::chrome::merge_bookmarks(&mut lib, &source.to_string(), None).unwrap();
+        let summary =
+            crate::chrome::merge_bookmarks(&mut lib, &source.to_string(), None, None).unwrap();
         assert_eq!((summary.pages, summary.skipped), (2, links.len() - 2));
         let shortcuts: Vec<_> = lib
             .entries()
@@ -888,6 +930,7 @@ mod tests {
 
     fn bookmarks(preview: bool) -> Command {
         Command::ImportChromeBookmarks {
+            profile: None,
             account: None,
             json: json!({"roots":{"other":{"type":"folder","children":[
                 {"type":"url","name":"Project","url":"https://example.test/code"},
@@ -900,6 +943,144 @@ mod tests {
     }
 
     #[test]
+    fn chrome_profiles_keep_the_same_paths_and_urls_separate_across_restarts() {
+        let path =
+            std::env::temp_dir().join(format!("browsy-profiles-{}.json", std::process::id()));
+        let mut sidebar = Sidebar::open(path.clone()).unwrap();
+        let from_profile = |profile: &str, page: &str| {
+            let store = |url: &str| {
+                json!({"roots":{"other":{"type":"folder","name":"Work","children":[
+                    {"type":"url","name":"Docs","url":url}
+                ]}}})
+                .to_string()
+            };
+            serde_json::from_value(json!({
+                "op":"import_chrome_bookmarks","profile":profile,"preview":true,
+                "json":store("https://docs.test"),"account":store(page)
+            }))
+            .unwrap()
+        };
+        let first = |profile: &str| from_profile(profile, "https://docs.test/");
+        let mut roots = HashSet::new();
+        for (profile, name) in [
+            ("Default", "From Chrome"),
+            ("Profile 2", "From Chrome · Profile 2"),
+            ("Profile 10", "From Chrome · Profile 10"),
+        ] {
+            let mut draft = sidebar.import_draft();
+            let review = draft.review(first(profile)).unwrap();
+            assert_eq!(review["destination"], name);
+            assert_eq!(review["pages"], 1);
+            assert_eq!(review["skipped"], 1);
+            let id = review["folder"].as_u64().unwrap();
+            assert!(roots.insert(id));
+            sidebar.accept_import(&mut draft).unwrap();
+            let root = sidebar.library.get(id).unwrap();
+            assert_eq!(root.name, name);
+            assert!(root.collapsed);
+        }
+        let mut sidebar = Sidebar::open(path.clone()).unwrap();
+        for profile in ["Default", "Profile 2", "Profile 10"] {
+            assert!(sidebar.import_draft().review(first(profile)).is_err());
+        }
+        for bad in [
+            "",
+            "Not a profile",
+            "Profile ",
+            "Profile 7/..",
+            "Profile 1\n",
+            "Profile ９",
+            &"Profile 1".repeat(8),
+        ] {
+            assert!(sidebar.import_draft().review(first(bad)).is_err());
+        }
+        let mut draft = sidebar.import_draft();
+        let review = draft
+            .review(from_profile("Profile 2", "https://new.test/"))
+            .unwrap();
+        assert_eq!(review["destination"], "From Chrome · Profile 2");
+        assert_eq!(review["pages"], 1);
+        assert_eq!(review["folders"], 0);
+        sidebar.accept_import(&mut draft).unwrap();
+        for id in roots {
+            let shelf = &sidebar.library;
+            let work = shelf
+                .entries()
+                .iter()
+                .find(|item| item.parent == id && item.name == "Work")
+                .unwrap();
+            let pages: Vec<_> = shelf
+                .entries()
+                .iter()
+                .filter(|item| item.parent == work.id)
+                .map(|item| item.url.as_deref().unwrap())
+                .collect();
+            if review["folder"] == id {
+                assert_eq!(pages, ["https://docs.test/", "https://new.test/"]);
+            } else {
+                assert_eq!(pages, ["https://docs.test/"]);
+            }
+        }
+        assert!(sidebar.windows.is_empty());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn revealing_an_import_expands_only_its_path_and_preserves_tabs() {
+        let path = std::env::temp_dir().join(format!("browsy-show-{}.json", std::process::id()));
+        let mut sidebar = Sidebar::open(path.clone()).unwrap();
+        let mut draft = sidebar.import_draft();
+        let id = draft.review(bookmarks(true)).unwrap()["folder"]
+            .as_u64()
+            .unwrap();
+        sidebar.accept_import(&mut draft).unwrap();
+        let subfolder = sidebar.library.children(id).next().unwrap().id;
+        let page = sidebar.library.children(subfolder).next().unwrap().id;
+        sidebar
+            .run(Command::Bind {
+                window: 42,
+                id: page,
+                tab: 21,
+            })
+            .unwrap();
+        let reveal =
+            |id: Id| serde_json::from_value::<Command>(json!({"op":"reveal","id":id})).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert!(sidebar.run(reveal(page)).is_err());
+        assert!(sidebar.run(reveal(0)).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let result = sidebar.run(reveal(id)).unwrap();
+        let saved = Library::load(&path).unwrap();
+        assert!(!saved.get(id).unwrap().collapsed);
+        assert!(saved.get(subfolder).unwrap().collapsed);
+        let outline = Outline::new(&saved);
+        let visible = outline.saved[result["index"].as_u64().unwrap() as usize].entry;
+        assert_eq!(saved.entries()[visible].id, id);
+        let revision = sidebar.edits;
+        assert_eq!(sidebar.run(reveal(id)).unwrap(), result);
+        assert_eq!(sidebar.edits, revision);
+        // A user can move the folder during the success step.
+        sidebar.run(Command::Toggle { id }).unwrap();
+        let before = sidebar.library.clone();
+        assert!(
+            sidebar
+                .library
+                .reveal_and_save(subfolder, &path.join("missing"))
+                .is_err()
+        );
+        assert_eq!(before, sidebar.library);
+        let index = sidebar.run(reveal(subfolder)).unwrap()["index"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(index, result["index"].as_u64().unwrap() + 1);
+        let saved = Library::load(&path).unwrap();
+        assert!(!saved.get(id).unwrap().collapsed);
+        assert!(!saved.get(subfolder).unwrap().collapsed);
+        assert_eq!(sidebar.windows[&42].bound[&page], 21);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn a_background_review_is_disposable_and_can_only_be_saved_once() {
         let path = std::env::temp_dir().join(format!("browsy-review-{}.json", std::process::id()));
         let mut sidebar = Sidebar::open(path.clone()).unwrap();
@@ -907,9 +1088,11 @@ mod tests {
         let review = |mut draft: ImportDraft| {
             std::thread::spawn(move || {
                 let summary = draft.review(bookmarks(true)).unwrap();
+                assert!(summary["folder"].as_u64().is_some());
                 assert_eq!(
                     summary,
-                    json!({"pages":1,"folders":1,"skipped":2,"examples":["Project"]})
+                    json!({"pages":1,"folders":1,"skipped":2,"examples":["Project"],
+                           "destination":"From Chrome","folder":summary["folder"]})
                 );
                 draft
             })
@@ -951,6 +1134,7 @@ mod tests {
                     {"type":"url","name":"Local","url":"https://example.test/would-leak"}
                 ]}}})
                 .to_string(),
+                profile: Some("Default".into()),
                 account: Some("{".into()),
                 preview: true,
             },
@@ -997,6 +1181,17 @@ mod tests {
             </DL><p></DL><p>"#;
         let preview = model.run(import(html, true)).unwrap();
         assert_eq!(preview, json!({"pages":1,"folders":1,"skipped":1}));
+        let exported = |profile: &str| {
+            serde_json::from_value(json!({
+                "op":"import_chrome","html":html,"profile":profile,"preview":true
+            }))
+            .unwrap()
+        };
+        assert!(model.import_draft().review(exported("Unknown")).is_err());
+        let selected = model.import_draft().review(exported("Profile 2")).unwrap();
+        assert_eq!(selected["destination"], "From Chrome · Profile 2");
+        let generic = model.import_draft().review(import(html, true)).unwrap();
+        assert_eq!(generic["destination"], "From Chrome");
         assert_eq!(before, model.library);
         assert!(!path.exists());
         assert_eq!(model.run(import(html, false)).unwrap(), preview);

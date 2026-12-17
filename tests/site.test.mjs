@@ -133,7 +133,8 @@ test('the landing page has a single direct download and shows the actual release
     assert.match(migration,/<summary>Move from Arc or Chrome<\/summary>/);
     assert.match(migration,/first launch[\s\S]+Review…[\s\S]+Import[\s\S]+From Arc[\s\S]+From Chrome/);
     assert.match(migration,/Passwords and cookies are separate, optional imports/);
-    assert.match(migration,/Browsy → Import Browser Data…[\s\S]+Choose File…/);
+    assert.match(migration,/⌃⌘I[\s\S]+Browsy → Import Browser Data…[\s\S]+Choose File…/);
+    assert.match(migration,/Show in Sidebar[\s\S]+Numbered Chrome profiles get separate folders/);
     assert.doesNotMatch(migration,/<(?:form|input|iframe)\b/i);
     assert.doesNotMatch(html,/<script|@@|https?:\/\/(?:www\.)?(?:gstatic|googleapis|googletagmanager)\./i);
     assert.equal((await readFile(join(out,'Browsy-arm64.dmg.sha256'),'utf8')),checksum);

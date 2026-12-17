@@ -7,7 +7,9 @@ BOOL BrowsyIsFirstLaunch(void);
 void BrowsyOfferWelcome(id<BrowsyWindow> window);
 // Return NO for a debugging session. Its import command only opens the guide.
 BOOL BrowsyShowImport(NSNumber *windowID);
+void BrowsyImportFromBrowser(NSNumber *windowID, BOOL chrome);
 BOOL BrowsyCanReadLocalSources(void);
+void BrowsyRevealImport(NSNumber *windowID, NSNumber *folder);
 NSURL *BrowsyChooseImportFile(BOOL chrome);
 
 #if !defined(BROWSY_BACKGROUND) || defined(BROWSY_ARC_FIXTURE)
@@ -23,4 +25,7 @@ NSURL *BrowsyChooseImportFile(BOOL chrome);
 - (instancetype)initWithSources:(BrowsyImportSources *)sources
                        windowID:(NSNumber *)windowID firstRun:(BOOL)firstRun;
 @end
+#if defined(BROWSY_BACKGROUND) && defined(BROWSY_ARC_FIXTURE)
+BrowsyWelcomePanel *BrowsyOffscreenImport(void);
+#endif
 #endif

@@ -6,7 +6,7 @@ Browsy’s Rust core, native Mac interface, bundled browser extension, build scr
 
 ## Browser engine
 
-The build downloads the Apple silicon release pinned in [engine.json](engine.json). The [Brave Browser Framework](https://github.com/brave/brave-core) supplies Chromium, V8, WebGL, DevTools and extension support. The current pin is [Brave v1.101.63](https://github.com/brave/brave-browser/releases/tag/v1.101.63). Its [corresponding Brave source](https://github.com/brave/brave-core/tree/v1.101.63) is available under MPL 2.0. Open `chrome://credits` in Browsy for the licenses and attribution for Chromium components.
+The build downloads the Apple silicon release pinned in [engine.json](engine.json). The [Brave Browser Framework](https://github.com/brave/brave-core) supplies Chromium, V8, WebGL, DevTools and extension support. The current pin is [Brave v1.101.66](https://github.com/brave/brave-browser/releases/tag/v1.101.66). Its [corresponding Brave source](https://github.com/brave/brave-core/tree/v1.101.66) is available under MPL 2.0. Open `chrome://credits` in Browsy for the licenses and attribution for Chromium components.
 
 [The build script](scripts/build.sh) stages the framework, resources and bundle metadata, changes the app identity, removes the vendor updaters and signs the resulting bundle. [The branding script](scripts/branding.py) applies product labels, macOS prompts and the local storage label. [The icon renderer](scripts/icon.m) and [resource script](scripts/product-ui.py) install the Browsy artwork in the app and its notification helpers. The resource script also points the About page at the Browsy release and help links. The build downloads the prebuilt framework separately.
 

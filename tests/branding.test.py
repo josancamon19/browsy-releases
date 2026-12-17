@@ -1,5 +1,7 @@
 """Offline locale checks. Never sign, launch, or write an engine bundle."""
 import importlib.util
+import json
+import os
 from pathlib import Path
 import plistlib
 import struct
@@ -8,10 +10,13 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# make update verifies a staged candidate before replacing engine.json.
+PIN = Path(os.environ.get("BROWSY_CANDIDATE") or ROOT / "engine.json")
+ENGINE = ROOT / ".build" / json.loads(PIN.read_bytes())["release"]
 spec = importlib.util.spec_from_file_location("branding", ROOT / "scripts/branding.py")
 branding = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(branding)
-PINNED = (ROOT / ".build/v1.101.63/Brave Browser.app/Contents/Frameworks" /
+PINNED = (ENGINE / "Brave Browser.app/Contents/Frameworks" /
           "Brave Browser Framework.framework/Resources/en.lproj/locale.pak")
 
 

@@ -1,6 +1,7 @@
 // Compiled only into a disposable test bundle. These exercise Browsy controls
 // in-process, without permission to control the user's desktop or other apps.
 #import "Browser.h"
+#import "Welcome.h"
 #import "ImportRoot.h"
 #import <objc/runtime.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -16,7 +17,6 @@ extern NSString *BrowsyCheckMediaPanel(NSMenu *app,NSData *(^render)(NSView *));
 static int step, tries;
 static CGFloat expandedLeft;
 static NSURL *exportFile;
-static int decisions;
 static enum { ExportFile, ArcBackup, LocalProfile } importSource;
 static BOOL sawRestoredSelection;
 static BOOL selectedOnNextTurn;
@@ -25,27 +25,6 @@ static BOOL menuUpdated;
 static int addressStage;
 static NSDictionary *tabsBeforeRename;
 static int resizeStep;
-
-NSModalResponse BrowsyChooseSource(NSAlert *choice) {
-    if ([choice.messageText isEqual:@"Choose a Chrome profile"]) {
-        NSPopUpButton *picker=(id)choice.accessoryView;
-        if (![picker isKindOfClass:NSPopUpButton.class] ||
-            ![picker.itemTitles isEqual:@[@"Default",@"Profile 2",@"Profile 10"]]) return NSAlertSecondButtonReturn;
-        [picker selectItemAtIndex:1];
-        return NSAlertFirstButtonReturn;
-    }
-    if (![@[@"Import Arc tabs and folders",@"Import Chrome bookmarks"] containsObject:choice.messageText] ||
-        ![[choice.buttons valueForKey:@"title"] isEqual:@[@"This Mac",@"Choose File…",@"Cancel"]])
-        return NSAlertThirdButtonReturn;
-    if ([choice.messageText isEqual:@"Import Arc tabs and folders"]) {
-        NSButton *include=(id)choice.accessoryView;
-        if (![include isKindOfClass:NSButton.class] || include.state!=NSControlStateValueOn ||
-            ![include.title containsString:@"Include bookmarks"]) return NSAlertThirdButtonReturn;
-        // Preview the sidebar alone first, cancel, then include both profiles.
-        if (importSource==LocalProfile && !decisions) include.state=NSControlStateValueOff;
-    }
-    return importSource==LocalProfile?NSAlertFirstButtonReturn:NSAlertSecondButtonReturn;
-}
 
 NSURL *BrowsyLocalSource(BOOL chrome) {
     NSURL *root=fixtureRoot(exportFile.URLByDeletingLastPathComponent);
@@ -68,36 +47,81 @@ NSURL *BrowsySelectExport(NSOpenPanel *panel) {
     return exportFile;
 }
 
-BOOL BrowsyReviewExport(NSAlert *review) {
-    BOOL chrome=[review.informativeText containsString:@"From Chrome"];
-    BOOL combined=!chrome && importSource==LocalProfile && decisions==1;
-    NSString *question=combined?@"Import 6 saved pages?":@"Import 2 saved pages?";
-    NSString *folders=chrome?@"2 folders":combined?@"7 folders":@"3 folders";
-    NSString *skipped=@"skip 2 duplicate";
-    if (importSource==ArcBackup) {
-        // The selected file lives next to both local bookmark profiles.
-        // Both previews must omit their four pages even with the box checked.
-        if (![review.informativeText containsString:@"From Arc"]) return NO;
-        question=@"Import 1 saved page?";
-        folders=@"2 folders";
-        skipped=@"skip 0 duplicate";
+static NSView *importView(NSView *view,NSString *name,BOOL text) {
+    if (text ? ([view isKindOfClass:NSTextField.class] && [[(NSTextField *)view stringValue] containsString:name]) :
+        [view.identifier isEqual:name]) return view;
+    for (NSView *child in view.subviews) {
+        NSView *match=importView(child,name,text);
+        if (match) return match;
     }
-    if (![review.messageText isEqual:question] || ![review.informativeText containsString:folders] ||
-        ![review.informativeText containsString:skipped] ||
-        ![review.buttons.firstObject.title isEqual:@"Import"] ||
-        ![review.buttons.lastObject.title isEqual:@"Cancel"]) return NO;
-    return ++decisions==2;
+    return nil;
 }
 
-static BOOL importAfterCancel(NSString *title) {
-    NSMenuItem *item=[[NSApp.mainMenu itemAtIndex:1].submenu itemWithTitle:title];
+typedef enum { Waiting, Imported, Failed } ImportState;
+
+// Let the same serial background reader run between ticks as in the app.
+// Only file selection is substituted. A cancelled draft must leave no trace.
+static ImportState importAfterCancel(BOOL chrome) {
+    static enum { Open, Choose, Review } phase;
+    static BOOL cancelled;
+    static NSData *prior;
     NSURL *shelf=[exportFile.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Sidebar.json"];
-    NSData *prior=[NSData dataWithContentsOfURL:shelf];
-    decisions=0;
-    if (!item || !prior || ![NSApp sendAction:item.action to:item.target from:item] ||
-        decisions!=1 || ![prior isEqual:[NSData dataWithContentsOfURL:shelf]]) return NO;
-    return [NSApp sendAction:item.action to:item.target from:item] && decisions==2 &&
-        ![prior isEqual:[NSData dataWithContentsOfURL:shelf]];
+    BrowsyWelcomePanel *panel=BrowsyOffscreenImport();
+    if (NSApp.active || panel.visible) return Failed;
+    if (phase==Open) {
+        NSString *title=chrome?@"Import Chrome Bookmarks…":@"Import Arc Tabs and Folders…";
+        NSMenuItem *item=[[NSApp.mainMenu itemAtIndex:1].submenu itemWithTitle:title];
+        prior=[NSData dataWithContentsOfURL:shelf];
+        if (panel || !item || !prior || ![item.target validateMenuItem:item] ||
+            ![NSApp sendAction:item.action to:item.target from:item]) return Failed;
+        phase=Choose;
+        return Waiting;
+    }
+    if (!panel) return Waiting;
+    if (![prior isEqual:[NSData dataWithContentsOfURL:shelf]]) return Failed;
+    NSView *body=panel.contentView;
+    if (phase==Choose) {
+        NSButton *choose=(id)importView(body,@"importFile",NO);
+        NSButton *review=(id)importView(body,chrome?@"reviewChrome":@"reviewArc",NO);
+        if (!review.enabled || !choose.enabled || choose.tag!=chrome ||
+            [choose isKindOfClass:NSPopUpButton.class] ||
+            importView(body,chrome?@"reviewArc":@"reviewChrome",NO)) return Failed;
+        if (importSource==LocalProfile && chrome) {
+            NSPopUpButton *picker=(id)importView(body,@"chromeProfile",NO);
+            if (![picker.itemTitles isEqual:@[@"Default",@"Profile 2",@"Profile 10"]]) return Failed;
+            [picker selectItemAtIndex:1];
+            if (![picker sendAction:picker.action to:picker.target]) return Failed;
+        } else if (!chrome) {
+            NSButton *include=(id)importView(body,@"includeArcBookmarks",NO);
+            if (!include.enabled || include.state!=NSControlStateValueOn) return Failed;
+            if (importSource==LocalProfile && !cancelled) [include performClick:nil];
+        }
+        [(importSource==LocalProfile?review:choose) performClick:nil];
+        phase=Review;
+        return Waiting;
+    }
+    NSButton *confirm=(id)importView(body,@"importConfirm",NO);
+    if (!confirm) return importView(body,@"No pages added",YES)?Failed:Waiting;
+    BOOL combined=!chrome && importSource==LocalProfile && cancelled;
+    NSString *folder=chrome?(importSource==LocalProfile?@"From Chrome · Profile 2":@"From Chrome"):@"From Arc";
+    NSString *counts=importSource==ArcBackup?@"1 page  ·  2 new folders":combined?@"6 pages  ·  7 new folders":
+        chrome?@"2 pages  ·  2 new folders":@"2 pages  ·  3 new folders";
+    NSButton *cancel=(id)importView(body,@"importCancel",NO);
+    if (!confirm.enabled || !cancel.enabled || !importView(body,folder,YES) || !importView(body,counts,YES) ||
+        ((importView(body,@"Skipping 2 duplicate",YES)!=nil)!=(importSource!=ArcBackup))) return Failed;
+    phase=Open;
+    if (!cancelled) {
+        [cancel performClick:nil];
+        cancelled=YES;
+        return !BrowsyOffscreenImport() && [prior isEqual:[NSData dataWithContentsOfURL:shelf]]?Waiting:Failed;
+    }
+    [confirm performClick:nil];
+    cancelled=NO;
+    if (!importView(panel.contentView,@"importDone",NO) || !importView(panel.contentView,folder,YES) ||
+        [prior isEqual:[NSData dataWithContentsOfURL:shelf]]) return Failed;
+    [panel close];
+    prior=nil;
+    return BrowsyOffscreenImport()?Failed:Imported;
 }
 
 static BrowsyRail *railFor(id<BrowsyWindow> win) {
@@ -581,9 +605,9 @@ static void runStep(void) {
         }
         case 1: {
             if (!rail || button(rail,@"GitHub")) break;
-            if (!importAfterCancel(@"Import Arc Tabs and Folders…")) {
-                finish(@"Arc file review failed");return;
-            }
+            ImportState state=importAfterCancel(NO);
+            if (state==Waiting) break;
+            if (state==Failed) {finish(@"Arc file review failed");return;}
             advance(@"Import a real Markdown file from the File menu after first canceling its preview");
             break;
         }
@@ -1513,24 +1537,20 @@ static void runStep(void) {
         case 35: {
             id<BrowsyWindow> other=BrowsyFindWindow(second);
             if (![other.activeTab.title isEqual:@"Research fixture"] || !button(railFor(other),@"Research")) break;
-            if (!importAfterCancel(@"Import Chrome Bookmarks…")) {
-                finish(@"Chrome bookmark review, cancellation or import failed");return;
+            static NSUInteger stage;
+            NSArray *reviews=@[@"Review a Chrome HTML export, cancel, then save it without opening any tabs",
+                @"Review a dated Arc JSON backup, cancel, then import only the selected file",
+                @"Review the current Arc sidebar, cancel, then save its folders without opening any tabs",
+                @"Choose one Chrome profile and import only its local bookmarks after review"];
+            importSource=stage==0?ExportFile:stage==1?ArcBackup:LocalProfile;
+            ImportState state=importAfterCancel(stage==0 || stage==3);
+            if (state==Waiting) break;
+            if (state==Failed) {
+                finish([@"Could not " stringByAppendingString:reviews[stage]]);return;
             }
-            [logText appendString:@"✓ Review a Chrome HTML export, cancel, then save it without opening any tabs\n"];
-            importSource=ArcBackup;
-            if (!importAfterCancel(@"Import Arc Tabs and Folders…")) {
-                finish(@"Selected Arc backup review, cancellation or import failed");return;
-            }
-            [logText appendString:@"✓ Review a dated Arc JSON backup, cancel, then import only the selected file\n"];
-            importSource=LocalProfile;
-            if (!importAfterCancel(@"Import Arc Tabs and Folders…")) {
-                finish(@"Local Arc sidebar review, cancellation or import failed");return;
-            }
-            [logText appendString:@"✓ Review the current Arc sidebar, cancel, then save its folders without opening any tabs\n"];
-            if (!importAfterCancel(@"Import Chrome Bookmarks…")) {
-                finish(@"Local Chrome profile selection, review, cancellation or import failed");return;
-            }
-            [logText appendString:@"✓ Choose one Chrome profile and import only its local bookmarks after review\n"];
+            [logText appendFormat:@"✓ %@\n",reviews[stage]];
+            tries=0;
+            if (++stage<reviews.count) break;
             if (other.tabs.count!=1 || win.tabs.count!=7) {finish(@"Windows shared tab lists");return;}
             advance(@"Quit with different active pages in two named windows");
             finish(@"PASS");return;
@@ -1558,7 +1578,8 @@ static void runStep(void) {
                     ![folders containsObject:@"API reference"] || button(railFor(restored),@"API reference")) {
                     finish(@"The restored Arc sidebar was missing or expanded");return;
                 }
-                if (![folders containsObject:@"From Chrome"] || ![folders containsObject:@"Bookmarks bar"] ||
+                if (![folders containsObject:@"From Chrome"] || ![folders containsObject:@"From Chrome · Profile 2"] ||
+                    ![folders containsObject:@"Bookmarks bar"] ||
                     ![folders containsObject:@"Code & Design"] || button(railFor(restored),@"Bookmarks bar") ||
                     ![folders containsObject:@"Projects"] || button(railFor(restored),@"Projects")) {
                     finish(@"The restored Chrome tree was missing or expanded");return;

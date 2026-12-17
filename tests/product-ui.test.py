@@ -2,6 +2,8 @@
 import gzip
 from hashlib import sha256
 import importlib.util
+import json
+import os
 from pathlib import Path
 import plistlib
 import struct
@@ -11,11 +13,14 @@ from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# make update verifies a staged candidate before replacing engine.json.
+PIN = Path(os.environ.get("BROWSY_CANDIDATE") or ROOT / "engine.json")
+ENGINE = ROOT / ".build" / json.loads(PIN.read_bytes())["release"]
 spec = importlib.util.spec_from_file_location("icons", ROOT / "scripts/product-ui.py")
 icons = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(icons)
 FRAMEWORK = Path("Frameworks/Brave Browser Framework.framework")
-PINNED = ROOT / ".build/v1.101.63/Brave Browser.app/Contents" / FRAMEWORK / "Resources"
+PINNED = ENGINE / "Brave Browser.app/Contents" / FRAMEWORK / "Resources"
 
 # The two 2x backgrounds have different canvas sizes in the original artwork.
 SIZES = {

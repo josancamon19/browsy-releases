@@ -637,6 +637,37 @@ static void refreshNow(void) {
     hasVisibleRail=visible;
 }
 
+#if !defined(BROWSY_BACKGROUND) || defined(BROWSY_ARC_FIXTURE)
+static void revealWhenReady(NSNumber *windowID, NSNumber *folder, NSUInteger attempt) {
+    id<BrowsyWindow> win=BrowsyFindWindow(windowID);
+    NSWindow *window=win.nativeHandle;
+    if (![win.mode isEqual:@"normal"] || !BrowsyCanReadLocalSources()) return;
+#ifndef BROWSY_BACKGROUND
+    if (attempt && (!NSApp.active || !window.keyWindow)) return;
+#endif
+    // An expanded strip can take a few frames to reach its minimum width.
+    // Toggle once, only in response to the user's Show in Sidebar click.
+    if (NSIsEmptyRect(railFrame(window))) {
+        if (!attempt) BrowsyToggleSidebar(windowID);
+        if (attempt<25) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,40*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+                revealWhenReady(windowID,folder,attempt+1);
+            });
+        }
+        return;
+    }
+    NSDictionary *response=BrowsyRequest(@{@"op":@"reveal",@"id":folder});
+    if (response[@"error"]) { BrowsyAlert(response[@"error"]);return; }
+    [snapshots removeAllObjects];
+    refreshNow();
+    [[rails objectForKey:window] showSavedIndex:[response[@"index"] unsignedIntegerValue]];
+}
+
+void BrowsyRevealImport(NSNumber *windowID, NSNumber *folder) {
+    if (windowID && folder) revealWhenReady(windowID,folder,0);
+}
+#endif
+
 static void schedule(int milliseconds) {
     // Window update notifications are noisy. Coalesce them, but never leave a
     // click or resize behind their timer. A later notification can reuse the

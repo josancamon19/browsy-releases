@@ -106,18 +106,37 @@ pub(crate) fn append_bookmarks(
     Ok(())
 }
 
+// A profile-specific HTML fallback must land in the same folder as
+// a local read. General exports have no reliable profile identity.
+fn destination(profile: Option<&str>) -> Result<String> {
+    Ok(match profile {
+        None | Some("Default") => "From Chrome".to_owned(),
+        Some(name) => {
+            if name.len() > 64
+                || !name.strip_prefix("Profile ").is_some_and(|suffix| {
+                    !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit())
+                })
+            {
+                return Err("Choose an available Chrome profile.".into());
+            }
+            format!("From Chrome · {name}")
+        }
+    })
+}
+
 // Chrome can split one profile's saved pages between Bookmarks and
 // AccountBookmarks. Keep a single limit, duplicate index and preview.
 pub fn merge_bookmarks(
     library: &mut Library,
     source: &str,
     account: Option<&str>,
+    profile: Option<&str>,
 ) -> Result<ImportSummary> {
     if source.len().saturating_add(account.map_or(0, str::len)) > MAX_BOOKMARK_BYTES {
         return Err("Chrome bookmarks exceed 16 MB. Try importing an HTML export.".into());
     }
     let mut output = ImportIndex::new(library);
-    let (root, _) = output.folder(ROOT, "From Chrome")?;
+    let (root, _) = output.folder(ROOT, &destination(profile)?)?;
     append_bookmarks(&mut output, root, None, source)?;
     if let Some(data) = account {
         append_bookmarks(&mut output, root, None, data)?;
@@ -145,7 +164,7 @@ fn title(tokens: &mut impl Iterator<Item = Token>, end: &[u8]) -> Result<String>
     Err(INVALID.into())
 }
 
-pub fn merge(library: &mut Library, html: &str) -> Result<ImportSummary> {
+pub fn merge(library: &mut Library, html: &str, profile: Option<&str>) -> Result<ImportSummary> {
     if html.len() > MAX_EXPORT_BYTES {
         return Err("Choose an export of up to 4 MB.".into());
     }
@@ -159,7 +178,7 @@ pub fn merge(library: &mut Library, html: &str) -> Result<ImportSummary> {
         return Err(INVALID.into());
     }
     let mut imported = ImportIndex::new(library);
-    let (root, _) = imported.folder(ROOT, "From Chrome")?;
+    let (root, _) = imported.folder(ROOT, &destination(profile)?)?;
     let mut depth = 0;
     let mut folders = Vec::new();
     let mut pending = String::new();
@@ -240,7 +259,7 @@ mod tests {
         }}).to_string();
         let mut library = Library::default();
         assert_eq!(
-            merge_bookmarks(&mut library, &source, None).unwrap(),
+            merge_bookmarks(&mut library, &source, None, None).unwrap(),
             ImportSummary {
                 pages: 5,
                 folders: 4,
@@ -271,7 +290,7 @@ mod tests {
             ]
         );
         let before = library.clone();
-        assert!(merge_bookmarks(&mut library, &source, None).is_err());
+        assert!(merge_bookmarks(&mut library, &source, None, None).is_err());
         assert_eq!(library, before);
     }
 
@@ -285,7 +304,7 @@ mod tests {
             json!({"roots":{"bookmark_bar":node}}).to_string()
         };
         let mut library = Library::default();
-        merge_bookmarks(&mut library, &tree(20), None).unwrap();
+        merge_bookmarks(&mut library, &tree(20), None, None).unwrap();
         assert_eq!(library.ordered().last().unwrap().1, MAX_DEPTH);
         let before = library.clone();
         for malformed in [
@@ -296,13 +315,13 @@ mod tests {
             tree(100),
         ] {
             assert_eq!(
-                merge_bookmarks(&mut library, &malformed, None).unwrap_err(),
+                merge_bookmarks(&mut library, &malformed, None, None).unwrap_err(),
                 INVALID_BOOKMARKS
             );
             assert_eq!(library, before);
         }
         let oversized = tree(1) + &" ".repeat(MAX_BOOKMARK_BYTES);
-        assert!(merge_bookmarks(&mut library, &oversized, None).is_err());
+        assert!(merge_bookmarks(&mut library, &oversized, None, None).is_err());
         assert_eq!(library, before);
     }
 
@@ -319,9 +338,9 @@ mod tests {
         let mut library = Library::default();
         let too_large = " ".repeat(MAX_BOOKMARK_BYTES - local.len() + 1);
         let before = library.clone();
-        assert!(merge_bookmarks(&mut library, &local, Some(&too_large)).is_err());
+        assert!(merge_bookmarks(&mut library, &local, Some(&too_large), None).is_err());
         assert_eq!(library, before);
-        let summary = merge_bookmarks(&mut library, &local, Some(&account)).unwrap();
+        let summary = merge_bookmarks(&mut library, &local, Some(&account), None).unwrap();
         assert_eq!(
             summary,
             ImportSummary {
@@ -332,7 +351,7 @@ mod tests {
         );
         let mut empty = Library::default();
         assert_eq!(
-            merge_bookmarks(&mut empty, &store(&[]), Some(&account))
+            merge_bookmarks(&mut empty, &store(&[]), Some(&account), None)
                 .unwrap()
                 .pages,
             2
@@ -367,7 +386,7 @@ mod tests {
             <dt><a href="https://root.test">Last</a>"#,
         );
         assert_eq!(
-            merge(&mut library, &html).unwrap(),
+            merge(&mut library, &html, None).unwrap(),
             ImportSummary {
                 pages: 5,
                 folders: 2,
@@ -405,7 +424,7 @@ mod tests {
                 .all(|(item, _)| item.url.is_some() || item.collapsed)
         );
         let before = library.clone();
-        assert!(merge(&mut library, &html).is_err());
+        assert!(merge(&mut library, &html, None).is_err());
         assert_eq!(library, before);
     }
 
@@ -427,7 +446,7 @@ mod tests {
             <DT><A HREF="https://safe.test">Safe</A>"#,
         );
         assert_eq!(
-            merge(&mut library, &html).unwrap(),
+            merge(&mut library, &html, None).unwrap(),
             ImportSummary {
                 pages: 1,
                 folders: 0,
@@ -445,7 +464,7 @@ mod tests {
             "<DT><H3>Folder</H3><DL><p>".repeat(100),
             "</DL><p>".repeat(100)
         ));
-        let summary = merge(&mut library, &html).unwrap();
+        let summary = merge(&mut library, &html, None).unwrap();
         assert_eq!(summary.folders, MAX_DEPTH - 1);
         let rows = library.ordered();
         assert_eq!(rows[rows.len() - 2].1, MAX_DEPTH);
@@ -459,7 +478,7 @@ mod tests {
             export("<DT><A HREF='https://example.test'>Missing close tag"),
             export(&" ".repeat(MAX_EXPORT_BYTES)),
         ] {
-            assert!(merge(&mut Library::default(), &html).is_err());
+            assert!(merge(&mut Library::default(), &html, None).is_err());
         }
     }
 }

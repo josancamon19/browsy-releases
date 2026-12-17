@@ -6,6 +6,7 @@ import {click,fixture,focus,home,log,visit,withProfile} from './session.mjs';
 // The download suite can also target releases from before these controls.
 const legacyMedia=process.env.BROWSY_E2E_APP && /^0\.1\.(?:[4-9]|10)$/.test(process.env.BROWSY_VERSION);
 const legacyGuide=process.env.BROWSY_E2E_APP && /^0\.1\.(?:[4-9]|1[01])$/.test(process.env.BROWSY_VERSION);
+const legacyFileMenu=process.env.BROWSY_E2E_APP && /^0\.1\.(?:[4-9]|1[0-2])$/.test(process.env.BROWSY_VERSION);
 
 async function checkSource(tab,browser) {
   const [choice,visible,version]=await tab.evaluate(`[
@@ -39,7 +40,14 @@ async function checkSource(tab,browser) {
     assert.equal(text.includes(source+'://password-manager/settings'),source===browser);
     assert.equal(text.includes(menu),source===browser);
   }
-  assert.ok(text.includes('This Mac') && text.includes('Choose File…'));
+  assert.ok(text.includes('Choose File…'));
+  if (legacyFileMenu) {
+    assert.ok(text.includes('This Mac'));
+  } else {
+    assert.ok(!text.includes('This Mac'));
+    assert.ok(visible.includes('⌃⌘I') && visible.includes('Show in Sidebar'));
+    assert.equal(visible.includes('numbered profile folder'),browser==='chrome');
+  }
   for (const hint of ['Include bookmarks','Markdown export'])
     assert.equal(text.includes(hint),browser==='arc');
   // The published download suite also checks 0.1.4–0.1.6, before Arc backups.
@@ -225,12 +233,16 @@ await withProfile(async({start})=>{
       })()`);
       assert.deepEqual(logo,['mark.svg','none'],path+' uses the full-color logo in '+appearance);
       if (path==='settings.html#shortcuts' && !legacyMedia) {
+        if (!legacyFileMenu) assert.ok(await tab.evaluate(
+          'Array.from(document.querySelectorAll("#shortcuts dl div")).some(row=>row.querySelector("dt").textContent==="Import browser data" && row.querySelector("dd").textContent==="⌃ ⌘ I")'));
         assert.equal(await tab.evaluate('document.querySelector("#media").open'),false);
         assert.deepEqual(await tab.evaluate('Array.from(document.querySelectorAll("#media button"),b=>[b.id,typeof b.onclick])'),
           [['camera','function'],['microphone','function']]);
         await click(tab,'#media summary');
         assert.ok(await tab.evaluate('document.querySelector("#media").open && document.querySelector("#shortcuts").open'));
-        assert.match(await tab.evaluate('document.querySelector("#media").innerText'),/Browsy → Camera, Mic & Screen Sharing…/);
+        const help=await tab.evaluate('document.querySelector("#media").innerText');
+        assert.match(help,/Browsy → Camera, Mic & Screen Sharing…/);
+        if (!legacyFileMenu) assert.ok(help.includes('Mac picker') && help.includes('Start sharing from the site'));
       }
       if (path==='import.html') {
         await tab.evaluate(`(() => {

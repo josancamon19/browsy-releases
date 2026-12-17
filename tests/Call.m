@@ -1,5 +1,5 @@
-// This is only a test of the real, unaided desktop prompt on a fresh VM.
-// The only input sent to a Chromium permission bubble is Escape.
+// Observe only Chromium's own windows on a fresh VM. Escape is the only
+// input sent to the prompt. Never select a source or drive the macOS picker.
 #if !defined(BROWSY_TEST_BUILD) || !defined(BROWSY_CALL_TEST) || defined(BROWSY_BACKGROUND)
 #error Requires a disposable hosted desktop
 #endif
@@ -21,6 +21,16 @@ static void mark(NSString *root,NSString *file,NSString *value) {
         encoding:NSUTF8StringEncoding error:nil]) exit(2);
 }
 
+static NSWindow *newPrompt(NSWindow *window,NSArray *before) {
+    for (NSWindow *item in NSApp.windows) {
+        if (item==window || !item.visible || [before containsObject:item] || !item.screen ||
+            NSWidth(item.frame)<160 || NSHeight(item.frame)<70 ||
+            !NSIntersectsRect(item.screen.visibleFrame,item.frame)) continue;
+        return item;
+    }
+    return nil;
+}
+
 static BOOL panelCheck(void) {
     NSMenu *menu=NSApp.mainMenu.itemArray.firstObject.submenu;
     NSMenuItem *item=[menu itemWithTitle:@"Camera, Mic & Screen Sharing…"];
@@ -36,16 +46,22 @@ static BOOL panelCheck(void) {
         !(panel.collectionBehavior & NSWindowCollectionBehaviorFullScreenAuxiliary)) return NO;
     NSButton *done=nil;
     NSInteger actions=0,statuses=0;
+    BOOL pickerGuidance=NO,screenSettings=NO;
     for (NSView *element in panel.contentView.subviews) {
         if ([element isKindOfClass:NSButton.class]) {
             NSButton *button=(NSButton *)element;
+            if (button.tag==BrowsyScreen && [button.title isEqual:@"System Settings…"]) screenSettings=YES;
             if ([button.title isEqual:@"Done"]) done=button;
             else if (button.enabled && [@[@"Ask macOS…",@"System Settings…",@"Site Settings…",@"Check Again"] containsObject:button.title]) actions++;
         }
         if ([element isKindOfClass:NSTextField.class] && [element.identifier hasSuffix:@"Status"] &&
-            ((NSTextField *)element).stringValue.length) statuses++;
+            ((NSTextField *)element).stringValue.length) {
+            statuses++;
+            if ([element.identifier isEqual:@"screenStatus"] &&
+                [((NSTextField *)element).stringValue containsString:@"each time"]) pickerGuidance=YES;
+        }
     }
-    if (statuses!=3 || actions!=3 || !done) return NO;
+    if (statuses!=3 || actions!=3 || !done || !pickerGuidance || !screenSettings) return NO;
     [done performClick:nil];
     return !panel.visible;
 }
@@ -53,6 +69,8 @@ static BOOL panelCheck(void) {
 void BrowsyRunNativeTests(int count,const char **args) {
     NSDictionary *env=NSProcessInfo.processInfo.environment;
     if (![env[@"GITHUB_ACTIONS"] isEqual:@"true"] || ![env[@"RUNNER_ENVIRONMENT"] isEqual:@"github-hosted"] ||
+        ![env[@"RUNNER_OS"] isEqual:@"macOS"] || ![env[@"RUNNER_ARCH"] isEqual:@"ARM64"] ||
+        ![env[@"RUNNER_TEMP"] hasPrefix:@"/"] ||
         ![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.browsy.desktop.test.call"]) exit(2);
     NSString *root=nil;
     BOOL testStore=NO;
@@ -69,18 +87,21 @@ void BrowsyRunNativeTests(int count,const char **args) {
     [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidFinishLaunchingNotification
         object:nil queue:nil usingBlock:^(NSNotification *note) {
         [NSApp activate];
-        __block NSInteger stage=0;
+        __block enum { OpenPanel, ClosePanel, AwaitPrompt, CheckPrompt, AwaitDismissal, CheckDismissal } stage=OpenPanel;
         __block NSArray *before;
+        __block NSInteger attempt=1;
+        __block __weak NSWindow *prompt;
+        __block NSTimeInterval since;
         [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) {
             id<BrowsyWindow> win=NSApp.appleScriptWindows.firstObject;
             NSWindow *window=win.nativeHandle;
             if (!window || ![win.activeTab.URL isEqual:link.absoluteString] || win.activeTab.loading.boolValue) return;
-            if (stage<2 && (!NSApp.active || !window.keyWindow)) {
+            if (stage<AwaitPrompt && (!NSApp.active || !window.keyWindow)) {
                 [NSApp activate];
                 [window makeKeyAndOrderFront:nil];
                 return;
             }
-            if (!stage) {
+            if (stage==OpenPanel) {
                 if (![NSApp.mainMenu.itemArray.firstObject.submenu itemWithTitle:@"Camera, Mic & Screen Sharing…"]) return;
                 if ([link.path isEqual:@"/call"] || [link.path isEqual:@"/display"]) {
                     NSRect frame=window.screen.visibleFrame;
@@ -92,10 +113,10 @@ void BrowsyRunNativeTests(int count,const char **args) {
                     mark(root,@"panel-result",@"Failed to open or dismiss exactly one complete Mac access panel");
                     return;
                 }
-                stage++;
+                stage=ClosePanel;
                 return;
             }
-            if (stage==1) {
+            if (stage==ClosePanel) {
                 if (([link.path isEqual:@"/call"] || [link.path isEqual:@"/display"]) &&
                     (NSWidth(window.frame)>680 || NSHeight(window.frame)>500)) {
                     [timer invalidate];
@@ -105,29 +126,57 @@ void BrowsyRunNativeTests(int count,const char **args) {
                 before=[NSApp.windows filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSWindow *item,NSDictionary *unused) {
                     return item.visible;
                 }]];
-                stage++;
+                stage=AwaitPrompt;
                 mark(root,@"panel-result",@"ready");
                 return;
             }
-            for (NSWindow *item in NSApp.windows) {
-                if (item==window || !item.visible || [before containsObject:item] || !item.screen ||
-                    NSWidth(item.frame)<160 || NSHeight(item.frame)<70 ||
-                    !NSIntersectsRect(item.screen.visibleFrame,item.frame)) continue;
-                [timer invalidate];
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,300*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-                    if (!item.visible) {
-                        mark(root,@"prompt-result",@"The new window disappeared before Escape");
-                        return;
-                    }
-                    BOOL fits=NSContainsRect(item.screen.frame,NSInsetRect(item.frame,2,2));
-                    NSString *message=[NSString stringWithFormat:@"%@ %@ %.0f × %.0f, browser %.0f × %.0f",
-                        fits?@"visible":@"clipped",NSStringFromClass(item.class),NSWidth(item.frame),NSHeight(item.frame),
-                        NSWidth(window.frame),NSHeight(window.frame)];
-                    mark(root,@"prompt-result",message);
-                    escape(NSApp.keyWindow ?: item);
-                });
+            // Only a trusted click on the fixture sets this attempt's title.
+            NSString *token=[NSString stringWithFormat:@"prompt-%ld",(long)attempt];
+            if (![win.activeTab.title isEqual:token]) return;
+            NSWindow *item=newPrompt(window,before);
+            NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+            if (stage==AwaitPrompt) {
+                if (!item) return;
+                prompt=item;
+                since=now;
+                stage=CheckPrompt;
                 return;
             }
+            if (stage==CheckPrompt) {
+                if (!prompt.visible || !prompt.screen) {
+                    [timer invalidate];
+                    mark(root,token,@"The new window disappeared before Escape");
+                    return;
+                }
+                if (now-since<0.3) return;
+                BOOL fits=NSContainsRect(prompt.screen.frame,NSInsetRect(prompt.frame,2,2));
+                NSString *message=[NSString stringWithFormat:@"%@ %@ %.0f × %.0f, browser %.0f × %.0f",
+                    fits?@"visible":@"clipped",NSStringFromClass(prompt.class),NSWidth(prompt.frame),NSHeight(prompt.frame),
+                    NSWidth(window.frame),NSHeight(window.frame)];
+                mark(root,token,message);
+                stage=AwaitDismissal;
+                escape(NSApp.keyWindow ?: prompt);
+                return;
+            }
+            if (stage==AwaitDismissal) {
+                if (prompt.visible || item) return;
+                since=now;
+                stage=CheckDismissal;
+                return;
+            }
+            NSString *closed=[token stringByAppendingString:@"-closed"];
+            if (prompt.visible || item) {
+                [timer invalidate];
+                mark(root,closed,@"A prompt reappeared after Escape");
+                return;
+            }
+            if (now-since<0.5) return;
+            if (attempt==1 && [link.path isEqual:@"/display"]) {
+                prompt=nil;
+                attempt++;
+                stage=AwaitPrompt;
+            } else [timer invalidate];
+            mark(root,closed,@"dismissed");
         }];
     }];
 }

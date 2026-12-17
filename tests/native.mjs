@@ -222,7 +222,8 @@ try {
   assert.equal(named('Project tracker').parent,named('From Chrome').id);
   assert.ok(!named('Duplicate bookmark') && !named('Unsupported bookmark'));
   assert.ok(!named('Wrong profile') && !named('Repeated') && !named('Not a page'));
-  assert.equal(named('Other bookmarks').parent,named('From Chrome').id);
+  assert.equal(named('From Chrome · Profile 2').collapsed,true);
+  assert.equal(named('Other bookmarks').parent,named('From Chrome · Profile 2').id);
   assert.equal(named('Projects').parent,named('Other bookmarks').id);
   assert.equal(named('Projects').collapsed,true);
   assert.equal(named('Project readme').parent,named('Projects').id);

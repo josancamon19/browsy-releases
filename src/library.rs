@@ -15,6 +15,7 @@ pub const ROOT: Id = 0;
 pub const FAVORITES: Id = 1;
 const MAX_ITEMS: usize = 10_000;
 const MAX_URL_BYTES: usize = 16 * 1024;
+pub(crate) const MAX_NAME_CHARS: usize = 180;
 pub(crate) const MAX_DEPTH: usize = 12;
 pub(crate) const MAX_EXPORT_BYTES: usize = 4 * 1024 * 1024;
 
@@ -72,12 +73,12 @@ pub(crate) fn bookmark_url(input: &str) -> Result<String> {
     }
 }
 
-fn clean_name(name: &str) -> Result<String> {
+pub(crate) fn clean_name(name: &str) -> Result<String> {
     let name: String = name
         .trim()
         .chars()
         .filter(|c| !c.is_control())
-        .take(180)
+        .take(MAX_NAME_CHARS)
         .collect();
     let name = name.trim();
     if name.is_empty() {
@@ -322,6 +323,40 @@ impl Library {
             return Err(error);
         }
         Ok(())
+    }
+
+    // Reveal a folder without expanding any of its descendants. A drag
+    // between import and reveal may have put it inside a closed folder.
+    pub(crate) fn reveal_and_save(&mut self, mut id: Id, file: &Path) -> Result<bool> {
+        let mut closed = Vec::new();
+        loop {
+            let (index, folder) = self
+                .entries
+                .iter()
+                .enumerate()
+                .find(|(_, item)| item.id == id && item.url.is_none())
+                .ok_or("The imported folder is no longer in the sidebar.")?;
+            if folder.collapsed {
+                closed.push(index);
+            }
+            if folder.parent == ROOT {
+                break;
+            }
+            id = folder.parent;
+        }
+        if closed.is_empty() {
+            return Ok(false);
+        }
+        for &index in &closed {
+            self.entries[index].collapsed = false;
+        }
+        if let Err(error) = self.write_snapshot(file) {
+            for index in closed {
+                self.entries[index].collapsed = true;
+            }
+            return Err(error);
+        }
+        Ok(true)
     }
 
     pub fn relocate(&mut self, id: Id, parent: Id, before: Option<Id>) -> Result<()> {

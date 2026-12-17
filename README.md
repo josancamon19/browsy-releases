@@ -47,7 +47,7 @@ The launcher looks first in `~/Applications`, then in `/Applications` and finall
 - **Browsing** — Press ⌘L for the address bar, ⌘T for a tab, ⌘W to close it, ⇧⌘T to reopen it and ⌃⌘N for a folder. Click the sidebar button beside the Mac window controls to minimize or expand the panel. The native Chromium tab strip is used when collapsed, in private windows and when the custom sidebar cannot attach.
 - **Extensions** — Use Web Store on the start page or the sidebar’s puzzle button to manage extensions. The Browsy extension provides the start page, local settings, imports and an extra tracker list. Keep it enabled. Third-party extensions can replace the start page or need Chrome-specific services.
 - **Settings** — Press ⌘, to control the extra tracker list. Click the site controls to the left of an address to manage protection for one site. Google is the initial regular and private search provider.
-- **Calls and screen sharing** — Open **Browsy → Camera, Mic & Screen Sharing…** to review Mac access. After you allow a camera or microphone, the panel shows how many inputs macOS detects. **Site Settings…** opens device selection and permissions for individual sites. Start sharing from the website and choose a source each time. [Check your setup](docs/testing.md#camera-microphone-and-screen-sharing).
+- **Calls and screen sharing** — Open **Browsy → Camera, Mic & Screen Sharing…** to review Mac access. After you allow a camera or microphone, the panel shows how many inputs macOS detects. **Site Settings…** opens device selection and permissions for individual sites. Start sharing from the website. Choose a tab in Browsy or use the Mac picker for a window or screen. The permissions panel doesn’t ask for global screen recording access. [Check your setup](docs/testing.md#camera-microphone-and-screen-sharing).
 - **Notifications** — Browsy blocks site notifications and requests to send them by default. Open **Settings → Site notifications** to let sites ask or to allow individual sites.
 
 ## Move from Arc or Chrome
@@ -55,10 +55,12 @@ The launcher looks first in `~/Applications`, then in `/Applications` and finall
 On your first launch, Browsy looks for an Arc sidebar and Chrome bookmark files on this Mac. If it finds either, you’ll see **Welcome to Browsy**.
 
 1. Choose **Review…** next to Arc or Chrome. If you have several Chrome profiles, pick one first.
-2. Check the page and folder counts, a few titles and any skipped links. Choose **Import** to save a copy in **From Arc** or **From Chrome** in the sidebar.
-3. Choose **Done** or **Import More…** to add another profile. Your original files stay untouched. Pages load only when you open them.
+2. Check the destination, counts, titles and skipped links. Choose **Import** to save the reviewed pages. Your original files stay untouched.
+3. Choose **Show in Sidebar** to find the new folder, or **Import More…** to add another profile. Pages load only when you open them.
 
-You can **Skip for Now**. To start again, use **Browsy → Import Browser Data…**. This also works if you upgraded, opened a link on first launch or want to import an exported file.
+You can **Skip for Now**. To start again, press **⌃⌘I** or choose **Browsy → Import Browser Data…**. This also works after an upgrade or if you opened a link on first launch. The Arc and Chrome commands in **File** open the same review for just that browser.
+
+**From Arc** keeps spaces with matching titles in separate numbered folders. **From Chrome** holds the default profile and HTML exports selected with **Choose File…**. Other local profiles get their own folder, such as **From Chrome · Profile 2**, including when you use **Use HTML…** beside an encrypted profile. Repeating the same import skips links already in the same folder. Browsy leaves older, combined imports where they were, so you might see a second copy the first time you separate them.
 
 | Data | Steps |
 | --- | --- |

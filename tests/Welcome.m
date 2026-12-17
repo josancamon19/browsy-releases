@@ -9,24 +9,22 @@
 static NSString *result, *sidebar, *originalTab;
 static NSURL *sources;
 static BrowsyWelcomePanel *panel;
-static enum { Choose, SidebarOnly, StoreAdded, CancelChrome, Reopen, Stale, SaveArc, SaveChrome, Done, Restored,
-    Refreshed, MarkdownPreview, InvalidHTML, HTMLPreview } step;
+static enum { Choose, SidebarOnly, StoreAdded, CancelChrome, Reopen, Stale, SaveArc, SaveChrome, Collapsed, Done, Restored,
+    Refreshed, MarkdownPreview, InvalidHTML, HTMLPreview, AddedEncrypted, ProfileHTML, GenericHTML } step;
 
 NSURL *BrowsyLocalSource(BOOL chrome) {
     return [sources URLByAppendingPathComponent:chrome?@"Chrome":@"Arc/StorableSidebar.json" isDirectory:chrome];
 }
-NSModalResponse BrowsyChooseSource(NSAlert *choice) { return NSAlertThirdButtonReturn; }
 NSURL *BrowsySelectExport(NSOpenPanel *picker) {
     if (picker.allowsMultipleSelection || picker.canChooseDirectories || ![picker.prompt isEqual:@"Review"]) return nil;
     NSString *name=nil;
     if (step==MarkdownPreview && [picker.title isEqual:@"Import Arc tabs and folders"]) name=@"Arc.md";
     if ([picker.title isEqual:@"Import Chrome bookmarks"]) {
         if (step==InvalidHTML) name=@"Empty.html";
-        if (step==HTMLPreview) name=@"Bookmarks.html";
+        if (step==HTMLPreview || step==ProfileHTML || step==GenericHTML) name=@"Bookmarks.html";
     }
     return name?[sources.URLByDeletingLastPathComponent URLByAppendingPathComponent:name]:nil;
 }
-BOOL BrowsyReviewExport(NSAlert *alert) { return NO; }
 
 static NSView *findView(NSView *view,NSString *name,BOOL text) {
     if (view.hidden) return nil;
@@ -74,6 +72,22 @@ static BOOL chooseProfile(void) {
         [review isEqual:button(@"reviewChrome").title];
 }
 
+static BrowsyRail *visibleRail(id<BrowsyWindow> win) {
+    for (NSView *view in win.nativeHandle.contentView.subviews) {
+        if ([view isKindOfClass:BrowsyRail.class] && !view.hidden) return (BrowsyRail *)view;
+    }
+    return nil;
+}
+
+static BOOL rowVisible(BrowsyRail *rail,NSString *title) {
+    for (NSButton *row in [rail valueForKey:@"buttons"]) {
+        if (![row.title isEqual:title] || row.hidden) continue;
+        NSScrollView *scroll=[rail valueForKey:@"scroll"];
+        return row.superview==scroll.documentView && NSContainsRect(scroll.documentVisibleRect,row.frame);
+    }
+    return NO;
+}
+
 static NSString *nextCheck(void) {
     static int ticks;
     if (++ticks>160) return [NSString stringWithFormat:@"Timed out at welcome step %d",step];
@@ -95,7 +109,17 @@ static NSString *nextCheck(void) {
         if (!panel || panel.visible || !button(@"importFile") || !button(@"importMore"))
             return @"Expected an invisible panel with manual import options";
     }
+    if (step==Collapsed) {
+        if (visibleRail(win)) return nil;
+        if (![button(@"importDone").title isEqual:@"Show in Sidebar"]) return @"Missing sidebar action";
+        [button(@"importDone") performClick:nil];
+        step=Done;
+        return nil;
+    }
     if (step==Done || step==Restored) {
+        BrowsyRail *rail=visibleRail(win);
+        if (step==Done && (!rail || !rowVisible(rail,@"From Chrome · Profile 2") || !rowVisible(rail,@"Projects"))) return nil;
+        if (rowVisible(rail,@"Build") || rowVisible(rail,@"Lab")) return @"Revealed an unrelated folder or a nested link";
         if (step==Restored && (button(@"reviewArc") || button(@"reviewChrome")))
             return @"Restart offered removed sources";
         for (NSString *page in @[@"brief",@"reading",@"notes",@"build",@"manual",@"guide",@"roadmap"]) {
@@ -112,6 +136,16 @@ static NSString *nextCheck(void) {
             return @"Could not prepare a newly available Chrome profile";
         [button(@"refreshSources") performClick:nil];
         step=Refreshed;
+        return nil;
+    }
+    if (step==AddedEncrypted) {
+        if (!button(@"refreshSources")) return nil;
+        NSPopUpButton *picker=(id)button(@"chromeProfile");
+        [picker selectItemWithTitle:@"Profile 11"];
+        if (![picker sendAction:picker.action to:picker.target] || ![button(@"reviewChrome").title isEqual:@"Use HTML…"])
+            return @"No export fallback for the new encrypted profile";
+        step=ProfileHTML;
+        [button(@"reviewChrome") performClick:nil];
         return nil;
     }
     if (step==Refreshed) {
@@ -154,18 +188,40 @@ static NSString *nextCheck(void) {
     if (!button(@"importConfirm")) return button(@"importFile")?@"Unexpected preview error":nil;
     NSTextField *counts=(id)findView(panel.contentView,@"importCounts",NO);
     if (!button(@"importBack") || !button(@"importCancel") || !counts) return @"Incomplete review controls";
+    if (step==ProfileHTML || step==GenericHTML) {
+        if (!contains(@"Travel plans") || !contains(@"From Chrome") || saved(@"export") ||
+            (contains(@"From Chrome · Profile 11")!=(step==ProfileHTML)))
+            return @"The profile-specific export and generic file picker shared a destination";
+        if (step==GenericHTML) {
+            [button(@"importCancel") performClick:nil];
+            return @"RESTORED";
+        }
+        [button(@"importBack") performClick:nil];
+        step=GenericHTML;
+        return chooseFile(YES)?nil:@"No file action after the profile-specific preview";
+    }
     if (step==MarkdownPreview || step==HTMLPreview) {
         BOOL chrome=step==HTMLPreview;
         if (counts.stringValue.integerValue!=1 || !contains(chrome?@"From Chrome":@"From Arc") ||
             !contains(chrome?@"Travel plans":@"Sketchbook") || saved(@"export"))
             return @"File preview changed the sidebar or opened the wrong export";
-        [button(chrome?@"importCancel":@"importBack") performClick:nil];
-        if (chrome) return @"RESTORED";
+        [button(@"importBack") performClick:nil];
+        if (chrome) {
+            NSURL *numbered=[sources URLByAppendingPathComponent:@"Chrome/Profile 11"];
+            if (![NSFileManager.defaultManager createDirectoryAtURL:numbered
+                    withIntermediateDirectories:YES attributes:nil error:nil] ||
+                ![@"fixture" writeToURL:[numbered URLByAppendingPathComponent:@"EncryptedBookmarks2"]
+                    atomically:YES encoding:NSUTF8StringEncoding error:nil])
+                return @"Could not prepare a numbered encrypted profile";
+            step=AddedEncrypted;
+            [button(@"refreshSources") performClick:nil];
+            return nil;
+        }
         step=InvalidHTML;
         return chooseFile(YES)?nil:@"Missing Chrome file action";
     }
     if (step==CancelChrome || step==SaveChrome) {
-        if (counts.stringValue.integerValue!=4 || !contains(@"Profile 2") || !contains(@"Build") || !contains(@"Manual") ||
+        if (counts.stringValue.integerValue!=4 || !contains(@"From Chrome · Profile 2") || !contains(@"Build") || !contains(@"Manual") ||
             !contains(@"Guide") || contains(@"Roadmap") || !contains(@"And 1 more") ||
             contains(@"Repeat") || !contains(@"Skipping 2")) return @"Incorrect combined Chrome preview";
         if (step==CancelChrome) {
@@ -173,9 +229,11 @@ static NSString *nextCheck(void) {
             panel=nil;
         } else {
             [button(@"importConfirm") performClick:nil];
-            if (!button(@"importHistory") || !button(@"importMore") || !button(@"importDone"))
+            if (!contains(@"From Chrome · Profile 2") || !button(@"importHistory") || !button(@"importMore") || !button(@"importDone"))
                 return @"Missing Chrome completion actions";
-            [button(@"importDone") performClick:nil];
+            if (!visibleRail(win))
+                return @"Test needs an expanded sidebar with the import below the fold";
+            BrowsyToggleSidebar(@(win.uniqueID.longLongValue));
         }
     } else if (step==SidebarOnly) {
         if (counts.stringValue.integerValue!=1 || !contains(@"Brief") || contains(@"Reading") || contains(@"Team notes"))
@@ -194,6 +252,9 @@ static NSString *nextCheck(void) {
             return @"Incorrect Arc preview with both bookmark profiles";
         if (step==Stale) {
             BrowsyEdit(@{@"op":@"add",@"parent":@0,@"name":@"Added while reviewing"});
+            // Force the imported root below the retained rows of the virtual list.
+            for (int i=0;i<48;i++)
+                BrowsyEdit(@{@"op":@"add",@"parent":@0,@"name":[NSString stringWithFormat:@"Workspace %d",i]});
             NSData *before=[NSData dataWithContentsOfFile:sidebar];
             [button(@"importConfirm") performClick:nil];
             if (![before isEqual:[NSData dataWithContentsOfFile:sidebar]] || saved(@"brief") ||

@@ -6,6 +6,8 @@ typedef NS_OPTIONS(NSUInteger, BrowsyImportOptions) {
     BrowsyImportArcSidebar = 1 << 0,
     BrowsyImportArcBookmarks = 1 << 1,
     BrowsyImportChromeBookmarks = 1 << 2,
+    BrowsyImportArc = BrowsyImportArcSidebar | BrowsyImportArcBookmarks,
+    BrowsyImportAll = BrowsyImportArc | BrowsyImportChromeBookmarks,
 };
 
 // Discovery checks local file metadata only. Both discovery and snapshot
@@ -14,6 +16,7 @@ typedef NS_OPTIONS(NSUInteger, BrowsyImportOptions) {
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
 + (instancetype)discover;
+@property(nonatomic,readonly) BrowsyImportOptions options;
 @property(nonatomic,readonly) BOOL hasArc;
 @property(nonatomic,readonly) NSArray<NSString *> *chromeProfiles;
 @property(nonatomic,readonly) BOOL hasArcBookmarks;

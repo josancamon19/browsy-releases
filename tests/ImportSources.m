@@ -53,9 +53,9 @@ static void check(void) {
     NSCAssert([sources.chromeProfiles isEqual:expected],@"Expected only eligible Chrome profiles");
     put(@"Chrome/Default/Bookmarks",@"after");
     NSDictionary *both=review(sources,@"Default",YES);
-    NSCAssert([both[@"json"] isEqual:@"after"] && [both[@"account"] isEqual:@"account"],@"Missing snapshot");
+    NSCAssert([both[@"profile"] isEqual:@"Default"] && [both[@"json"] isEqual:@"after"] && [both[@"account"] isEqual:@"account"],@"Missing snapshot");
     NSDictionary *one=review(sources,@"Profile 2",NO);
-    NSCAssert([one[@"json"] isEqual:@"single"] && !one[@"account"],@"Single store is incomplete");
+    NSCAssert([one[@"profile"] isEqual:@"Profile 2"] && [one[@"json"] isEqual:@"single"] && !one[@"account"],@"Single store is incomplete");
     NSCAssert(!review(sources,@"../Chrome/Default",NO) && !review(sources,@"Profile 3",NO),@"Unexpected profile");
     for (NSString *name in @[@"Profile 10",@"Profile 20"]) {
         NSString *reason=nil;

@@ -98,6 +98,7 @@ static dispatch_queue_t importQueue(void) {
     __weak NSButton *_refresh;
     BrowsyImportDraft *_draft;
     NSDictionary *_summary;
+    NSNumber *_folder;
 }
 
 - (instancetype)initWithSources:(BrowsyImportSources *)sources windowID:(NSNumber *)windowID firstRun:(BOOL)firstRun {
@@ -117,6 +118,9 @@ static dispatch_queue_t importQueue(void) {
     [self chooseSource:nil];
     return self;
 }
+
+- (BOOL)canChooseSource { return _refresh!=nil && !_draft; }
+- (BrowsyImportOptions)options { return _sources.options; }
 
 - (void)windowWillClose:(NSNotification *)notification {
     _refresh=nil;
@@ -205,7 +209,12 @@ static dispatch_queue_t importQueue(void) {
     return row(@[symbol(chrome?@"bookmark":@"sidebar.left",19),details,[NSView new],button]);
 }
 
-- (NSPopUpButton *)fileButton {
+- (NSButton *)fileButton {
+    if (_sources.options!=BrowsyImportAll) {
+        NSButton *file=[self button:@"Choose File…" name:@"importFile" action:@selector(chooseFile:)];
+        file.tag=_sources.options==BrowsyImportChromeBookmarks;
+        return file;
+    }
     NSPopUpButton *chooser=[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
     chooser.identifier=@"importFile";
     [chooser addItemWithTitle:@"Choose File…"];
@@ -224,7 +233,8 @@ static dispatch_queue_t importQueue(void) {
 
 - (void)updateSources:(BrowsyImportSources *)sources {
     if (!_profile || ![sources.chromeProfiles containsObject:_profile]) _profile=sources.chromeProfiles.firstObject;
-    if (!sources.hasArc || !_profile) _chrome=_profile!=nil;
+    if (!sources.hasArc || !_profile)
+        _chrome=_profile!=nil || sources.options==BrowsyImportChromeBookmarks;
     if (!_sources.hasArcBookmarks || !sources.hasArcBookmarks) _bookmarks=sources.hasArcBookmarks;
     _sources=sources;
 }
@@ -234,10 +244,11 @@ static dispatch_queue_t importQueue(void) {
 - (void)refreshSources:(id)sender {
     if (!_refresh.enabled || _draft) return;
     _refresh.enabled=NO;
+    BrowsyImportOptions options=_sources.options;
     __weak NSButton *button=_refresh;
     __weak BrowsyWelcomePanel *owner=self;
     dispatch_async(importQueue(),^{
-        BrowsyImportSources *sources=BrowsyImportSources.discover;
+        BrowsyImportSources *sources=[BrowsyImportSources discoverSources:options];
         dispatch_async(dispatch_get_main_queue(),^{
             BrowsyWelcomePanel *panel=owner;
             if (!panel || !panel->_refresh || panel->_refresh!=button || panel->_draft) return;
@@ -248,11 +259,25 @@ static dispatch_queue_t importQueue(void) {
 }
 
 - (void)chooseSource:(id)sender {
+    _folder=nil;
     _summary=nil;
     _draft=nil;
     BOOL found=_sources.hasArc || _profile;
     NSString *title=_firstRun?@"Welcome to Browsy":@"Import browser data";
     NSString *hint=@"Check again for Arc and Chrome profiles";
+    NSString *missing=@"No local Arc sidebar or Chrome bookmarks found.";
+    NSString *fallback=@"Choose an Arc sidebar backup, an Arc Markdown export or a Chrome bookmarks HTML file.";
+    if (_sources.options==BrowsyImportChromeBookmarks) {
+        title=@"Import from Chrome";
+        hint=@"Check again for Chrome profiles";
+        missing=@"No Chrome bookmarks found on this Mac.";
+        fallback=@"Choose a bookmarks HTML file exported from Chrome’s Bookmark Manager.";
+    } else if (_sources.options==BrowsyImportArc) {
+        title=@"Import from Arc";
+        hint=@"Check again for Arc";
+        missing=@"No Arc sidebar found on this Mac.";
+        fallback=@"Choose an Arc sidebar backup or a Markdown export.";
+    }
     NSImage *image=[NSImage imageWithSystemSymbolName:@"arrow.clockwise" accessibilityDescription:hint];
     NSButton *reload=[NSButton buttonWithImage:image target:self action:@selector(refreshSources:)];
     reload.identifier=@"refreshSources";
@@ -262,14 +287,13 @@ static dispatch_queue_t importQueue(void) {
     [reload.widthAnchor constraintEqualToConstant:28].active=YES;
     [reload.heightAnchor constraintEqualToConstant:28].active=YES;
     _refresh=reload;
-    NSString *subtitle=found?@"Bring your saved pages over from this Mac.":@"No local Arc sidebar or Chrome bookmarks found.";
+    NSString *subtitle=found?@"Bring your saved pages over from this Mac.":missing;
     NSMutableArray *items=[NSMutableArray arrayWithObjects:headerWithAction(title,subtitle,reload),separator(),nil];
     if (_sources.hasArc) [items addObject:[self source:NO]];
     if (_sources.hasArc && _profile) [items addObject:separator()];
     if (_profile) [items addObject:[self source:YES]];
     if (found) [items addObject:separator()];
-    [items addObject:detail(found?@"Review before importing. Your original files stay untouched and pages stay closed until you open them.":
-        @"Choose an Arc sidebar backup, an Arc Markdown export or a Chrome bookmarks HTML file.",width)];
+    [items addObject:detail(found?@"Review before importing. Your original files stay untouched and pages stay closed until you open them.":fallback,width)];
     NSButton *done=[self button:_firstRun?@"Skip for Now":@"Done" name:@"welcomeSkip" action:@selector(performClose:)];
     [items addObject:row(@[[self fileButton],[self more],[NSView new],done])];
     [self render:items title:title initial:done];
@@ -279,14 +303,15 @@ static dispatch_queue_t importQueue(void) {
     if (sender.tag && [_sources needsExportForChromeProfile:_profile]) {
         NSURL *file=BrowsyChooseImportFile(YES);
         if (!file) return;
-        [self readFile:file chrome:YES];
-    } else [self readFile:nil chrome:sender.tag!=0];
+        [self readFile:file chrome:YES profile:_profile];
+    } else [self readFile:nil chrome:sender.tag!=0 profile:sender.tag?_profile:nil];
 }
 
-- (void)chooseFile:(NSMenuItem *)item {
-    BOOL chrome=item.tag!=0;
+- (void)chooseFile:(id)item {
+    BOOL chrome=[item tag]!=0;
     NSURL *file=BrowsyChooseImportFile(chrome);
-    if (file) [self readFile:file chrome:chrome];
+    // A generic export can be unrelated to the highlighted profile.
+    if (file) [self readFile:file chrome:chrome profile:nil];
 }
 
 // Leave the source list in place for small, fast imports. Show progress
@@ -297,10 +322,9 @@ static void disableChoices(NSView *view) {
     for (NSView *child in view.subviews) disableChoices(child);
 }
 
-- (void)readFile:(NSURL *)file chrome:(BOOL)chrome {
+- (void)readFile:(NSURL *)file chrome:(BOOL)chrome profile:(NSString *)profile {
     if (_draft) return;
     _chrome=chrome;
-    NSString *profile=chrome?_profile:nil;
     BOOL include=!chrome && _bookmarks;
     if (chrome && !file && !profile) return;
     BrowsyImportSources *sources=_sources;
@@ -325,9 +349,14 @@ static void disableChoices(NSView *view) {
             NSString *error=nil;
             NSDictionary *request=file ? [BrowsyImportSources previewRequestForExport:file chrome:chrome error:&error]
                 : [sources previewRequestForChromeProfile:profile includeArcBookmarks:include error:&error];
+            if (request && file && profile) {
+                NSMutableDictionary *selected=[request mutableCopy];
+                selected[@"profile"]=profile;
+                request=selected;
+            }
             // A sync or export may have changed the available stores. Back
             // must recover without asking the user to reopen the panel.
-            BrowsyImportSources *updated=(!request && !file && job)?BrowsyImportSources.discover:nil;
+            BrowsyImportSources *updated=(!request && !file && job)?[BrowsyImportSources discoverSources:sources.options]:nil;
             NSDictionary *summary=request ? [job review:request] : nil;
             dispatch_async(dispatch_get_main_queue(),^{
                 BrowsyWelcomePanel *panel=owner;
@@ -338,7 +367,7 @@ static void disableChoices(NSView *view) {
                     return;
                 }
                 panel->_summary=summary;
-                [panel review:file?nil:profile];
+                [panel review];
             });
         }
     });
@@ -352,13 +381,9 @@ static void disableChoices(NSView *view) {
         title:@"No pages added" initial:back];
 }
 
-- (void)review:(NSString *)profile {
+- (void)review {
     NSString *title=_chrome?@"Import from Chrome?":@"Import from Arc?";
-    NSString *context=_chrome?@"From Chrome":@"From Arc";
-    NSString *destination=[NSString stringWithFormat:@"Destination  ·  %@ in your sidebar",context];
-    if (profile && _sources.chromeProfiles.count>1) {
-        destination=[NSString stringWithFormat:@"%@  →  %@ in your sidebar",profile,context];
-    }
+    NSString *destination=[NSString stringWithFormat:@"Destination  ·  %@ in your sidebar",_summary[@"destination"]];
     NSMutableArray *items=[NSMutableArray arrayWithObjects:header(title,destination),separator(),nil];
     NSString *totals=[NSString stringWithFormat:@"%@  ·  %@",
         amount(_summary[@"pages"],@"page"),amount(_summary[@"folders"],@"new folder")];
@@ -400,9 +425,10 @@ static void disableChoices(NSView *view) {
     _draft=nil;
     if (error) { [self problem:error];return; }
     NSString *title=[amount(_summary[@"pages"],@"page") stringByAppendingString:@" added"];
+    NSString *text=[NSString stringWithFormat:@"Saved in “%@”. Pages stay closed until you open them.",_summary[@"destination"]];
+    _folder=_summary[@"folder"];
     _summary=nil;
-    NSString *text=_chrome?@"Open “From Chrome” in your sidebar to find your bookmarks.":@"Open “From Arc” in your sidebar to find your pages.";
-    NSButton *done=[self button:@"Done" name:@"importDone" action:@selector(performClose:)];
+    NSButton *done=[self button:@"Show in Sidebar" name:@"importDone" action:@selector(showFolder:)];
     done.keyEquivalent=@"\r";
     NSButton *again=[self button:@"Import More…" name:@"importAgain" action:@selector(chooseSource:)];
     NSButton *guide=[self button:@"See How" name:@"importMore" action:@selector(openGuide:)];
@@ -421,7 +447,7 @@ static void disableChoices(NSView *view) {
     [self render:items title:title initial:done];
 }
 
-- (void)openPage:(NSString *)address {
+- (NSNumber *)returnToBrowser {
     NSNumber *target=_windowID;
     [self close];
     if (![BrowsyFindWindow(target).mode isEqual:@"normal"]) target=BrowsyCurrentWindowID();
@@ -431,10 +457,20 @@ static void disableChoices(NSView *view) {
             if ([window.mode isEqual:@"normal"]) { target=@(window.uniqueID.longLongValue);break; }
         }
     }
-    if (target) {
-        BrowsyShowWindow(target);
-        BrowsyShowPage(target,address);
-    }
+#ifndef BROWSY_BACKGROUND
+    if (target) BrowsyShowWindow(target);
+#endif
+    return target;
+}
+
+- (void)showFolder:(id)sender {
+    NSNumber *folder=_folder;
+    BrowsyRevealImport([self returnToBrowser],folder);
+}
+
+- (void)openPage:(NSString *)address {
+    NSNumber *target=[self returnToBrowser];
+    if (target) BrowsyShowPage(target,address);
 }
 - (void)openGuide:(id)sender {
     [self openPage:[BrowsyImportURL stringByAppendingString:_chrome?@"#chrome":@"#arc"]];
@@ -443,7 +479,7 @@ static void disableChoices(NSView *view) {
 @end
 #endif
 
-#ifndef BROWSY_BACKGROUND
+#if !defined(BROWSY_BACKGROUND) || defined(BROWSY_ARC_FIXTURE)
 // The menu takes precedence over automatic discovery. Never let a late
 // result interrupt another app or a user already typing in their browser.
 static NSUInteger requestID;
@@ -461,7 +497,12 @@ static void stopWaiting(void) {
 
 static void present(BrowsyImportSources *sources, NSNumber *windowID, BOOL firstRun) {
     stopWaiting();
-    if (!NSApp.active || NSApp.modalWindow || !BrowsyCanReadLocalSources()) return;
+    if (!BrowsyCanReadLocalSources()) return;
+#ifdef BROWSY_BACKGROUND
+    // A test build uses generated sources and an unordered panel.
+    current=[[BrowsyWelcomePanel alloc] initWithSources:sources windowID:windowID firstRun:firstRun];
+#else
+    if (!NSApp.active || NSApp.modalWindow) return;
     NSWindow *window=BrowsyFindWindow(windowID).nativeHandle;
     if (window.attachedSheet) return;
     current=[[BrowsyWelcomePanel alloc] initWithSources:sources windowID:windowID firstRun:firstRun];
@@ -472,8 +513,13 @@ static void present(BrowsyImportSources *sources, NSNumber *windowID, BOOL first
         [current setFrame:[current constrainFrameRect:frame toScreen:window.screen] display:NO];
     } else [current center];
     [current makeKeyAndOrderFront:nil];
+#endif
 }
 
+#ifdef BROWSY_BACKGROUND
+BrowsyWelcomePanel *BrowsyOffscreenImport(void) { return current; }
+void BrowsyOfferWelcome(id<BrowsyWindow> window) {}
+#else
 static void offerWhenReady(BrowsyImportSources *sources, NSNumber *windowID, NSString *tabID,
                            NSUInteger request, NSUInteger retries) {
     if (requestID!=request) return;
@@ -517,26 +563,52 @@ void BrowsyOfferWelcome(id<BrowsyWindow> window) {
     });
 }
 
-BOOL BrowsyShowImport(NSNumber *windowID) {
+#endif
+
+static BOOL showImport(NSNumber *windowID, BrowsyImportOptions options) {
     if (!BrowsyCanReadLocalSources()) return NO;
     stopWaiting();
     if (current) {
-        if (windowID) current.windowID=windowID;
-        [current refreshSources:nil];
-        [current makeKeyAndOrderFront:nil];
-        return YES;
+        // Never replace a running read or an already reviewed draft.
+        if (current.canChooseSource && current.options!=options) {
+            [current close];
+        } else {
+            if (current.canChooseSource) {
+                if (windowID) current.windowID=windowID;
+                [current refreshSources:nil];
+            }
+#ifndef BROWSY_BACKGROUND
+            [current makeKeyAndOrderFront:nil];
+#endif
+            return YES;
+        }
     }
     pending=YES;
     NSUInteger request=requestID;
     dispatch_async(importQueue(),^{
-        BrowsyImportSources *sources=BrowsyImportSources.discover;
+        BrowsyImportSources *sources=[BrowsyImportSources discoverSources:options];
         dispatch_async(dispatch_get_main_queue(),^{
             if (requestID==request) present(sources,windowID,NO);
         });
     });
     return YES;
 }
+
+BOOL BrowsyShowImport(NSNumber *windowID) {
+#ifdef BROWSY_BACKGROUND
+    // In the offscreen fixture only the two source-specific File commands
+    // use generated files. Exercise the agent's normal guide everywhere else.
+    return NO;
+#else
+    return showImport(windowID,BrowsyImportAll);
+#endif
+}
+
+void BrowsyImportFromBrowser(NSNumber *windowID, BOOL chrome) {
+    showImport(windowID,chrome?BrowsyImportChromeBookmarks:BrowsyImportArc);
+}
 #else
 void BrowsyOfferWelcome(id<BrowsyWindow> window) {}
 BOOL BrowsyShowImport(NSNumber *windowID) { return NO; }
+void BrowsyImportFromBrowser(NSNumber *windowID, BOOL chrome) {}
 #endif

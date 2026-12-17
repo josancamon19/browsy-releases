@@ -699,6 +699,15 @@ static void configureRow(BrowsyRow *button,NSString *kind,NSString *name,NSStrin
     if (!_scroll) return;
     if (_view) [self rebuild];
 }
+- (void)showSavedIndex:(NSUInteger)index {
+    if (index>=[_view[@"saved_count"] unsignedIntegerValue]) return;
+    // The target may have no NSButton yet. Scroll the virtual list to its
+    // row, leaving room for the folder's first few children underneath.
+    CGFloat top=MAX(0,_scrollingHeaderHeight+34*index-10);
+    CGFloat bottom=MAX(0,NSHeight(_list.bounds)-NSHeight(_scroll.contentView.bounds));
+    [_scroll.contentView scrollToPoint:NSMakePoint(0,MIN(top,bottom))];
+    [_scroll reflectScrolledClipView:_scroll.contentView];
+}
 - (void)scrolled:(NSNotification *)notification {
     if (!_layingOut && _view && !NSContainsRect(_coverage,_scroll.contentView.bounds))
         [self layoutButtonsForScroll:YES];

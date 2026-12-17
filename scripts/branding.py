@@ -127,7 +127,7 @@ SEARCH_BROWSER = re.compile(r"""
 """, re.IGNORECASE | re.VERBOSE)
 
 # Bare labels can name a category, a domain resolver, or the search engine.
-# Only disambiguate these specific aliases on the reviewed 1.101.63 pack.
+# Only disambiguate these aliases in the reviewed English resource pack.
 REVIEWED_ENGLISH = "7dbd16e187d2492f609e28507a480f7fd88371107c8ba2029a8aed9cbab5dc51"
 APP_ALIASES = {102, 103, 313, 925, 1002, 1126, 8890, 57559}
 # Page Info and its local blocking controls. Use the existing short label

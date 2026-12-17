@@ -9,7 +9,7 @@
 @public
     BrowsyMediaStatus statuses[3];
     NSInteger requests[3],checks[3];
-    NSUInteger microphones;
+    NSUInteger microphones,screenProbes;
 }
 @property(copy) dispatch_block_t respond;
 @property(copy) void (^finishCamera)(NSUInteger);
@@ -19,6 +19,7 @@
 
 @implementation BrowsyTestAccess
 - (BrowsyMediaStatus)status:(BrowsyMediaKind)kind {
+    if (kind==BrowsyScreen) screenProbes++;
     return statuses[kind];
 }
 - (void)request:(BrowsyMediaKind)kind completion:(dispatch_block_t)completion {
@@ -80,9 +81,19 @@ NSString *BrowsyCheckMediaPanel(NSMenu *app,NSData *(^render)(NSView *)) {
     NSButton *camera=buttons[0], *mic=buttons[1], *screen=buttons[2];
     [panel refresh];
     if (![camera.title isEqual:@"Ask macOS…"] || ![mic.title isEqual:@"Ask macOS…"] ||
-        ![screen.title isEqual:@"Ask macOS…"] || mac.respond || mac.opened ||
+        ![screen.title isEqual:@"System Settings…"] || mac.respond || mac.opened || mac->screenProbes ||
         mac->checks[0] || mac->checks[1] || mac->checks[2])
-        return @"A fresh permission check tried to use a device, request access or open settings";
+        return @"A fresh permission check probed screen recording, used a device, requested access or opened settings";
+    // A stale control, including one with a valid tag, cannot request access.
+    NSButton *other=[NSButton buttonWithTitle:@"Other" target:screen.target action:screen.action];
+    for (NSNumber *tag in @[@(BrowsyCamera),@(BrowsyScreen),@(-1),@3]) {
+        other.tag=tag.integerValue;
+        [other sendAction:other.action to:other.target];
+        if (mac.opened || mac.respond || mac->screenProbes) return @"Unexpected permission action";
+    }
+    NSString *guidance=status(body,@"screenStatus");
+    if (![guidance containsString:@"each time"] || ![screen.accessibilityLabel containsString:guidance] || !validLayout(body))
+        return @"Missing or unreadable guidance for choosing what to share";
     if (!press(camera) || !mac.respond || camera.enabled || mic.enabled || screen.enabled ||
         mac->requests[0]!=1 || mac->requests[1] || mac->requests[2])
         return @"Camera did not wait for its own macOS decision";
@@ -114,14 +125,13 @@ NSString *BrowsyCheckMediaPanel(NSMenu *app,NSData *(^render)(NSView *)) {
     if (![status(body,@"microphoneStatus") isEqual:@"Restricted by macOS"] || !press(mic) ||
         ![mac.opened.absoluteString isEqual:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"] || mac->requests[1]!=1)
         return @"Restricted microphone did not lead to the matching Mac privacy pane";
-    if (!press(screen) || mac->requests[2]!=1) return @"Screen recording access was not requested";
-    mac.respond();
     if (!validLayout(body)) return @"Permission controls overlapped or failed to fit after a denial";
     if (![screen.title isEqual:@"System Settings…"] || !press(screen) ||
-        mac->requests[2]!=1 || ![mac.opened.absoluteString isEqual:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"])
-        return @"Unavailable screen access failed to offer Mac settings";
+        mac->screenProbes || mac->requests[2] || mac->checks[2] ||
+        ![mac.opened.absoluteString isEqual:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"])
+        return @"Screen settings must open directly without probing or requesting screen access";
     mac.settingsAvailable=NO;
-    if (!press(screen) || ![status(body,@"screenStatus") containsString:@"Privacy & Security"])
+    if (!press(screen) || ![status(body,@"screenStatus") containsString:@"Privacy & Security"] || !validLayout(body))
         return @"Missing fallback if System Settings cannot open";
     mac->statuses[0]=mac->statuses[1]=mac->statuses[2]=BrowsyAllowed;
     [panel refresh];
@@ -132,8 +142,8 @@ NSString *BrowsyCheckMediaPanel(NSMenu *app,NSData *(^render)(NSView *)) {
     mac.finishCamera(2);
     if (![status(body,@"cameraStatus") containsString:@"2 cameras detected"] ||
         ![status(body,@"microphoneStatus") containsString:@"No microphone detected"] ||
-        ![status(body,@"screenStatus") containsString:@"recording allowed"] ||
-        mac->checks[2] || site || !validLayout(body))
+        ![status(body,@"screenStatus") isEqual:guidance] || ![screen.title isEqual:@"System Settings…"] ||
+        mac->screenProbes || mac->requests[2] || mac->checks[2] || site || !validLayout(body))
         return @"Missing device, permission or presentation state";
     NSString *output=NSProcessInfo.processInfo.environment[@"BROWSY_UI_IMAGES"];
     for (NSString *appearance in @[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]) {
@@ -169,5 +179,7 @@ NSString *BrowsyCheckMediaPanel(NSMenu *app,NSData *(^render)(NSView *)) {
         return @"Reconnected camera did not restore site settings";
     if (!press(mic) || ![site isEqual:@"chrome://settings/content/microphone"] || NSApp.active)
         return @"An authorized input did not open its site settings";
+    if (mac->screenProbes || mac->requests[2] || mac->checks[2])
+        return @"Rechecking inputs must never probe or request screen access";
     return nil;
 }

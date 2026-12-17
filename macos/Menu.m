@@ -8,109 +8,15 @@
 NSString *const BrowsySettingsURL = @"chrome-extension://jnhchmlbkdhkogiogllhdbfhndmpjked/settings.html";
 NSString *const BrowsyImportURL = @"chrome-extension://jnhchmlbkdhkogiogllhdbfhndmpjked/import.html";
 
-// The separate sidebar test app supplies generated exports and review
-// decisions. All file validation, preview text and persistence stay identical.
+// Tests substitute only the native file selection. All entry points use
+// the same background reader, review and explicit confirmation.
 #ifdef BROWSY_ARC_FIXTURE
 extern NSURL *BrowsySelectExport(NSOpenPanel *panel);
-extern BOOL BrowsyReviewExport(NSAlert *review);
-extern NSModalResponse BrowsyChooseSource(NSAlert *choice);
 #else
-static NSModalResponse BrowsyChooseSource(NSAlert *choice) {
-    return choice.runModal;
-}
 static NSURL *BrowsySelectExport(NSOpenPanel *panel) {
     return panel.runModal==NSModalResponseOK ? panel.URL : nil;
 }
-static BOOL BrowsyReviewExport(NSAlert *review) {
-    return review.runModal==NSAlertFirstButtonReturn;
-}
 #endif
-
-static NSString *chooseChromeProfile(NSArray<NSString *> *names) {
-    if (!names.count) {
-        BrowsyAlert(@"No Chrome bookmarks found on this Mac. Choose a bookmarks HTML export from Chrome instead.");
-        return nil;
-    }
-    NSString *selected=names.firstObject;
-    if (names.count>1) {
-        NSAlert *choice=[NSAlert new];
-        choice.messageText=@"Choose a Chrome profile";
-        choice.informativeText=@"Find the profile folder at the end of Profile Path in chrome://version.";
-        NSPopUpButton *picker=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,260,26) pullsDown:NO];
-        [picker addItemsWithTitles:names];
-        choice.accessoryView=picker;
-        [choice addButtonWithTitle:@"Review"];
-        [choice addButtonWithTitle:@"Cancel"];
-        if (BrowsyChooseSource(choice)!=NSAlertFirstButtonReturn) return nil;
-        selected=picker.titleOfSelectedItem;
-    }
-    return selected;
-}
-
-static void reviewExport(NSDictionary *request, BOOL chrome, NSString *error) {
-    if (!request) {
-        if (error) BrowsyAlert(error);
-        return;
-    }
-    NSString *folder=chrome?@"From Chrome":@"From Arc";
-    NSDictionary *result = BrowsyRequest(request);
-    if (result[@"error"]) {BrowsyAlert(result[@"error"]);return;}
-    NSAlert *review = [NSAlert new];
-    NSInteger count = [result[@"pages"] integerValue];
-    review.messageText = [NSString stringWithFormat:@"Import %ld saved %@?",(long)count,count==1?@"page":@"pages"];
-    NSInteger folders=[result[@"folders"] integerValue], skipped=[result[@"skipped"] integerValue];
-    review.informativeText = [NSString stringWithFormat:
-        @"Browsy will save the pages in %@ without opening them. It will create %ld %@ and skip %ld duplicate or unsupported %@.",
-        folder,(long)folders,folders==1?@"folder":@"folders",(long)skipped,skipped==1?@"link":@"links"];
-    [review addButtonWithTitle:@"Import"];
-    [review addButtonWithTitle:@"Cancel"];
-    if (BrowsyReviewExport(review)) {
-        NSMutableDictionary *confirmed=[request mutableCopy];
-        confirmed[@"preview"]=@NO;
-        BrowsyEdit(confirmed);
-    }
-}
-
-static void importBookmarks(BOOL chrome) {
-#if defined(BROWSY_BACKGROUND) && !defined(BROWSY_ARC_FIXTURE)
-    // A headless agent has no desktop file picker.
-    return;
-#endif
-    if (!BrowsyCanReadLocalSources()) return;
-    NSAlert *choice=[NSAlert new];
-    choice.messageText=chrome?@"Import Chrome bookmarks":@"Import Arc tabs and folders";
-    choice.informativeText=chrome?
-        @"Review Chrome bookmarks on this Mac or choose an HTML export. Passwords and cookies are imported separately.":
-        @"This Mac reads Arc’s current sidebar. Choose File… lets you review a backup or Markdown export. Import passwords and cookies separately.";
-    NSButton *include=nil;
-    if (!chrome) {
-        include=[NSButton checkboxWithTitle:@"Include bookmarks from all profiles (This Mac only)" target:nil action:nil];
-        include.state=NSControlStateValueOn;
-        [include sizeToFit];
-        choice.accessoryView=include;
-    }
-    [choice addButtonWithTitle:@"This Mac"];
-    [choice addButtonWithTitle:@"Choose File…"];
-    [choice addButtonWithTitle:@"Cancel"];
-    NSModalResponse result=BrowsyChooseSource(choice);
-    NSString *error=nil;
-    if (result==NSAlertFirstButtonReturn) {
-        BOOL bookmarks=!chrome && include.state==NSControlStateValueOn;
-        BrowsyImportOptions options=chrome?BrowsyImportChromeBookmarks:BrowsyImportArcSidebar;
-        if (bookmarks) options|=BrowsyImportArcBookmarks;
-        BrowsyImportSources *sources=[BrowsyImportSources discoverSources:options];
-        NSString *profile=chrome?chooseChromeProfile(sources.chromeProfiles):nil;
-        if (chrome && !profile) return;
-        NSDictionary *request=[sources previewRequestForChromeProfile:profile includeArcBookmarks:bookmarks error:&error];
-        reviewExport(request,chrome,error);
-        return;
-    }
-    if (result!=NSAlertSecondButtonReturn) return;
-    NSURL *file=BrowsyChooseImportFile(chrome);
-    if (!file) return;
-    NSDictionary *request=[BrowsyImportSources previewRequestForExport:file chrome:chrome error:&error];
-    reviewExport(request,chrome,error);
-}
 
 NSURL *BrowsyChooseImportFile(BOOL chrome) {
     if (!BrowsyCanReadLocalSources()) return nil;
@@ -178,8 +84,8 @@ NSString *BrowsyBuildID(void) {
 #endif
 }
 - (void)folder:(id)sender { BrowsyNewFolder(@0); }
-- (void)importFolders:(id)sender { importBookmarks(NO); }
-- (void)importChrome:(id)sender { importBookmarks(YES); }
+- (void)importFolders:(id)sender { BrowsyImportFromBrowser(BrowsyCurrentWindowID(),NO); }
+- (void)importChrome:(id)sender { BrowsyImportFromBrowser(BrowsyCurrentWindowID(),YES); }
 - (void)showPage:(NSString *)url {
     NSNumber *number=BrowsyCurrentWindowID();
     if (!number) {
@@ -211,6 +117,8 @@ NSString *BrowsyBuildID(void) {
         // Start with our Arc and Chrome choices, which include that dialog.
         if (item.tag==40014) {
             item.title=@"Import Browser Data…";item.action=@selector(welcome:);item.target=self;
+            item.keyEquivalent=@"i";
+            item.keyEquivalentModifierMask=NSEventModifierFlagControl|NSEventModifierFlagCommand;
             continue;
         }
         // Chromium's IDC_ABOUT is stable across locales. Hide and Quit keep

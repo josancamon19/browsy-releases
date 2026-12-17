@@ -1,7 +1,9 @@
 //! Read only the tree referenced by Arc's current sidebar. Sync snapshots,
 //! archives, referrers and account metadata are not sources of saved pages.
 
-use crate::library::{Id, ImportIndex, ImportSummary, Library, MAX_DEPTH, ROOT, Result};
+use crate::library::{
+    Id, ImportIndex, ImportSummary, Library, MAX_DEPTH, MAX_NAME_CHARS, ROOT, Result, clean_name,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -43,6 +45,76 @@ fn children(v: &Value) -> Result<&[Value]> {
             .map(Vec::as_slice)
             .ok_or_else(|| INVALID.into()),
     }
+}
+
+fn numbered_profile(label: &str) -> bool {
+    label
+        .strip_prefix("Profile ")
+        .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn space_roots(info: &Value) -> Result<std::slice::ChunksExact<'_, Value>> {
+    pairs(info.get("newContainerIDs").unwrap_or(&info["containerIDs"]))
+}
+
+// Keep generated group names available even if the user adds profile
+// bookmarks only on a later import of the same sidebar.
+fn is_group_name(label: &str) -> bool {
+    matches!(label, "Favorites" | "Bookmarks")
+        || label
+            .strip_prefix("Bookmarks · ")
+            .is_some_and(numbered_profile)
+        || label.strip_prefix("Favorites ").is_some_and(|s| {
+            s.parse::<usize>()
+                .is_ok_and(|n| n >= 2 && n.to_string() == s)
+        })
+}
+
+// Name spaces from the snapshot alone so another import reuses the same
+// folders. Reserve literal names like "Work (2)" before numbering repeats.
+fn space_labels(containers: &[Value]) -> Result<impl Iterator<Item = String>> {
+    let mut labels = Vec::new();
+    let mut originals = HashSet::new();
+    let mut collisions = Vec::new();
+    for pair in containers.chunks_exact(2) {
+        for space in pairs(&pair[1]["spaces"])? {
+            // Reject malformed pairs before allocating a label for each.
+            let _ = space_roots(&space[1])?;
+            let name = clean_name(space[1]["title"].as_str().unwrap_or_default())
+                .unwrap_or_else(|_| format!("Space {}", labels.len() + 1));
+            if is_group_name(&name) || !originals.insert(name.clone()) {
+                collisions.push(labels.len());
+            }
+            labels.push(name);
+        }
+    }
+    // Index counters by the visible prefix. Different long titles can share
+    // that prefix, and the suffix needs another character at 10, 100, etc.
+    let mut counters = HashMap::new();
+    for index in collisions {
+        let mut n = 2usize;
+        loop {
+            let suffix = format!(" ({n})");
+            let prefix: String = labels[index]
+                .chars()
+                .take(MAX_NAME_CHARS - suffix.len())
+                .collect();
+            let prefix = prefix.trim_end();
+            let next = counters.entry(prefix.to_owned()).or_insert(n);
+            if *next > n {
+                n = *next;
+                continue;
+            }
+            *next = n + 1;
+            let candidate = format!("{prefix}{suffix}");
+            if !originals.contains(&candidate) {
+                labels[index] = candidate;
+                break;
+            }
+            n += 1;
+        }
+    }
+    Ok(labels.into_iter())
 }
 
 struct Tree<'a> {
@@ -133,10 +205,10 @@ pub fn merge(
     if containers.is_empty() || containers.len() % 2 != 0 {
         return Err(INVALID.into());
     }
+    let mut labels = space_labels(&containers)?;
     let mut output = ImportIndex::new(library);
     let (root, _) = output.folder(ROOT, "From Arc")?;
     let mut favorites = 0;
-    let mut spaces = 0;
     for pair in containers.chunks_exact(2) {
         let current = &pair[1];
         let mut tree = Tree::new(current)?;
@@ -157,18 +229,16 @@ pub fn merge(
         }
         for space in pairs(&current["spaces"])? {
             let info = &space[1];
-            spaces += 1;
-            let unnamed = format!("Space {spaces}");
-            let label = text(&info["title"]).unwrap_or(&unnamed);
+            let label = labels.next().ok_or(INVALID)?;
             // Arc writes these roots as a Swift dictionary. Even its two
             // representations in one snapshot can enumerate in reverse
             // order. Keep the order of the actual children in each group.
-            let roots = pairs(info.get("newContainerIDs").unwrap_or(&info["containerIDs"]))?;
+            let roots = space_roots(info)?;
             for (key, group) in [("pinned", "Pinned"), ("unpinned", "Open tabs")] {
                 for entry in roots.clone() {
                     let kind = &entry[0];
                     if kind.get(key).is_some() || kind == key {
-                        tree.append(&entry[1], vec![label, group], &mut output, root)?;
+                        tree.append(&entry[1], vec![&label, group], &mut output, root)?;
                     }
                 }
             }
@@ -181,10 +251,7 @@ pub fn merge(
         )?;
         let label = if profile == "Default" {
             "Bookmarks".to_string()
-        } else if profile
-            .strip_prefix("Profile ")
-            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
-        {
+        } else if numbered_profile(profile) {
             format!("Bookmarks · {profile}")
         } else {
             return Err(INVALID.into());
@@ -235,6 +302,147 @@ mod tests {
                 ]
             }]}
         })
+    }
+
+    fn container_with_spaces(titles: &[&str]) -> Value {
+        let mut spaces = Vec::new();
+        let mut items = Vec::new();
+        for (i, title) in titles.iter().enumerate() {
+            let space = format!("space{i}");
+            let pins = format!("pins{i}");
+            let shared = format!("shared{i}");
+            let page = format!("page{i}");
+            spaces.extend([
+                json!(space),
+                json!({"id":space,"title":title,"containerIDs":["pinned",pins]}),
+            ]);
+            items.extend([
+                json!(pins),
+                json!({"id":pins,"data":{"itemContainer":{}},"childrenIds":[shared,page]}),
+                json!(shared),
+                json!({"id":shared,"data":{"tab":{"savedURL":"https://shared.test"}}}),
+                json!(page),
+                json!({"id":page,"data":{"tab":{"savedURL":format!("https://page.test/{i}")}}}),
+            ]);
+        }
+        json!({"spaces":spaces, "items":items})
+    }
+
+    #[test]
+    fn same_named_spaces_keep_their_own_pages_in_source_order() {
+        let mut lib = Library::default();
+        let single = json!({"sidebar":{"containers":[{},container_with_spaces(&["Work"])]}});
+        merge(&mut lib, &single.to_string(), &[]).unwrap();
+        let original = lib.clone();
+        let long = "旅".repeat(MAX_NAME_CHARS);
+        let longer = format!("{long}a");
+        let short = "旅".repeat(MAX_NAME_CHARS - 4);
+        let literal = format!("{short} (2)");
+        let first =
+            container_with_spaces(&["Work", " Wor\nk ", "Work (2)", &long, &longer, &literal]);
+        let second = container_with_spaces(&["Work"]);
+        let source = json!({"sidebar":{"containers":[{},first,{},second]}}).to_string();
+        let summary = merge(&mut lib, &source, &[]).unwrap();
+        assert_eq!(
+            (summary.pages, summary.folders, summary.skipped),
+            (12, 12, 2)
+        );
+        let root = lib
+            .children(ROOT)
+            .find(|item| item.name == "From Arc")
+            .unwrap();
+        let spaces: Vec<_> = lib.children(root.id).collect();
+        assert_eq!(
+            spaces.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            [
+                "Work",
+                "Work (3)",
+                "Work (2)",
+                &long,
+                &format!("{short} (3)"),
+                &literal,
+                "Work (4)"
+            ]
+        );
+        for (space, index) in spaces.iter().zip([0, 1, 2, 3, 4, 5, 0]) {
+            let pins = lib.children(space.id).next().unwrap();
+            assert_eq!(pins.name, "Pinned");
+            let pages: Vec<_> = lib.children(pins.id).collect();
+            assert_eq!(pages.len(), 2);
+            assert_eq!(pages[0].url.as_deref(), Some("https://shared.test/"));
+            assert_eq!(
+                pages[1].url.as_ref().unwrap(),
+                &format!("https://page.test/{index}")
+            );
+        }
+        assert!(lib.entries().starts_with(original.entries()));
+        let before = lib.clone();
+        assert!(merge(&mut lib, &source, &[]).is_err());
+        assert_eq!(lib, before);
+    }
+
+    #[test]
+    fn suffixes_still_fit_when_different_titles_share_a_truncated_prefix() {
+        let prefix = "a".repeat(MAX_NAME_CHARS - 5);
+        let left = format!("{prefix}left");
+        let right = format!("{prefix}right");
+        let mut names = vec![left.as_str(); 10];
+        names.extend([right.as_str(); 10]);
+        let containers = [json!({}), container_with_spaces(&names)];
+        let labels: Vec<_> = space_labels(&containers).unwrap().collect();
+        assert_eq!(labels[9], format!("{prefix} (10)"));
+        assert_eq!(labels[19], format!("{prefix} (11)"));
+        assert_eq!(labels.iter().collect::<HashSet<_>>().len(), names.len());
+        assert!(labels.iter().all(|s| clean_name(s).unwrap() == *s));
+    }
+
+    #[test]
+    fn spaces_stay_separate_from_favorites_and_later_profile_bookmarks() {
+        let first = container_with_spaces(&[
+            "Favorites",
+            "Favorites 2",
+            "Bookmarks",
+            "Bookmarks · Profile 2",
+        ]);
+        let second = &sample()["sidebar"]["containers"][1];
+        let source = json!({"sidebar":{"containers":[{},first,{},second,{},second]}}).to_string();
+        let bookmarks = json!({"roots":{"other":{"type":"folder","name":"Pinned","children":[
+            {"type":"url","name":"Shared","url":"https://shared.test"}
+        ]}}})
+        .to_string();
+        let profiles = vec![
+            ("Default".into(), bookmarks.clone()),
+            ("Profile 2".into(), bookmarks),
+        ];
+        let mut lib = Library::default();
+        assert_eq!(merge(&mut lib, &source, &[]).unwrap().pages, 14);
+        assert_eq!(merge(&mut lib, &source, &profiles).unwrap().pages, 2);
+        let root = lib
+            .children(ROOT)
+            .find(|item| item.name == "From Arc")
+            .unwrap();
+        assert_eq!(
+            lib.children(root.id)
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Favorites (2)",
+                "Favorites 2 (2)",
+                "Bookmarks (2)",
+                "Bookmarks · Profile 2 (2)",
+                "Favorites",
+                "Dev",
+                "Favorites 2",
+                "Dev (2)",
+                "Bookmarks",
+                "Bookmarks · Profile 2"
+            ]
+        );
+        let mut together = Library::default();
+        merge(&mut together, &source, &profiles).unwrap();
+        assert_eq!(together, lib);
+        assert!(merge(&mut lib, &source, &profiles).is_err());
+        assert_eq!(lib, together);
     }
 
     #[test]

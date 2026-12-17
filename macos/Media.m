@@ -4,19 +4,15 @@
 #import <AVFoundation/AVFoundation.h>
 
 #ifndef BROWSY_BACKGROUND
-#import <CoreGraphics/CoreGraphics.h>
-
 @interface BrowsyMacAccess : NSObject <BrowsyMediaAccess>
 @end
 
 @implementation BrowsyMacAccess
 static AVMediaType inputType(BrowsyMediaKind kind) {
+    NSCParameterAssert(kind==BrowsyCamera || kind==BrowsyMicrophone);
     return kind==BrowsyCamera ? AVMediaTypeVideo : AVMediaTypeAudio;
 }
 - (BrowsyMediaStatus)status:(BrowsyMediaKind)kind {
-    // A negative preflight cannot distinguish first use from a previous
-    // denial. It doesn't rule out sharing one tab or a picker selection.
-    if (kind==BrowsyScreen) return CGPreflightScreenCaptureAccess() ? BrowsyAllowed : BrowsyCanAsk;
     switch ([AVCaptureDevice authorizationStatusForMediaType:inputType(kind)]) {
         case AVAuthorizationStatusNotDetermined: return BrowsyCanAsk;
         case AVAuthorizationStatusDenied: return BrowsyBlocked;
@@ -25,11 +21,6 @@ static AVMediaType inputType(BrowsyMediaKind kind) {
     }
 }
 - (void)request:(BrowsyMediaKind)kind completion:(dispatch_block_t)completion {
-    if (kind==BrowsyScreen) {
-        CGRequestScreenCaptureAccess();
-        completion();
-        return;
-    }
     [AVCaptureDevice requestAccessForMediaType:inputType(kind) completionHandler:^(BOOL granted) {
         dispatch_async(dispatch_get_main_queue(),completion);
     }];
@@ -74,9 +65,9 @@ void BrowsyShowMediaPermissions(void (^showPage)(NSString *)) {
     void (^_showPage)(NSString *);
     NSButton *_action[3];
     NSTextField *_status[3];
-    BrowsyMediaStatus _shown[3];
+    BrowsyMediaStatus _shown[2];
     NSUInteger _revision;
-    BOOL _waiting, _askedScreen;
+    BOOL _waiting;
     BOOL _missing[2];
 }
 
@@ -128,7 +119,7 @@ static NSTextField *label(NSView *parent,NSString *text,NSRect frame,BOOL detail
         [body addSubview:line];
     }
     NSTextField *note=[NSTextField wrappingLabelWithString:
-        @"Reconnect any missing device. In Site Settings, clear a block for the site and reload it. You can share a tab without screen recording."];
+        @"Start sharing on the site to pick a tab, window or screen. Reconnect missing devices. Clear any camera or mic block in Site Settings and reload the site."];
     note.frame=NSMakeRect(22,48,406,47);
     note.font=[NSFont systemFontOfSize:12];
     note.textColor=detailColor();
@@ -166,17 +157,13 @@ static NSTextField *label(NSView *parent,NSString *text,NSRect frame,BOOL detail
 }
 - (void)refresh {
     NSUInteger revision=++_revision;
-    for (BrowsyMediaKind kind=BrowsyCamera;kind<=BrowsyScreen;kind++) {
+    // Global screen recording access doesn't tell us whether a user can
+    // share a tab or grant access to a source through the macOS picker.
+    [self describe:BrowsyScreen status:@"Choose what to share each time" button:@"System Settings…"];
+    for (BrowsyMediaKind kind=BrowsyCamera;kind<=BrowsyMicrophone;kind++) {
         BrowsyMediaStatus status=[_access status:kind];
         _shown[kind]=status;
-        if (kind==BrowsyScreen) {
-            if (status==BrowsyAllowed)
-                [self describe:kind status:@"Screen recording allowed" button:@"System Settings…"];
-            else if (_askedScreen)
-                [self describe:kind status:@"Check Screen & System Audio Recording" button:@"System Settings…"];
-            else
-                [self describe:kind status:@"Screen recording not enabled" button:@"Ask macOS…"];
-        } else if (status==BrowsyAllowed) {
+        if (status==BrowsyAllowed) {
             [self describe:kind status:@"Allowed · Checking input…" button:_missing[kind]?@"Check Again":@"Site Settings…"];
             if (_missing[kind]) _action[kind].enabled=NO;
             __weak BrowsyMediaPanel *panel=self;
@@ -198,9 +185,20 @@ static NSTextField *label(NSView *parent,NSString *text,NSRect frame,BOOL detail
         }
     }
 }
+- (void)openSettings:(BrowsyMediaKind)kind {
+    NSString *pane=@[@"Camera",@"Microphone",@"ScreenCapture"][kind];
+    NSString *address=[@"x-apple.systempreferences:com.apple.preference.security?Privacy_" stringByAppendingString:pane];
+    if (![_access openSystemSettings:[NSURL URLWithString:address]])
+        [self describe:kind status:@"Open Privacy & Security on this Mac" button:@"System Settings…"];
+}
 - (void)choose:(NSButton *)sender {
     if (_waiting) return;
     BrowsyMediaKind kind=sender.tag;
+    if (kind<BrowsyCamera || kind>BrowsyScreen || _action[kind]!=sender) return;
+    if (kind==BrowsyScreen) {
+        [self openSettings:kind];
+        return;
+    }
     BrowsyMediaStatus status=[_access status:kind];
     // An input can change while macOS brings the panel back to the front.
     // A click on a settings link must never turn into a permission request.
@@ -208,8 +206,7 @@ static NSTextField *label(NSView *parent,NSString *text,NSRect frame,BOOL detail
         [self refresh];
         return;
     }
-    if (status==BrowsyCanAsk && !(kind==BrowsyScreen && _askedScreen)) {
-        if (kind==BrowsyScreen) _askedScreen=YES;
+    if (status==BrowsyCanAsk) {
         _waiting=YES;
         for (NSInteger i=0;i<3;i++) _action[i].enabled=NO;
         __weak BrowsyMediaPanel *panel=self;
@@ -219,7 +216,7 @@ static NSTextField *label(NSView *parent,NSString *text,NSRect frame,BOOL detail
             owner->_waiting=NO;
             [owner refresh];
         }];
-    } else if (kind!=BrowsyScreen && status==BrowsyAllowed) {
+    } else if (status==BrowsyAllowed) {
         if (_missing[kind]) {
             [self refresh];
             return;
@@ -228,10 +225,7 @@ static NSTextField *label(NSView *parent,NSString *text,NSRect frame,BOOL detail
         [self close];
         showPage(kind==BrowsyCamera ? @"chrome://settings/content/camera" : @"chrome://settings/content/microphone");
     } else {
-        NSString *pane=@[@"Camera",@"Microphone",@"ScreenCapture"][kind];
-        NSString *address=[@"x-apple.systempreferences:com.apple.preference.security?Privacy_" stringByAppendingString:pane];
-        if (![_access openSystemSettings:[NSURL URLWithString:address]])
-            [self describe:kind status:@"Open Privacy & Security on this Mac" button:@"System Settings…"];
+        [self openSettings:kind];
     }
 }
 @end

@@ -24,6 +24,8 @@ const DISABLED: &str = concat!(
     // Keep the smaller cache of empty allocation spans, including in the
     // active renderer. Retain PartitionAlloc's normal checks and reclaimer.
     "PartitionAllocAdjustSizeWhenInForeground,PartitionAllocLargeEmptySlotSpanRing,",
+    // Wait for the user to share before initializing screen capture.
+    "WarmScreenCaptureSequoia,",
     // Engine experiments can add a five-point margin on the next launch.
     // Pin the default without overwriting a user's saved appearance choice.
     "brave-web-view-rounded-corners,",
@@ -270,7 +272,8 @@ impl Launch {
             format!("--disable-features={DISABLED}").into(),
             // Keep site protection and its controls in Page Info instead
             // of placing a second, branded button beside the address.
-            "--enable-features=ShowBraveShieldsInPageInfo".into(),
+            // Let macOS grant access to the chosen window or screen per share.
+            "--enable-features=ShowBraveShieldsInPageInfo,UseSCContentSharingPicker".into(),
             // Let V8 consider reclaiming memory earlier after a burst. Leave
             // heap limits, the idle checks and the number of GC passes alone.
             "--js-flags=--gc-memory-reducer-start-delay-ms=12000".into(),
@@ -682,7 +685,13 @@ mod tests {
         let first = build(&[]);
         directory(&first.profile).unwrap();
         fs::write(first.profile.join("First Run"), "").unwrap();
-        let restored = build(&["--js-flags=--gc-memory-reducer-start-delay-ms=50000".into()]);
+        let restored = build(&[
+            "--js-flags=--gc-memory-reducer-start-delay-ms=50000".into(),
+            "--disable-features=UseSCContentSharingPicker".into(),
+            "--enable-features=WarmScreenCaptureSequoia".into(),
+            "--auto-select-desktop-capture-source=Screen".into(),
+            "--use-fake-ui-for-media-stream".into(),
+        ]);
         let agent = build(&["--agent".into(), home.display().to_string()]);
         assert!(first.first_run && !restored.first_run && agent.agent);
         for launch in [first, restored, agent] {
@@ -704,26 +713,41 @@ mod tests {
                 "OmniboxOnDeviceHeadProviderNonIncognito",
                 "PartitionAllocAdjustSizeWhenInForeground",
                 "PartitionAllocLargeEmptySlotSpanRing",
+                "WarmScreenCaptureSequoia",
             ] {
                 assert!(features.contains(&name), "Missing opt-out for {name}");
             }
+            assert!(!features.contains(&"UseSCContentSharingPicker"));
             let enabled: Vec<_> = launch
                 .args
                 .iter()
                 .filter_map(|arg| arg.to_str()?.strip_prefix("--enable-features="))
                 .collect();
-            assert_eq!(enabled, ["ShowBraveShieldsInPageInfo"]);
+            assert_eq!(
+                enabled,
+                ["ShowBraveShieldsInPageInfo,UseSCContentSharingPicker"]
+            );
             let v8: Vec<_> = launch
                 .args
                 .iter()
                 .filter_map(|arg| arg.to_str()?.strip_prefix("--js-flags="))
                 .collect();
             assert_eq!(v8, ["--gc-memory-reducer-start-delay-ms=12000"]);
-            for flag in [
+            for prefix in [
                 "--disable-component-update",
                 "--disable-background-networking",
+                "--auto-select-",
+                "--auto-accept-",
+                "--use-fake-",
+                "--use-file-for-fake-",
             ] {
-                assert!(!launch.args.iter().any(|arg| arg == flag));
+                assert!(
+                    !launch
+                        .args
+                        .iter()
+                        .any(|arg| arg.to_string_lossy().starts_with(prefix)),
+                    "Unexpected launch override {prefix}"
+                );
             }
         }
         fs::remove_dir_all(home).unwrap();

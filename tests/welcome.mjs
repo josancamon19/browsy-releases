@@ -70,8 +70,12 @@ await withProfile(async({directory,start,stop})=>{
     return entry;
   }
   item('Added while reviewing',0);
-  const arc=item('From Arc',0),chrome=item('From Chrome',0);
+  const arc=item('From Arc',0),chrome=item('From Chrome · Profile 2',0);
   const projects=item('Projects',chrome.id);
+  assert.equal(arc.collapsed,true);
+  assert.equal(chrome.collapsed,false);
+  assert.equal(projects.collapsed,true);
+  log('Reopened a collapsed sidebar at the imported Chrome profile without opening any pages.');
   const pages=[
     ['Brief','brief',item('Pinned',item('Lab',arc.id).id)],
     ['Reading','reading',item('Library',item('Bookmarks',arc.id).id)],
@@ -93,4 +97,5 @@ await withProfile(async({directory,start,stop})=>{
   await check('RESTORED');
   assert.equal(await readFile(sidebar,'utf8'),saved);
   log('Restarted without source profiles and reviewed Arc Markdown and Chrome HTML, including recovery from an empty file.');
+  log('Kept Use HTML tied to the encrypted profile and Choose File independent of the previous choice.');
 });

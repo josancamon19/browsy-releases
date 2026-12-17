@@ -25,8 +25,8 @@ def scaled(suffix):
     }
 
 
-# Verified against v1.101.63. Pin the selected IDs and their original bytes
-# together. Leave service artwork, channel badges and Shields states alone.
+# Pair each selected resource ID with its expected original bytes.
+# Leave service artwork, channel badges and Shields states alone.
 PACKS = {
     "chrome_100_percent.pak": (scaled(".png"),
         "2fa1cecc89de0868f1ce3e4abc78196508d4b6c229513817b7e3d52e6faef0cc"),

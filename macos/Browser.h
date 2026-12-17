@@ -31,6 +31,7 @@
 @property(nonatomic,readonly) NSDictionary *view;
 @property(nonatomic) BOOL agent;
 - (void)fitFrame:(NSRect)frame pageWidth:(CGFloat)width;
+- (void)showSavedIndex:(NSUInteger)index;
 - (void)updateWindows:(NSArray<NSDictionary *> *)windows;
 - (void)update:(NSDictionary *)view windows:(NSArray<NSDictionary *> *)windows;
 @end
