@@ -175,7 +175,11 @@ function arm(origin,handle) {
         if(!candidates?.every(line=>/\btyp host\b/.test(line)) || !matches())throw Error();
         if(candidates.some(line=>/\.local\b/.test(line)))candidatesMasked++;
         stage=from===sender?'setting offer':'setting answer';
-        await to.setRemoteDescription(description);
+        // Both peers run on this one disposable Mac. Address our own UDP
+        // candidate ports via loopback if the VM cannot resolve multicast.
+        const sdp=description.sdp.replace(
+          /^(a=candidate:\S+ \d+ udp \d+ )\S+\.local( \d+ typ host\b)/gim,(_,start,end)=>start+'127.0.0.1'+end);
+        await to.setRemoteDescription({type:description.type,sdp});
         if(expired)return;
       }
       stage='first decoded frame';
