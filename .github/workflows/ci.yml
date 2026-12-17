@@ -27,14 +27,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 1692685727f56b1e4364a085d5f7b131d318a6ce
+          ref: 425c31b5d7753e22212aaca1634a7662b0606f03
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           package-manager-cache: false
       - name: Check the exact reviewed source and rebuild with empty caches
         run: |
-          test "$(git rev-parse 'HEAD^{tree}')" = c755923e574d22898f642de02c8c3f1e8b1bde1d
+          test "$(git rev-parse 'HEAD^{tree}')" = 0f7e0864b2fb2002c02550974737676835004b36
           test "$(plutil -extract version raw -expect string extension/manifest.json)" = "$BROWSY_VERSION"
           make verify
           ./tests/release.sh
@@ -78,7 +78,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 1692685727f56b1e4364a085d5f7b131d318a6ce
+          ref: 425c31b5d7753e22212aaca1634a7662b0606f03
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
