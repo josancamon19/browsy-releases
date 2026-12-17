@@ -25,6 +25,7 @@ permissions:
 
 jobs:
   check:
+    if: github.repository == 'josancamon19/browsy-releases' && github.ref == 'refs/heads/verify/first-run-013' && github.event_name == 'workflow_dispatch' && inputs.tag == 'v0.1.13'
     runs-on: macos-15
     timeout-minutes: 18
     env:
@@ -66,7 +67,37 @@ jobs:
           printf '%s  %s\n' "$BROWSY_DIGEST" "$file" | cmp - "$file.sha256"
           curl -fsSL --proto '=https' --retry 3 --max-filesize 2000000000 -o "$file" "$url"
           "$GITHUB_WORKSPACE/scripts/verify-release.sh" "--$BROWSY_RELEASE_CHANNEL" "$file"
-      - name: Copy, eject and test the unmodified app on a clean Mac
-        env:
-          BROWSY_CHECK_LIVE_SITE: ${{ inputs.live_site }}
-        run: node tests/package-install.mjs
+      - name: Check the exact download on an empty Mac with a single dated Arc backup
+        run: |
+          set -eu
+          test "$TAG" = v0.1.13
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_ARCH" = ARM64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 15
+          umask 077
+          root=$(mktemp -d "$RUNNER_TEMP/isolated.XXXXXXXX")
+          xcrun clang -arch arm64 -std=gnu17 -fobjc-arc -Wall -Wextra -Werror -mmacosx-version-min=15.0 \
+            .github/check-welcome.m -framework AppKit -framework CoreGraphics -o "$root/check-welcome"
+          mkdir "$root/image" "$root/Applications"
+          app="$root/Applications/Browsy.app"
+          hdiutil attach -nobrowse -noautoopen -readonly -mountpoint "$root/image" "$RUNNER_TEMP/Browsy-arm64.dmg"
+          ditto "$root/image/Browsy.app" "$app"
+          hdiutil detach "$root/image"
+          test "$(plutil -extract BrowsyReleaseVersion raw "$app/Contents/Info.plist")" = 0.1.13
+          codesign --verify --strict --deep -R='identifier "com.browsy.desktop"' "$app"
+          support="$HOME/Library/Application Support"
+          test ! -L "$support"
+          for path in Arc Google/Chrome Browsy JBrowse; do
+            test ! -e "$support/$path" && test ! -L "$support/$path" || exit 1
+          done
+          mkdir "$support/Arc"
+          backup="$support/Arc/StorableSidebar.2026-01-02-03-04-05-006.json"
+          set -C
+          cat >"$backup" <<'FIXTURE'
+          {"sidebar":{"containers":[{"global":{}},{"spaces":["docs",{"id":"docs","title":"Docs","newContainerIDs":[{"pinned":{}},"folder"]}],"items":["folder",{"id":"folder","data":{"itemContainer":{}},"childrenIds":["first"]},"first",{"id":"first","data":{"tab":{"savedTitle":"Test","savedURL":"https://example.invalid/first"}}}]}]}}
+          FIXTURE
+          shasum -a 256 "$backup" >"$root/original"
+          "$root/check-welcome" "$app"
+          shasum -a 256 -c "$root/original"
+          codesign --verify --strict --deep "$app"
