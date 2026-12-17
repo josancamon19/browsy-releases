@@ -11,7 +11,7 @@ static NSURL *sources;
 static BrowsyWelcomePanel *panel;
 static enum { Choose, SidebarOnly, StoreAdded, CancelChrome, Reopen, Stale, SaveArc, SaveChrome, Collapsed, Done, Restored,
     Refreshed, LocalFailure, LocalHTML, MarkdownPreview, InvalidHTML, HTMLPreview, AddedEncrypted, InvalidProfileHTML, ProfileHTML, GenericHTML,
-    ArcHTML, SaveArcHTML, RevealArcHTML, FinishArcHTML, BackupPreview, BackupRefresh } step;
+    ArcHTML, SaveArcHTML, RevealArcHTML, FinishArcHTML, BackupPreview, BackupRefresh, ReviewHistory, ChooseHistory } step;
 
 NSURL *BrowsyLocalSource(BOOL chrome) {
     return [sources URLByAppendingPathComponent:chrome?@"Chrome":@"Arc/StorableSidebar.json" isDirectory:chrome];
@@ -106,6 +106,15 @@ static NSString *nextCheck(void) {
         return @"Import replaced the current tab";
     if (step<=Stale && [NSFileManager.defaultManager fileExistsAtPath:sidebar])
         return @"A preview or cancellation wrote the sidebar";
+    if (step==ReviewHistory) {
+        panel=[[BrowsyWelcomePanel alloc] initWithSources:BrowsyImportSources.discover
+            windowID:@(win.uniqueID.longLongValue) firstRun:YES];
+        if (!button(@"reviewChrome") || button(@"reviewArc") || button(@"importHistory"))
+            return @"Expected just the generated Chrome profile at first launch";
+        [button(@"reviewChrome") performClick:nil];
+        step=ChooseHistory;
+        return nil;
+    }
     if (step==Choose || step==Reopen || step==Restored || (step==SaveArcHTML && !panel)) {
         panel=[[BrowsyWelcomePanel alloc] initWithSources:BrowsyImportSources.discover
             windowID:@(win.uniqueID.longLongValue) firstRun:NO];
@@ -251,6 +260,14 @@ static NSString *nextCheck(void) {
     if (!button(@"importConfirm")) return button(@"importFile")?@"Unexpected preview error":nil;
     NSTextField *counts=(id)findView(panel.contentView,@"importCounts",NO);
     if (!button(@"importBack") || !button(@"importCancel") || !counts) return @"Incomplete review controls";
+    if (step==ChooseHistory) {
+        if (counts.stringValue.integerValue!=1 || !contains(@"Fixture bookmark") || !contains(@"From Chrome"))
+            return @"Expected the single generated Chrome bookmark";
+        [button(@"importConfirm") performClick:nil];
+        if (!button(@"importHistory") || !contains(@"Browsing history")) return @"Missing history action";
+        [button(@"importHistory") performClick:nil];
+        return @"HISTORY";
+    }
     if (step==BackupPreview) {
         if (counts.stringValue.integerValue!=1 || !contains(@"Older snapshot") || !contains(@"2026-01-01") ||
             contains(@"Newer snapshot") || contains(@"Reading") || contains(@"Brief") || saved(@"brief"))
@@ -385,6 +402,11 @@ void BrowsyRunNativeTests(int count,const char **args) {
         step=Restored;
     if ([NSFileManager.defaultManager fileExistsAtPath:[root stringByAppendingPathComponent:@"welcome-arc-html"]])
         step=SaveArcHTML;
+    if ([NSFileManager.defaultManager fileExistsAtPath:[root stringByAppendingPathComponent:@"welcome-history"]]) {
+        // Chromium's history chooser reads this same synthetic profile.
+        sources=[directory URLByAppendingPathComponent:@"Library/Application Support/Google" isDirectory:YES];
+        step=ReviewHistory;
+    }
     [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidFinishLaunchingNotification
         object:nil queue:nil usingBlock:^(NSNotification *note){ dispatch_async(dispatch_get_main_queue(),^{pollWelcome();}); }];
 }

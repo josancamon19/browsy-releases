@@ -5,6 +5,7 @@ import {mkdir,readFile,rm,symlink,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {until} from '../scripts/cdp.mjs';
 import {log,withProfile} from './e2e/session.mjs';
+import {verifyHistory} from './e2e/chrome-history.mjs';
 
 const binary=process.argv[2];
 assert.equal(process.argv.length,3);
@@ -115,4 +116,28 @@ await withProfile(async({directory,start,stop})=>{
   assert.equal(bookmarks.collapsed,false);
   assert.equal(imported.find(item=>item.id===arc.id).collapsed,false);
   log('Saved an Arc HTML export in Bookmarks, expanded both levels of the sidebar and kept every page closed.');
+});
+
+// Follow a successful import into the same Chromium dialog that the
+// extension uses. Both views must use this disposable Mac home's data.
+await verifyHistory(async({directory,start},bookmark)=>{
+  const marker=join(directory,'welcome-history');
+  await writeFile(marker,'1',{flag:'wx'});
+  const app=await start({binary});
+  const report=await until(()=>readFile(join(directory,'welcome-result'),'utf8'),'welcome history button',10000);
+  assert.equal(report,'HISTORY');
+  const {entries}=JSON.parse(await readFile(join(directory,'Sidebar.json'),'utf8'));
+  const imported=entries.filter(e=>e.url===bookmark);
+  assert.equal(imported.length,1);
+  assert.equal(imported[0].name,'Fixture bookmark');
+  const bar=entries.find(e=>e.id===imported[0].parent);
+  assert.equal(bar.name,'Bookmarks bar');
+  assert.equal(entries.find(e=>e.id===bar.parent).name,'From Chrome');
+  await until(async()=>{
+    const pages=await app.pages();
+    return pages.length===2 && pages.some(t=>t.url.includes('://newtab')) &&
+      pages.some(t=>t.url.endsWith('://settings/importData'));
+  },'original tab and newly opened history importer');
+  log('Chose Browsing history from the Chrome completion screen and kept the original tab.');
+  return app;
 });
