@@ -74,7 +74,7 @@ function launch(phase,...args) {
   });
   assert.match(output,/^PASS$/m,phase);
   assert.ok(existsSync(join(profile,'Default/Preferences')));
-  assert.equal(existsSync(sidebar),phase==='restart');
+  assert.equal(existsSync(sidebar),['restart','migrate','migrated-restart'].includes(phase));
   console.log('✓ Welcome panel',phase);
 }
 launch('skip');
@@ -107,9 +107,40 @@ assert.equal(readFileSync(snapshot,'utf8'),snapshotText);
 renameSync(profile,join(home,'from-backup'));
 renameSync(join(home,'hidden-current'),current);
 renameSync(join(home,'hidden-google'),join(sources,'Google'));
-const encrypted=join(sources,'Google/Chrome/Profile 2');
-mkdirSync(encrypted);
-writeFileSync(join(encrypted,'EncryptedBookmarks2'),'synthetic');
+// The same page belongs to both Arc and Chrome. Each import keeps its
+// original folder, and only the chosen Chrome profile should be revealed.
+const numbered=join(sources,'Google/Chrome/Profile 2');
+mkdirSync(numbered);
+for(const [file,name,path] of [['Bookmarks','Team notes','notes'],['AccountBookmarks','Runbook','runbook']]) {
+  writeFileSync(join(numbered,file),JSON.stringify({roots:{bookmark_bar:{
+    type:'folder',name:'Team',children:[{type:'url',name,url:'https://example.invalid/'+path}]
+  }}}));
+}
+launch('migrate');
+const migration=JSON.parse(readFileSync(sidebar,'utf8'));
+const saved=migration.entries;
+function child(parent,name,url=null) {
+  const matches=saved.filter(entry=>entry.parent===parent && entry.name===name);
+  assert.equal(matches.length,1,name);
+  assert.equal(matches[0].url,url,name);
+  return matches[0];
+}
+const fromArc=child(0,'From Arc'),fromChrome=child(0,'From Chrome · Profile 2');
+const pins=child(child(fromArc.id,'Lab').id,'Pinned');
+const books=child(child(fromArc.id,'Bookmarks').id,'Other bookmarks');
+const team=child(fromChrome.id,'Team');
+child(pins.id,'Notes','https://example.invalid/notes');
+child(books.id,'Reading','https://example.invalid/reading');
+child(team.id,'Team notes','https://example.invalid/notes');
+child(team.id,'Runbook','https://example.invalid/runbook');
+assert.equal(saved.filter(item=>item.url?.startsWith('https://example.invalid/')).length,4);
+assert.ok(!saved.some(item=>item.name==='From Chrome' || item.name==='Earlier notes'));
+assert.equal(fromArc.collapsed,true);
+assert.equal(fromChrome.collapsed,false);
+assert.equal(team.collapsed,true);
+renameSync(profile,join(home,'migrated'));
+
+writeFileSync(join(numbered,'EncryptedBookmarks2'),'synthetic');
 writeFileSync(join(arc,'EncryptedAccountBookmarks2'),'synthetic');
 launch('protected-arc');
 assert.equal(readFileSync(join(arc,'EncryptedAccountBookmarks2'),'utf8'),'synthetic');
@@ -119,5 +150,12 @@ launch('only-chrome');
 renameSync(profile,join(home,'from-chrome'));
 renameSync(join(sources,'Google'),join(home,'hidden-google'));
 launch('empty');
+
+// Keep both sources out of reach while reopening the migrated Browsy profile.
+renameSync(profile,join(home,'from-empty'));
+renameSync(join(home,'migrated'),profile);
+assert.ok(!existsSync(join(sources,'Arc')) && !existsSync(join(sources,'Google')));
+launch('migrated-restart');
+assert.deepEqual(JSON.parse(readFileSync(sidebar,'utf8')),migration);
 NODE
 codesign --verify --strict --deep "$app"

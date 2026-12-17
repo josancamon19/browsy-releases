@@ -1,5 +1,6 @@
 // Remote-only. The browser test build can select one named synthetic tab.
-// Check its capture handle before reading any frame. No pixels leave the page.
+// Check its capture handle before reading any frame. Both peers live in the
+// requester. Only the test status goes back to Node.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -60,9 +61,21 @@ function arm(origin,handle) {
   const button=document.getElementById('share');
   button.addEventListener('click',async event=>{
     button.disabled=true;
-    let stream,reader,stage='activation',expired=false,frames=0;
-    const stop=()=>stream?.getTracks().forEach(track=>track.stop());
-    window.cancelShare=()=>{expired=true;stop();};
+    let stream,sender,receiver,cancelGathering,stage='activation',expired=false,frames=0;
+    const readers=[];
+    const stop=async()=>{
+      cancelGathering?.();
+      const stopTrack=track=>{if(track.readyState!=='ended')track.stop();};
+      stream?.getTracks().forEach(stopTrack);
+      receiver?.getReceivers().forEach(({track})=>stopTrack(track));
+      sender?.close();
+      receiver?.close();
+      // A late capture can still resolve after timeout. The finally block
+      // must stop that stream without closing the same peers twice.
+      stream=sender=receiver=null;
+      await Promise.allSettled(readers.splice(0).map(reader=>reader.cancel()));
+    };
+    window.cancelShare=()=>{expired=true;clearTimeout(timer);return stop();};
     const timer=setTimeout(()=>{
       window.cancelShare();
       window.shareResult='Timeout during '+stage+' ('+frames+' frames received in this phase)';
@@ -86,9 +99,14 @@ function arm(origin,handle) {
       };
       if(stream.getTracks().length!==1 || !matches())throw Error();
       stage='frame reader setup';
-      reader=new MediaStreamTrackProcessor({track}).readable.getReader();
+      const read=source=>{
+        const reader=new MediaStreamTrackProcessor({track:source}).readable.getReader();
+        readers.push(reader);
+        return reader;
+      };
+      const captured=read(track);
       const context=new OffscreenCanvas(2,1).getContext('2d',{willReadFrequently:true});
-      const sample=async swapped=>{
+      const sample=async(reader,swapped)=>{
         frames=0;
         while(!expired) {
           const {value:frame,done}=await reader.read();
@@ -96,7 +114,8 @@ function arm(origin,handle) {
           try {
             if(!matches())throw Error();
             frames++;
-            // Sample one interior pixel per half and tolerate color conversion.
+            // Stay away from the edge and repaint pulse. Allow extra loss
+            // after video encoding while still rejecting gray or black.
             const y=Math.floor(frame.displayHeight/2);
             for(const x of [0,1]) {
               const column=Math.floor(frame.displayWidth*(x?0.75:0.25));
@@ -104,29 +123,65 @@ function arm(origin,handle) {
             }
             const rgb=context.getImageData(0,0,2,1).data;
             const red=swapped?4:0,blue=4-red;
-            if(rgb[red]>175 && rgb[red+1]<80 && rgb[red+2]<80 &&
-                rgb[blue]<80 && rgb[blue+1]<80 && rgb[blue+2]>175)return frame.timestamp;
+            const tolerance=reader===captured?80:100;
+            if(rgb[red]>255-tolerance && rgb[red+1]<tolerance && rgb[red+2]<tolerance &&
+                rgb[blue]<tolerance && rgb[blue+1]<tolerance && rgb[blue+2]>255-tolerance)return frame.timestamp;
           } finally {frame.close();}
         }
         throw Error();
       };
-      stage='first frame';
-      const first=await sample(false);
+      stage='first captured frame';
+      const first=await sample(captured,false);
+      // Exchange complete host-only descriptions in this page. Never use a
+      // signaling service, STUN server or TURN relay.
+      stage='creating local peers';
+      frames=0;
+      const local={iceServers:[],bundlePolicy:'max-bundle'};
+      sender=new RTCPeerConnection(local);
+      receiver=new RTCPeerConnection(local);
+      sender.addTrack(track,stream);
+      for(const [from,to] of [[sender,receiver],[receiver,sender]]) {
+        stage=from===sender?'gathering sender candidates':'gathering receiver candidates';
+        await from.setLocalDescription();
+        if(expired)return;
+        if(from.iceGatheringState!=='complete') {
+          await new Promise(done=>{
+            cancelGathering=done;
+            from.onicegatheringstatechange=()=>{if(from.iceGatheringState==='complete')done();};
+          });
+          from.onicegatheringstatechange=cancelGathering=null;
+          if(expired)return;
+        }
+        const description=from.localDescription;
+        const candidates=description.sdp.match(/^a=candidate:.*$/gm);
+        if(!candidates?.every(line=>/\btyp host\b/.test(line)) || !matches())throw Error();
+        stage=from===sender?'setting offer':'setting answer';
+        await to.setRemoteDescription(description);
+        if(expired)return;
+      }
+      stage='first decoded frame';
+      const received=receiver.getReceivers().map(r=>r.track);
+      if(received.length!==1 || received[0].kind!=='video' || received[0]===track)throw Error();
+      const decoded=read(received[0]);
+      const peerFirst=await sample(decoded,false);
       window.shareResult='matched';
-      stage='changed frame';
-      const second=await sample(true);
+      stage='changed captured frame';
+      const second=await sample(captured,true);
       if(!(second>first))throw Error();
+      stage='changed decoded frame';
+      if(!(await sample(decoded,true)>peerFirst))throw Error();
       stage='track shutdown';
-      stop();
-      if(track.readyState!=='ended')throw Error();
+      frames=0;
+      await stop();
+      if(expired)return;
+      if(track.readyState!=='ended' || received[0].readyState!=='ended')throw Error();
       window.shareResult='stopped';
     } catch(error) {
       if(!expired)window.shareResult='Failure during '+stage+' ('+error.name+')';
     } finally {
       clearTimeout(timer);
       delete window.cancelShare;
-      stop();
-      await reader?.cancel();
+      await stop();
     }
   },{once:true});
 }
@@ -158,11 +213,11 @@ await fixture(server,origin=>withProfile(async({directory,start})=>{
       if(result && result!==previous)return result;
       await target.evaluate('document.documentElement.classList.toggle("pulse")');
     },description,17000);
-    assert.equal(await nextResult(undefined,'the synthetic tab colors'),'matched');
+    assert.equal(await nextResult(undefined,'the captured and decoded tab colors'),'matched');
     await target.evaluate('document.documentElement.className="changed"');
-    assert.equal(await nextResult('matched','the changed tab colors and track shutdown'),'stopped');
+    assert.equal(await nextResult('matched','the changed colors at both peers and track shutdown'),'stopped');
     await target.evaluate('document.documentElement.classList.remove("pulse")');
-    log('A trusted click shared the identified synthetic tab, verified changing colors and stopped its only track.');
+    log('The identified synthetic tab and its WebRTC receiver showed both color patterns in order. Both tracks stopped.');
     // Reuse only this verified generated tab for the optional human check.
     // Validate its handle before releasing the stream to the page.
     const check=await callCheck();

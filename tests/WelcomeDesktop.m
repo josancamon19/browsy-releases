@@ -14,8 +14,13 @@ static NSString *home, *sidebar, *incoming;
 static enum {
     Offer, Skipped, Restart, Reopened, ArcPreview, Returned, ChromePreview, Imported,
     GuideOpened, IncomingLink, NoSources, OnlyArc, ArcGuide, OnlyChrome, Encrypted, ChromeGuide,
-    BackupOnly, BackupReview, ProtectedArc, ProtectedReview
+    BackupOnly, BackupReview, ProtectedArc, ProtectedReview,
+    Migrate, ReviewArc, SavedArc, SelectChrome, ReviewChrome, SavedChrome, Revealed, MigratedRestart
 } step;
+
+static BOOL restarting(void) {
+    return step==Restart || step==MigratedRestart;
+}
 
 static void expect(BOOL ok,const char *reason) {
     if (!ok) {
@@ -49,6 +54,8 @@ void BrowsyUseTestHome(void) {
     else if (matches("BROWSY_WELCOME_PHASE","empty")) step=NoSources;
     else if (matches("BROWSY_WELCOME_PHASE","backup-only")) step=BackupOnly;
     else if (matches("BROWSY_WELCOME_PHASE","protected-arc")) step=ProtectedArc;
+    else if (matches("BROWSY_WELCOME_PHASE","migrate")) step=Migrate;
+    else if (matches("BROWSY_WELCOME_PHASE","migrated-restart")) step=MigratedRestart;
     else if (matches("BROWSY_WELCOME_PHASE","incoming")) step=IncomingLink;
     else expect(matches("BROWSY_WELCOME_PHASE","skip"),"unexpected launch phase");
     n=snprintf(binary,sizeof binary,"%s/Welcome.app/Contents/MacOS/Browsy",temp);
@@ -125,17 +132,33 @@ static void finish(NSTimer *timer) {
     [NSApp terminate:nil];
 }
 
+static BOOL revealedProfile(id<BrowsyWindow> win) {
+    for (NSView *view in win.nativeHandle.contentView.subviews) {
+        if (![view isKindOfClass:BrowsyRail.class] || view.hidden) continue;
+        BOOL profile=NO,folder=NO;
+        for (NSButton *row in [view valueForKey:@"buttons"]) {
+            if (row.hidden || NSIsEmptyRect(row.visibleRect)) continue;
+            if ([row.accessibilityLabel isEqual:@"From Chrome · Profile 2"]) profile=YES;
+            if ([row.accessibilityLabel isEqual:@"Team"]) folder=YES;
+        }
+        return profile && folder;
+    }
+    return NO;
+}
+
 static void pollPanel(NSTimer *timer) {
     static int ticks, stable;
     static NSString *tabID, *original;
+    static NSData *arcOnly;
     NSWindow *panel=nil;
     for (NSWindow *window in NSApp.windows) {
         if (!window.visible || ![window isKindOfClass:NSClassFromString(@"BrowsyWelcomePanel")]) continue;
         expect(!panel && [window isKindOfClass:NSPanel.class],"expected one welcome panel");
         panel=window;
     }
-    if (step==Restart || step==IncomingLink || step==NoSources) expect(!panel,"unexpected automatic offer");
-    if (step!=Imported && step!=GuideOpened)
+    if (restarting() || step==IncomingLink || step==NoSources) expect(!panel,"unexpected automatic offer");
+    BOOL migrated=step>=SavedArc && step<=MigratedRestart;
+    if (step!=Imported && step!=GuideOpened && !migrated)
         expect(![NSFileManager.defaultManager fileExistsAtPath:sidebar],"saved the sidebar before approval");
     NSArray<id<BrowsyWindow>> *windows=NSApp.appleScriptWindows;
     id<BrowsyWindow> win=windows.firstObject;
@@ -150,8 +173,8 @@ static void pollPanel(NSTimer *timer) {
     expect(windows.count<=1 && win.tabs.count<=(guide?2u:1u),"created an extra tab or window");
     // A bare executable on the hosted runner can restart without becoming
     // active. A user invoking a menu would already have selected the app.
-    if (!panel && (step==Restart || step==Offer || step==OnlyArc || step==OnlyChrome ||
-        step==BackupOnly || step==ProtectedArc) && win.nativeHandle.visible &&
+    if (!panel && (restarting() || step==Offer || step==OnlyArc || step==OnlyChrome ||
+        step==BackupOnly || step==ProtectedArc || step==Migrate) && win.nativeHandle.visible &&
         (!NSApp.active || !win.nativeHandle.keyWindow)) {
         [NSApp activate];
         [win.nativeHandle makeKeyAndOrderFront:nil];
@@ -169,9 +192,69 @@ static void pollPanel(NSTimer *timer) {
     [body layoutSubtreeIfNeeded];
     NSButton *control=nil;
     switch (step) {
-        case IncomingLink: case NoSources: case Restart: {
+        case Migrate: {
+            control=button(body,@"reviewArc");
+            if (!control.enabled || !panel.keyWindow) return;
+            NSPopUpButton *source=(id)button(body,@"arcSidebar");
+            expect(contains(body,@"Welcome to Browsy") && [source.titleOfSelectedItem isEqual:@"Current sidebar"] &&
+                button(body,@"includeArcBookmarks").state==NSControlStateValueOn,"wrong first-run Arc selection");
+            expect([source.accessibilityLabel isEqual:@"Arc sidebar"] &&
+                [control.accessibilityLabel isEqual:@"Review Arc tabs and folders"],"missing Arc control labels");
+            // Exercise the real button's accessibility action inside this app.
+            step=ReviewArc;
+            expect([control accessibilityPerformPress],"could not review Arc through accessibility");
+            return;
+        }
+        case ReviewArc: case ReviewChrome:
+            control=button(body,@"importConfirm");
+            if (!control.enabled) return;
+            expect(panel.defaultButtonCell==control.cell && [control.keyEquivalent isEqual:@"\r"],
+                "Import is not the default review action");
+            if (step==ReviewArc) {
+                expect(contains(body,@"From Arc") && contains(body,@"Notes") && contains(body,@"Reading") &&
+                    !contains(body,@"Earlier notes"),"wrong Arc preview");
+            } else {
+                expect(contains(body,@"From Chrome · Profile 2") && contains(body,@"Team notes") &&
+                    contains(body,@"Runbook"),"wrong numbered Chrome preview");
+                expect([arcOnly isEqual:[NSData dataWithContentsOfFile:sidebar]],"Chrome preview changed the saved tree");
+            }
+            break;
+        case SavedArc:
+            control=button(body,@"importAgain");
+            if (!control.enabled) return;
+            arcOnly=[NSData dataWithContentsOfFile:sidebar];
+            expect(arcOnly.length && contains(body,@"From Arc") && !button(body,@"importHistory"),"Arc did not save");
+            break;
+        case SelectChrome: {
+            control=button(body,@"reviewChrome");
+            if (!control.enabled) return;
+            NSPopUpButton *profiles=(id)button(body,@"chromeProfile");
+            expect([profiles.accessibilityLabel isEqual:@"Chrome profile"] &&
+                [control.accessibilityLabel isEqual:@"Review Chrome bookmarks"],"missing Chrome control labels");
+            [profiles selectItemWithTitle:@"Profile 2"];
+            expect([profiles.titleOfSelectedItem isEqual:@"Profile 2"] &&
+                [profiles sendAction:profiles.action to:profiles.target],"could not choose the second profile");
+            break;
+        }
+        case SavedChrome:
+            control=button(body,@"importDone");
+            if (!control.enabled) return;
+            expect(contains(body,@"From Chrome · Profile 2") && [control.title isEqual:@"Show in Sidebar"] &&
+                panel.defaultButtonCell==control.cell,"wrong Chrome destination or sidebar action");
+            break;
+        case Revealed:
+            if (!panel && revealedProfile(win)) finish(timer);
+            return;
+        case IncomingLink: case NoSources: case Restart: case MigratedRestart: {
             if (NSApp.modalWindow || win.nativeHandle.attachedSheet) return;
             if (++stable<20) return;
+            if (step==MigratedRestart) {
+                for (NSString *path in @[@"notes",@"reading",@"runbook"]) {
+                    NSString *url=[@"https://example.invalid/" stringByAppendingString:path];
+                    expect([BrowsyRequest(@{@"op":@"is_saved",@"url":url})[@"saved"] boolValue],
+                        "missing imported page after restart without sources");
+                }
+            }
             if (step!=Restart) {finish(timer);return;}
             NSMenuItem *item=[NSApp.mainMenu.itemArray.firstObject.submenu itemWithTag:40014];
             NSEventModifierFlags flags=NSEventModifierFlagControl|NSEventModifierFlagCommand;
@@ -305,10 +388,10 @@ void BrowsyCheckStartup(int count,const char **args) {
     expect([NSBundle.mainBundle.bundleIdentifier isEqual:@"com.browsy.desktop.test.welcome"] &&
         [NSBundle.mainBundle.infoDictionary[@"CrProductDirName"] isEqual:product] &&
         count>2 && [@(args[1]) isEqual:[@"--user-data-dir=" stringByAppendingString:profile]] &&
-        !strcmp(args[2],step==Restart?"--no-first-run":"--no-startup-window"),"unexpected bundle or profile");
+        !strcmp(args[2],restarting()?"--no-first-run":"--no-startup-window"),"unexpected bundle or profile");
     [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidFinishLaunchingNotification
         object:nil queue:nil usingBlock:^(NSNotification *note) {
-        expect(BrowsyIsFirstLaunch()==(step!=Restart),"incorrect first-launch state");
+        expect(BrowsyIsFirstLaunch()==!restarting(),"incorrect first-launch state");
         [NSApp activate];
         [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer){pollPanel(timer);}];
     }];
