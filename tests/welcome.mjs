@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdir,readFile,rm,symlink,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {until} from '../scripts/cdp.mjs';
-import {log,withProfile} from './e2e/session.mjs';
+import {click,focus,home,log,withProfile} from './e2e/session.mjs';
 import {verifyHistory} from './e2e/chrome-history.mjs';
 
 const binary=process.argv[2];
@@ -141,3 +141,44 @@ await verifyHistory(async({directory,start},bookmark)=>{
   log('Chose Browsing history from the Chrome completion screen and kept the original tab.');
   return app;
 });
+
+// First launch also lets someone go straight to passwords without saving
+// pages. Check the actual guide contents at both entry points.
+for(const source of ['arc','chrome']) {
+  for(const save of [false,true]) {
+    await withProfile(async({directory,start})=>{
+      const sources=join(directory,'Sources');
+      await fixtures(sources);
+      await rm(join(sources,source==='arc'?'Chrome':'Arc'),{recursive:true});
+      await writeFile(join(directory,'welcome-guide'),save?'after':'before',{flag:'wx'});
+      const app=await start({binary});
+      const report=await until(()=>readFile(join(directory,'welcome-result'),'utf8'),'native guide button',10000);
+      assert.equal(report,'GUIDE');
+      const guide=await app.page(t=>t.url===home+'import.html#'+source);
+      await focus(guide);
+      await until(()=>guide.evaluate('!!document.getElementById("passwords")?.onclick'),'import actions');
+      assert.deepEqual(await guide.evaluate(`[
+        document.querySelector('#sources input:checked')?.value,
+        document.querySelector('section')?.id,
+        document.querySelector('.address code:not([hidden])')?.textContent,
+        document.getElementById('choose')?.checkVisibility(),
+        document.getElementById('history')?.checkVisibility(),
+        document.getElementById('file')?.files.length
+      ]`),[source,'credentials',source+'://password-manager/settings',true,source==='chrome',0]);
+      const pages=await app.pages();
+      assert.equal(pages.length,2);
+      assert.ok(pages.some(t=>t.url.includes('://newtab')));
+      const sidebar=join(directory,'Sidebar.json');
+      if(save) {
+        const {entries}=JSON.parse(await readFile(sidebar,'utf8'));
+        assert.equal(entries.filter(e=>e.url?.startsWith(base)).length,source==='arc'?3:1);
+      } else await assert.rejects(readFile(sidebar),{code:'ENOENT'});
+      await click(guide,'#passwords');
+      const manager=await app.page(t=>t.url.endsWith('://password-manager/settings'));
+      await until(()=>manager.evaluate('!!document.querySelector("password-manager-app")'),'password manager');
+      manager.close();
+      guide.close();
+      log((save?'See How':'Passwords & Cookies')+' opened the '+source+' guide and password settings.');
+    });
+  }
+}

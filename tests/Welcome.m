@@ -11,7 +11,8 @@ static NSURL *sources;
 static BrowsyWelcomePanel *panel;
 static enum { Choose, SidebarOnly, StoreAdded, CancelChrome, Reopen, Stale, SaveArc, SaveChrome, Collapsed, Done, Restored,
     Refreshed, LocalFailure, LocalHTML, MarkdownPreview, InvalidHTML, HTMLPreview, AddedEncrypted, InvalidProfileHTML, ProfileHTML, GenericHTML,
-    ArcHTML, SaveArcHTML, RevealArcHTML, FinishArcHTML, BackupPreview, BackupRefresh, ReviewHistory, ChooseHistory } step;
+    ArcHTML, SaveArcHTML, RevealArcHTML, FinishArcHTML, BackupPreview, BackupRefresh, ReviewHistory, ChooseHistory,
+    StartGuide, ReviewGuide, CompleteGuide } step;
 
 NSURL *BrowsyLocalSource(BOOL chrome) {
     return [sources URLByAppendingPathComponent:chrome?@"Chrome":@"Arc/StorableSidebar.json" isDirectory:chrome];
@@ -106,13 +107,19 @@ static NSString *nextCheck(void) {
         return @"Import replaced the current tab";
     if (step<=Stale && [NSFileManager.defaultManager fileExistsAtPath:sidebar])
         return @"A preview or cancellation wrote the sidebar";
-    if (step==ReviewHistory) {
+    if (step==StartGuide || step==ReviewGuide || step==ReviewHistory) {
         panel=[[BrowsyWelcomePanel alloc] initWithSources:BrowsyImportSources.discover
             windowID:@(win.uniqueID.longLongValue) firstRun:YES];
-        if (!button(@"reviewChrome") || button(@"reviewArc") || button(@"importHistory"))
-            return @"Expected just the generated Chrome profile at first launch";
-        [button(@"reviewChrome") performClick:nil];
-        step=ChooseHistory;
+        NSButton *chrome=button(@"reviewChrome"), *arc=button(@"reviewArc");
+        if ((chrome!=nil)==(arc!=nil) || button(@"importHistory") || (step==ReviewHistory && !chrome))
+            return @"Expected one browser at first launch";
+        if (step==StartGuide) {
+            if (![button(@"importMore").title isEqual:@"Passwords & Cookies…"]) return @"Missing credentials action";
+            [button(@"importMore") performClick:nil];
+            return @"GUIDE";
+        }
+        [(chrome ?: arc) performClick:nil];
+        step=step==ReviewHistory ? ChooseHistory : CompleteGuide;
         return nil;
     }
     if (step==Choose || step==Reopen || step==Restored || (step==SaveArcHTML && !panel)) {
@@ -260,6 +267,12 @@ static NSString *nextCheck(void) {
     if (!button(@"importConfirm")) return button(@"importFile")?@"Unexpected preview error":nil;
     NSTextField *counts=(id)findView(panel.contentView,@"importCounts",NO);
     if (!button(@"importBack") || !button(@"importCancel") || !counts) return @"Incomplete review controls";
+    if (step==CompleteGuide) {
+        [button(@"importConfirm") performClick:nil];
+        if (![button(@"importMore").title isEqual:@"See How"]) return @"Missing credentials after import";
+        [button(@"importMore") performClick:nil];
+        return @"GUIDE";
+    }
     if (step==ChooseHistory) {
         if (counts.stringValue.integerValue!=1 || !contains(@"Fixture bookmark") || !contains(@"From Chrome"))
             return @"Expected the single generated Chrome bookmark";
@@ -407,6 +420,10 @@ void BrowsyRunNativeTests(int count,const char **args) {
         sources=[directory URLByAppendingPathComponent:@"Library/Application Support/Google" isDirectory:YES];
         step=ReviewHistory;
     }
+    NSString *guide=[NSString stringWithContentsOfFile:[root stringByAppendingPathComponent:@"welcome-guide"]
+        encoding:NSUTF8StringEncoding error:nil];
+    if ([guide isEqual:@"before"]) step=StartGuide;
+    if ([guide isEqual:@"after"]) step=ReviewGuide;
     [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidFinishLaunchingNotification
         object:nil queue:nil usingBlock:^(NSNotification *note){ dispatch_async(dispatch_get_main_queue(),^{pollWelcome();}); }];
 }
