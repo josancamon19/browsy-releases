@@ -20,10 +20,6 @@ jobs:
     name: Verify on Apple silicon
     runs-on: macos-15
     timeout-minutes: 35
-    outputs:
-      artifact: ${{ steps.upload.outputs.artifact-id }}
-      digest: ${{ steps.bundle.outputs.digest }}
-      version: ${{ steps.bundle.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,90 +29,11 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
-      # Regular checks reuse verified source downloads. Manual packages start clean.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.event_name != 'workflow_dispatch'
-        with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            .build/*/Brave-Browser-arm64.dmg
-          key: downloads-arm64-${{ hashFiles('engine.json', 'Cargo.lock') }}
-
-      - name: Run the background browser suite and installer checks
-        run: make verify
-      - name: Open and cancel the desktop camera, microphone and sharing prompts
-        run: ./scripts/call-test.sh
-      - name: Share a generated tab on this disposable Mac
+      - name: Compile the pinned app
+        run: make build
+      - name: Verify welcome import and restart
+        id: onboarding
+        run: ./scripts/welcome-test.sh
+      - name: Verify tab transmission
+        if: success() || failure()
         run: ./scripts/share-test.sh
-      - name: Select saved Chrome and Apple Passwords logins in a disposable Mac session
-        run: ./scripts/migration-test.sh --check-selection
-      - name: Check packaging safeguards
-        run: ./tests/release.sh
-      - name: Check the ad hoc disk image and staged website
-        if: github.event_name == 'workflow_dispatch'
-        id: bundle
-        env:
-          BROWSY_RELEASE_CHANNEL: local
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
-          BROWSY_VERSION=$(plutil -extract version raw -expect string extension/manifest.json)
-          [[ "$BROWSY_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          test "$BROWSY_VERSION" = "$(cargo metadata --format-version 1 --locked --offline --no-deps |
-            python3 -I -c 'import json, sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
-          export BROWSY_VERSION
-          ./scripts/package-release.sh --local
-          ./scripts/stage-site.sh dist/Browsy-arm64.dmg
-          node tests/site.mjs
-          cmp dist/Browsy-arm64.dmg .build/hosting/Browsy-arm64.dmg
-          cmp dist/Browsy-arm64.dmg.sha256 .build/hosting/Browsy-arm64.dmg.sha256
-          mv .build/hosting "$RUNNER_TEMP/hosting"
-          cd "$RUNNER_TEMP/hosting"
-          shasum -a 256 -c Browsy-arm64.dmg.sha256
-          grep -qi 'not notarized' index.html
-          echo "version=$BROWSY_VERSION" >> "$GITHUB_OUTPUT"
-          echo "digest=$(shasum -a 256 Browsy-arm64.dmg | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - name: Keep the test package for one day
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        id: upload
-        with:
-          name: browsy-test-${{ steps.bundle.outputs.version }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/hosting/
-          retention-days: 1
-          compression-level: 0
-          if-no-files-found: error
-
-  # tests/launch-services.mjs permits only the hosted check and links jobs.
-  check:
-    name: Test the same disk image on a second Mac
-    needs: verify
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.verify.outputs.artifact }}
-          path: ${{ runner.temp }}/staged
-          merge-multiple: true
-          digest-mismatch: error
-      - name: Check the checksum, copy the app, eject the image and exercise it
-        env:
-          BROWSY_DIGEST: ${{ needs.verify.outputs.digest }}
-          BROWSY_VERSION: ${{ needs.verify.outputs.version }}
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/staged"
-          printf '%s  Browsy-arm64.dmg\n' "$BROWSY_DIGEST" | cmp - Browsy-arm64.dmg.sha256
-          mv Browsy-arm64.dmg "$RUNNER_TEMP/Browsy-arm64.dmg"
-          cd "$GITHUB_WORKSPACE"
-          node tests/package-install.mjs

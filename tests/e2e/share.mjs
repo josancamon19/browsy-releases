@@ -63,7 +63,25 @@ function arm(origin,handle) {
     button.disabled=true;
     let stream,sender,receiver,cancelGathering,stage='activation',expired=false,frames=0;
     const readers=[];
+    const video=document.createElement('video');
+    video.muted=true;
+    video.playsInline=true;
+    document.body.append(video);
+    let stats='',candidatesMasked=0;
+    const sampleStats=async()=>{
+      if(!sender || !receiver || expired)return;
+      const readings=await Promise.all([sender.getStats(),receiver.getStats()]);
+      if(!sender || !receiver || expired)return;
+      const out=[...readings[0].values()].find(r=>r.type==='outbound-rtp');
+      const inbound=[...readings[1].values()].find(r=>r.type==='inbound-rtp');
+      stats=' host sets masked '+candidatesMasked+', peers '+sender.connectionState+'/'+receiver.connectionState+
+        ', sent '+(out?.framesEncoded??0)+', decoded '+(inbound?.framesDecoded??0);
+    };
+    const pulse=setInterval(()=>sampleStats().catch(()=>{}),500);
     const stop=async()=>{
+      clearInterval(pulse);
+      video.srcObject=null;
+      video.remove();
       cancelGathering?.();
       const stopTrack=track=>{if(track.readyState!=='ended')track.stop();};
       stream?.getTracks().forEach(stopTrack);
@@ -78,7 +96,7 @@ function arm(origin,handle) {
     window.cancelShare=()=>{expired=true;clearTimeout(timer);return stop();};
     const timer=setTimeout(()=>{
       window.cancelShare();
-      window.shareResult='Timeout during '+stage+' ('+frames+' frames received in this phase)';
+      window.shareResult='Timeout during '+stage+' ('+frames+' frames received in this phase)'+stats;
     },15000);
     try {
       if(!event.isTrusted || !navigator.userActivation.isActive || !isSecureContext ||
@@ -155,6 +173,7 @@ function arm(origin,handle) {
         const description=from.localDescription;
         const candidates=description.sdp.match(/^a=candidate:.*$/gm);
         if(!candidates?.every(line=>/\btyp host\b/.test(line)) || !matches())throw Error();
+        if(candidates.some(line=>/\.local\b/.test(line)))candidatesMasked++;
         stage=from===sender?'setting offer':'setting answer';
         await to.setRemoteDescription(description);
         if(expired)return;
@@ -162,7 +181,11 @@ function arm(origin,handle) {
       stage='first decoded frame';
       const received=receiver.getReceivers().map(r=>r.track);
       if(received.length!==1 || received[0].kind!=='video' || received[0]===track)throw Error();
+      video.srcObject=new MediaStream(received);
       const decoded=read(received[0]);
+      await video.play();
+      if(expired)return;
+      stage='sampling first decoded frame';
       const peerFirst=await sample(decoded,false);
       window.shareResult='matched';
       stage='changed captured frame';
