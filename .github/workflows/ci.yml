@@ -52,6 +52,61 @@ jobs:
           set -euo pipefail
           export BROWSY_UI_IMAGES="$RUNNER_TEMP/proof/previews"
           node tests/site.mjs
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          import {createServer} from 'node:http';
+          import {createHash} from 'node:crypto';
+          import {join} from 'node:path';
+          import {prepare,viewer} from './scripts/comparison-view.mjs';
+          import {click,focus,fixture,visit,withProfile} from './tests/e2e/session.mjs';
+          const reports=new Map();
+          for (const variant of ['coding','engines']) {
+            const data=JSON.parse(readFileSync('docs/comparison-'+variant+'.json'));
+            const html=await viewer(data);
+            assert.doesNotMatch(html,/\b(?:src|href)="https?:|@@|<iframe/i);
+            assert.equal(data.revision,'5502e04f53cd0a7152c7c2cc1f88fd161a780969');
+            reports.set('/'+variant+'.html',{html,prepared:prepare(data,{requireOrder:true})});
+            console.log('Standalone SHA-256',variant,createHash('sha256').update(html).digest('hex'));
+          }
+          const server=createServer((request,response)=>{
+            const file=reports.get(request.url);
+            if (!file || request.method!=='GET' || request.headers.host!=='127.0.0.1:'+request.socket.localPort) {
+              return response.writeHead(404).end();
+            }
+            response.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+              'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});
+            response.end(file.html);
+          });
+          await fixture(server,origin=>withProfile(async({start})=>{
+            const opened=await start();
+            const page=await opened.page();
+            try {
+              await focus(page);
+              for (const [name,{prepared}] of reports) {
+                await visit(page,origin+name,'document.readyState==="complete" && document.querySelector("#compare")?.options.length===3');
+                assert.deepEqual(JSON.parse(await page.evaluate('document.querySelector("#report").textContent')),prepared);
+                assert.equal(await page.evaluate('document.querySelector("#compare").value'),prepared.engines[prepared.comparator+1].name);
+                await click(page,'#toggle');
+                assert.equal(await page.evaluate('document.querySelector("#toggle").getAttribute("aria-expanded")'),'true');
+                for(const [width,scheme] of [[320,'dark'],[1280,'light']]) {
+                  await page.send('Emulation.setDeviceMetricsOverride',{width,height:780,deviceScaleFactor:1,mobile:false});
+                  await page.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:scheme}]});
+                  await page.evaluate('document.fonts.ready.then(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>ok(true)))))');
+                  const totals=await page.evaluate(`(()=>{
+                    const root=document.documentElement;
+                    return [innerWidth,root.scrollWidth-root.clientWidth,document.querySelectorAll('#chart>li ol li').length,
+                      performance.getEntriesByType('resource').filter(r=>/^https?:/.test(r.name)&&new URL(r.name).origin!==location.origin).length];
+                  })()`);
+                  assert.deepEqual(totals,[width,0,prepared.rounds*4,0]);
+                  const {data}=await page.send('Page.captureScreenshot',{clip:{x:0,y:0,width,height:640,scale:1},format:'png'});
+                  writeFileSync(join(process.env.BROWSY_UI_IMAGES,'offline-'+name.slice(1,-5)+'-'+width+'.png'),Buffer.from(data,'base64'));
+                }
+                console.log('Verified standalone chart and expanded rounds at 320 and 1280 pixels',name);
+              }
+            } finally { page.close(); }
+          }));
+          JS
           cd .build/hosting
           shasum -a 256 -c Browsy-arm64.dmg.sha256
           mv Browsy-arm64.dmg "$RUNNER_TEMP/tested.dmg"
