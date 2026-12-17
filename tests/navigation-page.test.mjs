@@ -8,6 +8,7 @@ const main=documentHTML.match(/<main>([\s\S]+?)<\/main>/)[1];
 const script=new Script(documentHTML.match(/<script>([\s\S]+?)<\/script>/)[1]);
 const text=main.replace(/<[^>]+>/g,'');
 const source='http://localhost:31741/trial/1/page';
+const timings={fetchStart:1,domainLookupStart:2,domainLookupEnd:3,connectStart:3,connectEnd:5,requestStart:6,responseStart:8};
 const next='http://127.0.0.1:31741/trial/2/page';
 
 test('every navigation receives a complete, deterministic source listing',()=>{
@@ -33,11 +34,12 @@ async function measure(destination,{ok=true,neverPaint=false}={}) {
     requestAnimationFrame(callback){frames++;callback();},
     setTimeout(callback){retries++;callback();},
     performance:{
+      timeOrigin:1777777777777.3,
       getEntriesByName(name,type){
         return !neverPaint && retries && name==='first-contentful-paint' && type==='paint'?[{startTime:27}]:[];
       },
       getEntriesByType(name){
-        return name==='navigation'?[{loadEventEnd:retries>=2?32:0,responseStart:8,type:'navigate',name:source}]:[];
+        return name==='navigation'?[{loadEventEnd:retries>=2?32:0,...timings,type:'navigate',name:source}]:[];
       },
     },
     async fetch(url,init){
@@ -54,8 +56,8 @@ test('the page measures after paint and load, then posts timings without a URL',
   assert.deepEqual(result.reads,[[2,2]]);
   assert.deepEqual(result.replacements,[next]);
   assert.deepEqual(result.posts,[{url:'http://localhost:31741/trial/1/report',method:'POST',redirect:'error',body:{
-    viewport:[1195,859,1],hidden:false,rows:rowCount,contentHeight:22000,
-    nav:{responseStart:8,loadEventEnd:32,type:'navigate'},fcpMs:27,paintCount:1,hash:expectedHash,
+    viewport:[1195,859,1],hidden:false,startEpochMs:1777777777777.3,rows:rowCount,contentHeight:22000,
+    nav:{...timings,loadEventEnd:32,type:'navigate'},fcpMs:27,paintCount:1,hash:expectedHash,
   }}]);
 });
 
@@ -74,4 +76,15 @@ test('an empty reply ends the run and failures or off-fixture redirects stop nav
   assert.ok(missing.failed);
   assert.deepEqual(missing.posts,[]);
   assert.deepEqual(missing.reads,[]);
+});
+
+import {probe} from './compare/refresh-probe.mjs';
+
+test('only complete, ordered sidebar timings are retained relative to the navigation',()=>{
+  const {receive,readings}=probe();
+  receive(Buffer.from('noise\nRAIL_SAMPLE 1 1400000 1654000 0 1.\nRAIL_SA'));
+  receive(Buffer.from('MPLE 2 3102500 42100 1 1.\n'));
+  assert.deepEqual(readings(3100),[{sequence:2,atMs:2.5,durationNs:42100,paused:true,visible:true}]);
+  receive(Buffer.from('RAIL_SAMPLE 4 3200000 0 1 1.\n'));
+  assert.throws(()=>readings(3100));
 });

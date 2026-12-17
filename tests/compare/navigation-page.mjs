@@ -46,14 +46,15 @@ async function report() {
     const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(main.textContent));
     const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
     const nav={};
-    for(const key of ['fetchStart','requestStart','responseStart','responseEnd','domInteractive',
+    for(const key of ['fetchStart','domainLookupStart','domainLookupEnd',
+      'connectStart','connectEnd','requestStart','responseStart','responseEnd','domInteractive',
       'domContentLoadedEventEnd','loadEventEnd','encodedBodySize','decodedBodySize','transferSize','type'])
       nav[key]=navigation[key];
     const response=await fetch(new URL('./report',location.href),{
       method:'POST',redirect:'error',credentials:'omit',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({
         viewport:[innerWidth,innerHeight,devicePixelRatio],hidden:document.hidden,
-        rows:main.childElementCount,contentHeight:main.scrollHeight,nav,
+        startEpochMs:performance.timeOrigin,rows:main.childElementCount,contentHeight:main.scrollHeight,nav,
         fcpMs:paints[0].startTime,paintCount:paints.length,hash,
       }),
     });

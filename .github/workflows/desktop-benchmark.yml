@@ -1,5 +1,5 @@
 name: Desktop browser comparison
-run-name: First contentful paint across three loopback navigations
+run-name: Isolate sidebar refresh cost during navigation
 
 on:
   workflow_dispatch:
@@ -10,7 +10,7 @@ permissions:
 jobs:
   navigation:
     runs-on: macos-15
-    if: github.repository == 'josancamon19/browsy-releases' && github.ref == 'refs/heads/verify/navigation-013'
+    if: github.repository == 'josancamon19/browsy-releases' && github.ref == 'refs/heads/verify/refresh-013'
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -35,7 +35,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           path: report-tools
-      - name: Check rendering probes, verify Google Chrome and build two single-setting controls
+      - name: Check timing probe and build two instrumented test bundles
         run: |
           set -euo pipefail
           (cd report-tools && node --test tests/navigation-page.test.mjs)

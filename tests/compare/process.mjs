@@ -70,6 +70,7 @@ export function startBrowser({name,kind,binary,meter,profile,first,more=[],resto
   },1000);
   return {
     start,
+    observe:handler=>child.stderr.on('data',handler),
     get diagnostics(){return diagnostics;},
     advance:()=>child.stdin.write('n'),
     async verifySidebar() {

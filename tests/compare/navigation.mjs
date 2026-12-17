@@ -1,5 +1,5 @@
-// Investigation on a hosted Mac. The released background browser and Chrome
-// run unchanged. Each experimental binary changes just one allocator setting.
+// Test-only comparison of native polling in two adjacent fresh profiles.
+// Neither build is installed or uploaded to the release.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {randomUUID,createHash} from 'node:crypto';
@@ -10,6 +10,7 @@ import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {temporaryProfile} from '../../scripts/agent.mjs';
 import {startBrowser} from './process.mjs';
+import {probe} from './refresh-probe.mjs';
 import {order,median,validateCounters} from './results.mjs';
 import {documentHTML,expectedHash,rowCount} from './navigation-page.mjs';
 
@@ -17,37 +18,34 @@ const {RUNNER_TEMP,GITHUB_ACTIONS,RUNNER_ENVIRONMENT,GITHUB_REPOSITORY,GITHUB_RE
 assert.equal(GITHUB_ACTIONS,'true');
 assert.equal(RUNNER_ENVIRONMENT,'github-hosted');
 assert.equal(GITHUB_REPOSITORY,'josancamon19/browsy-releases');
-assert.equal(GITHUB_REF,'refs/heads/verify/navigation-013');
+assert.equal(GITHUB_REF,'refs/heads/verify/refresh-013');
 assert.equal(process.arch,'arm64');
 assert.equal(process.platform,'darwin');
 const work=join(RUNNER_TEMP,'navigation');
-const rounds=12;
-const modes=['Browsy','Chrome','Default allocation cache','Default V8 delay'];
+const rounds=8;
+const modes=['Measured','Paused'];
 const phases=['new origin','same origin','return to controller origin'];
 const print=(bin,...args)=>execFileSync(bin,args,{encoding:'utf8'}).trim();
 const command=await readFile(new URL('./page.js',import.meta.url),'utf8');
 const bytes=Buffer.byteLength(documentHTML);
 const bodyHash=createHash('sha256').update(documentHTML).digest('hex');
-const metrics=['fetchStart','requestStart','responseStart','responseEnd','domInteractive',
+const metrics=['fetchStart','domainLookupStart','domainLookupEnd','connectStart','connectEnd','requestStart','responseStart','responseEnd','domInteractive',
   'domContentLoadedEventEnd','loadEventEnd'];
 const versions=[];
 const binaries=[];
 for(const mode of modes) {
-  const chrome=mode==='Chrome';
-  const app=join(work,chrome?'Google Chrome.app':mode+'.app','Contents');
+  const app=join(work,mode+'.app','Contents');
   const info=join(app,'Info.plist');
   const key=key=>print('plutil','-extract',key,'raw',info);
-  const binary=join(app,'MacOS',chrome?'Google Chrome':'Browsy');
-  if(!chrome) {
-    assert.equal(key('LSBackgroundOnly'),'true');
-    const executable=await readFile(binary);
-    for(const option of ['PartitionAllocAdjustSizeWhenInForeground','PartitionAllocLargeEmptySlotSpanRing'])
-      assert.equal(executable.includes(option),mode!=='Default allocation cache',mode+' '+option);
-    assert.equal(executable.includes('--gc-memory-reducer-start-delay-ms=12000'),mode!=='Default V8 delay');
-  }
+  const binary=join(app,'MacOS','Browsy');
+  assert.equal(key('LSBackgroundOnly'),'true');
+  const executable=await readFile(binary);
+  for(const option of ['PartitionAllocAdjustSizeWhenInForeground','PartitionAllocLargeEmptySlotSpanRing',
+    '--gc-memory-reducer-start-delay-ms=12000','RAIL_SAMPLE '])
+    assert.ok(executable.includes(option));
   const version=key('CFBundleShortVersionString');
-  assert.equal(version,chrome?'159.0.8154.108':'159.1.101.66');
-  binaries.push({binary,name:mode,kind:chrome?'chrome':'browsy',meter:join(work,'meter')});
+  assert.equal(version,'159.1.101.66');
+  binaries.push({binary,name:mode,kind:'browsy',meter:join(work,'meter')});
   versions.push(version);
 }
 const results={configuration:{revision:print('git','rev-parse','HEAD'),chip:print('sysctl','-n','machdep.cpu.brand_string'),
@@ -80,6 +78,7 @@ async function measure(binary) {
   const sleep=ms=>wait(ms,undefined,{signal});
   const root='/'+randomUUID()+'/';
   const visits=[];
+  const {receive,readings}=probe();
   const samples=[];
   let phase='setup',arm,clock,deadline,app,port,poll,active=-1;
   const address=(i=-1)=>'http://'+(i===0||i===1?'localhost':'127.0.0.1')+':'+port+root+(i<0?'':i+'/page');
@@ -142,6 +141,8 @@ async function measure(binary) {
     assert.equal(phase,'report');
     phase='sampling';
     const timing=validate(event);
+    const offset=event.startEpochMs-(clock+performance.timeOrigin);
+    assert.ok(Number.isFinite(offset) && offset>-12 && offset<1500,'Clock disagreement');
     const remaining=clock+3000-performance.now();
     assert.ok(remaining>0,'Document was not ready during the fixed observation window');
     await sleep(remaining);
@@ -152,7 +153,9 @@ async function measure(binary) {
     const values=samples.map(p=>p.bytes/1048576);
     const ms=last.ms-start.ms;
     assert.ok(ms>=2990 && ms<=3500 && samples.length>=10);
-    visits.push({phase:phases[active],...timing,ms,cpuMs:last.cpuMs-start.cpuMs,
+    const refresh=readings(event.startEpochMs);
+    assert.ok(refresh.every(e=>e.paused===(binary.name==='Paused')),'Refresh variant inactive');
+    visits.push({phase:phases[active],...timing,offset,refresh,ms,cpuMs:last.cpuMs-start.cpuMs,
       medianMiB:median(values),peakMiB:Math.max(...values),samples:samples.length});
     if(visits.length<phases.length)return begin(res);
     phase='complete';
@@ -167,6 +170,7 @@ async function measure(binary) {
     port=server.address().port;
     deadline=setTimeout(()=>reject(Error('Timed out at '+active+' '+phase)),52000);
     app=startBrowser({...binary,profile,signal,first:address(),traceSite:false},reject);
+    app.observe(receive);
     return await promise;
   } finally {
     clearTimeout(deadline);
@@ -183,8 +187,10 @@ for(let round=0;round<rounds;round++) {
   for(const binary of order(binaries,round)) {
     const visits=await measure(binary);
     assert.equal(visits.length,phases.length);
+    assert.ok(visits.some(v=>v.refresh.some(e=>e.atMs>=0 && e.visible)),'No visible sidebar updates');
     results.runs.push({round:round+1,name:binary.name,visits});
-    console.log('Round',round+1,'of',rounds,binary.name,'FCP ms',visits.map(v=>v.fcpMs.toFixed(1)));
+    console.log('Round',round+1,'of',rounds,binary.name,'request ms',visits.map(v=>v.nav.requestStart.toFixed(1)),
+      'FCP ms',visits.map(v=>v.fcpMs.toFixed(1)),'calls',visits.map(v=>v.refresh.length));
   }
 }
 assert.equal(results.runs.length,rounds*modes.length);
