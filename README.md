@@ -58,7 +58,7 @@ On your first launch, Browsy looks for Arc’s current sidebar, dated backups an
 2. Check the destination, counts, titles and skipped links. Choose **Import** to save the reviewed pages. Your original files stay untouched.
 3. Choose **Show in Sidebar** to find the new folder, or **Import More…** to add another profile. Pages load only when you open them.
 
-You can **Skip for Now**. To start again, press **⌃⌘I** or choose **Browsy → Import Browser Data…**. This also works after an upgrade or if you opened a link on first launch. The Arc and Chrome commands in **File** open the same review for just that browser.
+[See the import screens and recover a dated backup](docs/migration.md). You can **Skip for Now**. To start again, press **⌃⌘I** or choose **Browsy → Import Browser Data…**. This also works after an upgrade or if you opened a link on first launch. The Arc and Chrome commands in **File** open the same review for just that browser.
 
 **From Arc** keeps same-named spaces and sibling folders separate with numbered labels. **From Chrome** holds the default profile and Chrome HTML exports selected with **Choose File…**. Other profiles get their own folder, such as **From Chrome · Profile 2**. **Use HTML…** keeps that destination even if a local file fails to open or you cancel and retry the export picker. Repeating the same import skips links already in the same folder. Browsy leaves older, combined imports where they were, so you might see a second copy the first time you separate them.
 

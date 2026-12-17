@@ -64,7 +64,13 @@ The test presses **Minimize Tabs** and **Expand Tabs** in the test window’s to
 
 On an isolated GitHub-hosted Apple silicon Mac, [the first-launch test](../scripts/welcome-test.sh) uses the regular desktop startup path with generated files under a temporary home. It checks Arc alone, a dated Arc backup without a current sidebar, Chrome alone, both browsers and neither. A profile with encrypted and readable bookmarks must offer only the sidebar. The backup preview must identify its date and exclude neighboring bookmarks. It exercises Skip, restart, reopening from the menu, both previews, encrypted profiles, browser-specific guide links and an incoming link. It replaces a bookmark file while the preview is open to check that Import saves only the reviewed pages. It captures only the panel’s own views.
 
+In the [full first-run import](https://github.com/josancamon19/browsy-releases/actions/runs/49960377060), the test checks the control labels, clicks **Review…** for Arc, saves its sidebar and bookmarks, then uses **Import More…** to add Chrome Profile 2. It verifies both local and account bookmarks, opens the numbered folder with **Show in Sidebar** and checks the saved tree after restarting without either browser’s source files. The run uses AppKit button clicks. It does not drive VoiceOver.
+
+The same run sends the [identified tab](../tests/e2e/share.mjs) between two WebRTC peers in one page. It checks that both the captured and decoded tracks show two distinct color patterns in sequence with advancing timestamps, then stops both tracks. The test routes the peers’ UDP host ports over loopback because the hosted Mac could not resolve its own masked host names. It uses no signaling service or relay. This checks local video transmission. Physical device access, a real display grant and a remote call still need an attended check.
+
 ## Release checks on disposable Macs
+
+Manually running [CI](../.github/workflows/ci.yml) builds the source from a clean checkout on Apple silicon, runs the browser checks, packages an ad hoc disk image and stages its matching site. A second Mac retrieves the same artifact by ID, verifies the checksum and tests the installed copy. The test package expires in one day. This workflow never publishes a release or deploys the site.
 
 Run [Check public Mac download](../.github/workflows/install.yml) with the release tag. For an example, see the [0.1.11 download test](https://github.com/josancamon19/browsy-releases/actions/runs/49883664404). The workflow pins the release asset’s digest, then downloads the public image and checksum without credentials. It checks both against that digest before launching the browser.
 

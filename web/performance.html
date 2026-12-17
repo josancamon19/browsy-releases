@@ -87,15 +87,6 @@
         <p class="note">Each browser order appears once in the six valid rounds. We tested on Apple silicon with macOS @@TABS_MAC@@, Browsy @@TABS_BROWSY@@, Chrome @@TABS_CHROME@@ and Safari @@TABS_SAFARI@@. <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-tabs.json">View all readings</a>.</p>
       </details>
     </section>
-    <section id="typescript">
-      <h2>180 TypeScript edits on an M1 Max</h2>
-      <p>@@TYPE_MEMORY@@ ArcCore excludes Arc’s desktop interface, account and sync.</p>
-      <table>
-        <caption>Four runs per browser at the same viewport size. Percentages compare medians.</caption>
-        <thead><tr><th scope="col">Browser</th><th scope="col">Memory</th><th scope="col">CPU time</th><th scope="col">Elapsed</th></tr></thead>
-        <tbody>@@WORK@@</tbody>
-      </table>
-    </section>
     <section id="engines">
       <h2>Arc and Dia engines</h2>
       <p>On a GitHub-hosted Mac, we ran the same 180 TypeScript edits with the rendering engines from Arc @@ARC_APP@@ and Dia @@DIA_APP@@. @@ENGINES_SUMMARY@@</p>
@@ -111,71 +102,83 @@
       </details>
       <p>Try <a href="/benchmark/">the speed test</a> in your current browser on the same Mac. Your time stays on your device.</p>
     </section>
-    <section id="coding">
-      <h2>Five coding sites and an editor</h2>
-      <p>We opened Rust’s Vec documentation, React Learn, a source file on GitHub, Rust Playground and MDN. We kept all five tabs open, paused for one minute and made 144 edits in CodeMirror.</p>
-      <table>
-        <caption>Median of four runs on an M1 Max with Browsy @@MEASURED@@</caption>
-        <thead><tr><th scope="col">Browser</th><th scope="col">Paused</th><th scope="col">Editing</th><th scope="col">CPU time</th></tr></thead>
-        <tbody>@@PROJECT_ROWS@@</tbody>
-      </table>
-      <p class="note">Paused and Editing show memory use. We measured CPU time from opening the first site through the final edit, excluding browser startup. Each run also had a local control tab open. ArcCore measures the engine alone.</p>
-      <details class="pages">
-        <summary>Compare each site on its own</summary>
-        <p>@@SITE_COMPARE@@ @@SITE_CPU_COMPARE@@ @@FIRST_PAINT@@</p>
-        <fieldset class="metrics">
-          <legend>One page open · Median of four runs</legend>
-          <input type="radio" name="page-metric" id="site-memory" checked>
-          <label for="site-memory">Memory</label>
-          <input type="radio" name="page-metric" id="site-cpu">
-          <label for="site-cpu">CPU time</label>
-          <input type="radio" name="page-metric" id="site-paint" aria-label="FCP (first contentful paint)">
-          <label for="site-paint" title="First contentful paint">FCP</label>
-          <table class="site-data memory">
-            <caption>Median memory in MiB</caption>
-            <thead><tr><th scope="col">Site</th><th scope="col">Browsy</th><th scope="col">@@SITE_CHROME@@</th><th scope="col">ArcCore</th></tr></thead>
-            <tbody>@@SITE_ROWS@@</tbody>
-          </table>
-          <table class="site-data cpu">
-            <caption>Median CPU time in seconds</caption>
-            <thead><tr><th scope="col">Site</th><th scope="col">Browsy</th><th scope="col">@@SITE_CHROME@@</th><th scope="col">ArcCore</th></tr></thead>
-            <tbody>@@SITE_CPU_ROWS@@</tbody>
-          </table>
-          <table class="site-data paint">
-            <caption>Median time to first contentful paint in milliseconds</caption>
-            <thead><tr><th scope="col">Site</th><th scope="col">Browsy</th><th scope="col">@@SITE_CHROME@@</th><th scope="col">ArcCore</th></tr></thead>
-            <tbody>@@SITE_PAINT_ROWS@@</tbody>
-          </table>
-        </fieldset>
-        <p class="note">We opened each page in a fresh profile, checked its address, response, document size and paint timings, and measured the whole browser for ten seconds. Every browser went first in one round per site. @@SITE_ORDER@@ Page changes and tracing can also affect the results. Select a site name to see its four rounds.</p>
-        <aside class="repeat" aria-labelledby="repeat-title">
-          <h3 id="repeat-title">80 more page loads with @@REPEAT_BROWSY@@</h3>
-          <p>@@REPEAT_MEMORY@@ @@REPEAT_CPU@@ @@REPEAT_PAINT@@</p>
-          <p class="note">We rotated which browser visited each site first. Chrome also changed from @@MEASURED_CHROME@@ to @@REPEAT_CHROME@@. We can’t tell how much of the difference came from visit order alone. We compared medians rounded to 0.1 MiB for memory, 0.01 s for CPU time and 1 ms for paint.</p>
-          <p class="note"><a class="repeat-data" href="/trials/sites/">Explore the repeat visits</a> · <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-repeat.json">Trial summaries (JSON)</a></p>
-        </aside>
-      </details>
-    </section>
-    <section>
-      <h2>Web app responsiveness</h2>
-      <p>Speedometer 3.1 measures how quickly web apps respond to interactions. @@SPEED_LEAD@@ Browsy @@MEASURED@@ used @@SPEED_MEMORY@@ over the run.</p>
-      <table>
-        <caption>Speedometer 3.1 medians across four rounds. Higher scores are better.</caption>
-        <thead><tr><th scope="col">Browser</th><th scope="col">Memory</th><th scope="col">CPU time</th><th scope="col">Score</th></tr></thead>
-        <tbody>@@SPEED@@</tbody>
-      </table>
-      <p class="note">Across four runs, the median peak was @@SPEED_PEAK@@ for Browsy and @@SPEED_CHROME_PEAK@@ for @@SITE_CHROME@@.</p>
-    </section>
-    <section class="method">
-      <h2>How we ran 160 trials on the M1 Max</h2>
-      <p>On @@MEASURED_DATE@@ (UTC), we ran one browser at a time on macOS 15.7.3. We tested TypeScript, the coding sites and Speedometer in fresh profiles with hardware acceleration enabled. We set the offscreen viewport to 1,195 × 859, rotated the browser order and compared the medians of four runs.</p>
-      <p>We also tested four tabs with new and restarted profiles. During the <a class="restart-data" href="@@RESTART_URL@@">two-minute pause</a> after a restart, median memory was @@RESTART_BROWSER@@ for Browsy and @@RESTART_CHROME@@ for @@SITE_CHROME@@.</p>
-      <p>After four warm-up edits, the TypeScript worker converted 36 variants of a 260-function file to JavaScript five times each. It generated source maps and checked the output of every edit. The test excludes project-wide type checking, loading and warm-up.</p>
-      <p>Memory is the median physical footprint of the browser and its child processes during the work. CPU time includes user and kernel time. Your results will vary with the hardware, pages and other apps running.</p>
-      <p>Browsy @@MEASURED@@ used framework @@MEASURED_ENGINE@@. We tested Chrome @@MEASURED_CHROME@@, ArcCore @@MEASURED_ARC@@ and Chrome @@OLDER_CHROME@@.</p>
-      <a class="performance-data" href="/trials/">Explore all 160 trials <span aria-hidden="true">→</span></a>
-      <p><a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison.md">Reproduce the tests</a> · <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-trials.json">Trial summaries (JSON)</a></p>
-    </section>
+    <details id="earlier">
+      <summary>Earlier tests · Browsy @@MEASURED@@ on an M1 Max</summary>
+      <section id="typescript">
+        <h2>180 TypeScript edits on an M1 Max</h2>
+        <p>@@TYPE_MEMORY@@ ArcCore excludes Arc’s desktop interface, account and sync.</p>
+        <table>
+          <caption>Four runs per browser at the same viewport size. Percentages compare medians.</caption>
+          <thead><tr><th scope="col">Browser</th><th scope="col">Memory</th><th scope="col">CPU time</th><th scope="col">Elapsed</th></tr></thead>
+          <tbody>@@WORK@@</tbody>
+        </table>
+      </section>
+      <section id="coding">
+        <h2>Five coding sites and an editor</h2>
+        <p>We opened Rust’s Vec documentation, React Learn, a source file on GitHub, Rust Playground and MDN. We kept all five tabs open, paused for one minute and made 144 edits in CodeMirror.</p>
+        <table>
+          <caption>Median of four runs on an M1 Max with Browsy @@MEASURED@@</caption>
+          <thead><tr><th scope="col">Browser</th><th scope="col">Paused</th><th scope="col">Editing</th><th scope="col">CPU time</th></tr></thead>
+          <tbody>@@PROJECT_ROWS@@</tbody>
+        </table>
+        <p class="note">Paused and Editing show memory use. We measured CPU time from opening the first site through the final edit, excluding browser startup. Each run also had a local control tab open. ArcCore measures the engine alone.</p>
+        <details class="pages">
+          <summary>Compare each site on its own</summary>
+          <p>@@SITE_COMPARE@@ @@SITE_CPU_COMPARE@@ @@FIRST_PAINT@@</p>
+          <fieldset class="metrics">
+            <legend>One page open · Median of four runs</legend>
+            <input type="radio" name="page-metric" id="site-memory" checked>
+            <label for="site-memory">Memory</label>
+            <input type="radio" name="page-metric" id="site-cpu">
+            <label for="site-cpu">CPU time</label>
+            <input type="radio" name="page-metric" id="site-paint" aria-label="FCP (first contentful paint)">
+            <label for="site-paint" title="First contentful paint">FCP</label>
+            <table class="site-data memory">
+              <caption>Median memory in MiB</caption>
+              <thead><tr><th scope="col">Site</th><th scope="col">Browsy</th><th scope="col">@@SITE_CHROME@@</th><th scope="col">ArcCore</th></tr></thead>
+              <tbody>@@SITE_ROWS@@</tbody>
+            </table>
+            <table class="site-data cpu">
+              <caption>Median CPU time in seconds</caption>
+              <thead><tr><th scope="col">Site</th><th scope="col">Browsy</th><th scope="col">@@SITE_CHROME@@</th><th scope="col">ArcCore</th></tr></thead>
+              <tbody>@@SITE_CPU_ROWS@@</tbody>
+            </table>
+            <table class="site-data paint">
+              <caption>Median time to first contentful paint in milliseconds</caption>
+              <thead><tr><th scope="col">Site</th><th scope="col">Browsy</th><th scope="col">@@SITE_CHROME@@</th><th scope="col">ArcCore</th></tr></thead>
+              <tbody>@@SITE_PAINT_ROWS@@</tbody>
+            </table>
+          </fieldset>
+          <p class="note">We opened each page in a fresh profile, checked its address, response, document size and paint timings, and measured the whole browser for ten seconds. Every browser went first in one round per site. @@SITE_ORDER@@ Page changes and tracing can also affect the results. Select a site name to see its four rounds.</p>
+          <aside class="repeat" aria-labelledby="repeat-title">
+            <h3 id="repeat-title">80 more page loads with @@REPEAT_BROWSY@@</h3>
+            <p>@@REPEAT_MEMORY@@ @@REPEAT_CPU@@ @@REPEAT_PAINT@@</p>
+            <p class="note">We rotated which browser visited each site first. Chrome also changed from @@MEASURED_CHROME@@ to @@REPEAT_CHROME@@. We can’t tell how much of the difference came from visit order alone. We compared medians rounded to 0.1 MiB for memory, 0.01 s for CPU time and 1 ms for paint.</p>
+            <p class="note"><a class="repeat-data" href="/trials/sites/">Explore the repeat visits</a> · <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-repeat.json">Trial summaries (JSON)</a></p>
+          </aside>
+        </details>
+      </section>
+      <section>
+        <h2>Web app responsiveness</h2>
+        <p>Speedometer 3.1 measures how quickly web apps respond to interactions. @@SPEED_LEAD@@ Browsy @@MEASURED@@ used @@SPEED_MEMORY@@ over the run.</p>
+        <table>
+          <caption>Speedometer 3.1 medians across four rounds. Higher scores are better.</caption>
+          <thead><tr><th scope="col">Browser</th><th scope="col">Memory</th><th scope="col">CPU time</th><th scope="col">Score</th></tr></thead>
+          <tbody>@@SPEED@@</tbody>
+        </table>
+        <p class="note">Across four runs, the median peak was @@SPEED_PEAK@@ for Browsy and @@SPEED_CHROME_PEAK@@ for @@SITE_CHROME@@.</p>
+      </section>
+      <section class="method">
+        <h2>How we ran 160 trials on the M1 Max</h2>
+        <p>On @@MEASURED_DATE@@ (UTC), we ran one browser at a time on macOS 15.7.3. We tested TypeScript, the coding sites and Speedometer in fresh profiles with hardware acceleration enabled. We set the offscreen viewport to 1,195 × 859, rotated the browser order and compared the medians of four runs.</p>
+        <p>We also tested four tabs with new and restarted profiles. During the <a class="restart-data" href="@@RESTART_URL@@">two-minute pause</a> after a restart, median memory was @@RESTART_BROWSER@@ for Browsy and @@RESTART_CHROME@@ for @@SITE_CHROME@@.</p>
+        <p>After four warm-up edits, the TypeScript worker converted 36 variants of a 260-function file to JavaScript five times each. It generated source maps and checked the output of every edit. The test excludes project-wide type checking, loading and warm-up.</p>
+        <p>Memory is the median physical footprint of the browser and its child processes during the work. CPU time includes user and kernel time. Your results will vary with the hardware, pages and other apps running.</p>
+        <p>Browsy @@MEASURED@@ used framework @@MEASURED_ENGINE@@. We tested Chrome @@MEASURED_CHROME@@, ArcCore @@MEASURED_ARC@@ and Chrome @@OLDER_CHROME@@.</p>
+        <a class="performance-data" href="/trials/">Explore all 160 trials <span aria-hidden="true">→</span></a>
+        <p><a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison.md">Reproduce the tests</a> · <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/comparison-trials.json">Trial summaries (JSON)</a></p>
+      </section>
+    </details>
   </main>
   <footer><a href="/">Download Browsy</a> <span>·</span> <a class="source" href="https://github.com/josancamon19/browsy-releases">Open source on GitHub</a></footer>
 </body>

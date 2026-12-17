@@ -86,6 +86,7 @@ bench: build
 	xcrun clang -arch arm64 -O2 -Wall -Wextra tests/footprint.c -o .build/footprint
 	node tests/performance.mjs
 	./scripts/ui-test.sh --bench
+	python3 -IB tests/sidebar-views.py
 
 .PHONY: compare compare-sites compare-project compare-compile compare-engines compare-speedometer
 compare: build

@@ -1,6 +1,8 @@
 # Comparing Browsy with Chrome, Safari and the Arc and Dia engines
 
-[Review the M1 Max results](comparison-results.md) for all 160 trials of Browsy 0.1.10, two versions of Chrome and ArcCore. The [0.1.2 measurements](history/0.1.2/comparison-results.md) are available separately. Use the [interactive charts](https://getbrowsy.web.app/trials/) to compare individual runs. See the [desktop results](#foreground-comparison-with-safari) for the Mac download, Chrome and Safari.
+[Compare desktop memory and CPU](https://getbrowsy.web.app/performance.html) for the published download or [explore the Arc and Dia engine trials](https://getbrowsy.web.app/trials/engines/). For setup and limitations, see [180 TypeScript edits](#foreground-comparison-with-safari) and [four tabs on the desktop](#four-tabs-in-the-desktop-apps).
+
+The [M1 Max results](comparison-results.md) cover 160 trials of Browsy 0.1.10, two Chrome builds and ArcCore. [Explore those charts](https://getbrowsy.web.app/trials/) or [read the 0.1.2 measurements](history/0.1.2/comparison-results.md).
 
 ## Run on an Apple silicon Mac
 
@@ -116,7 +118,26 @@ Chrome used version 159.0.8154.108. The signed frameworks from Arc 1.177.0 and D
 
 ### Foreground comparison with Safari
 
-In December 2026 we measured the [published Browsy 0.1.11 app](https://github.com/josancamon19/browsy-releases/releases/tag/v0.1.11), Chrome 159.0.8154.108 and Safari 27.2 in six fresh macOS 15.8.3 sessions on Apple silicon. Each app completed the same 180 TypeScript edits. The table shows the median of six trials per app. [All 18 trials](comparison-release.json) include the individual samples.
+We tested [the 0.1.13 disk image](https://github.com/josancamon19/browsy-releases/releases/tag/v0.1.13), Chrome 159.0.8154.108 and Safari 27.2 on December 17, 2026 (UTC). Each of six fresh Apple silicon sessions used macOS 15.8.3, three CPU cores and 7 GiB of memory. All three apps completed the same 180 TypeScript edits once per session. We ran one at a time, using every browser order once.
+
+| App | Median memory | Median CPU time | Median elapsed time |
+| --- | ---: | ---: | ---: |
+| Browsy 0.1.13 | 408.1 MiB | 10.92 s | 7.19 s |
+| Chrome 159 | 511.7 MiB | 10.49 s | 7.09 s |
+| Safari 27.2 | 310.9 MiB | 11.66 s | 8.46 s |
+
+Browsy used **20% less memory than Chrome** across the six pairs. Both median and peak memory were lower in every session. The difference was already visible at the first reading, before the timed edits. Median starting memory was 269.2 MiB for Browsy, 388.2 MiB for Chrome and 295.8 MiB for Safari. Default startup tabs count toward each app’s footprint.
+
+Each browser used less CPU time in three of the six Browsy–Chrome pairs. The median paired difference was 0.3% more CPU time for Browsy. Each finished first in three pairs, with Browsy 1% slower by the median paired change. Times varied across runners. Browsy took between 5.74 and 9.01 seconds.
+
+Safari used the least memory in every session. Browsy used 32% more memory than Safari, used 14% less CPU time and finished 20% sooner across the six pairs. Browsy used less CPU time and finished sooner in four sessions each.
+
+[Review all 18 trials](comparison-release.json) and their 369 resource samples. The [benchmark run](https://github.com/josancamon19/browsy-releases/actions/runs/49954703425) used [this sampler and workload](https://github.com/josancamon19/browsy-releases/tree/7b97c0999fa2de2a725978ed06ce9d5348636fc4). In the [first attempt at order 5](https://github.com/josancamon19/browsy-releases/actions/runs/49954703425/job/153975074672), a reading reached the 120 ms limit while measuring Chrome. We discarded the entire incomplete session, reran that order on a fresh Mac and kept the first complete session for every order.
+
+<details>
+<summary>Earlier TypeScript results for Browsy 0.1.11</summary>
+
+In December 2026 we measured the [published Browsy 0.1.11 app](https://github.com/josancamon19/browsy-releases/releases/tag/v0.1.11), Chrome 159.0.8154.108 and Safari 27.2 in six fresh macOS 15.8.3 sessions on Apple silicon. Each app completed the same 180 TypeScript edits. The table shows the median of six trials per app. [All 18 trials](comparison-0111.json) include the individual samples.
 
 | App | Physical memory | CPU time | Elapsed |
 | --- | ---: | ---: | ---: |
@@ -143,6 +164,8 @@ The [desktop comparison](https://github.com/josancamon19/browsy-releases/actions
 
 </details>
 
+</details>
+
 We calculated the percentage change relative to the other browser in the same session, then took the median of those six changes. The per-app medians in the table can come from different sessions. These results describe this workload and these builds. They do not measure battery life or general browsing speed.
 
 Run [Desktop browser comparison](../.github/workflows/desktop-benchmark.yml) manually with the `typescript` option to test the released app in six fresh GitHub-hosted macOS sessions on Apple silicon. Each session runs one of the six possible orders of Browsy, Google Chrome stable and Safari. No browser restores tabs from an earlier round. Pair results within a round when comparing apps. The sessions have the same processor count, memory size and system version. Host load and CPU speed can still differ.
@@ -165,7 +188,26 @@ Download the `desktop-report` artifact for all six rounds. To repeat verificatio
 
 ### Four tabs in the desktop apps
 
-We repeated the [four-tab task](comparison-tabs.json) with the published 0.1.11 download in six more Apple silicon sessions with macOS 15.8.3, Chrome 159.0.8154.108 and Safari 27.2. All 18 trials preserved the four pages through the 30-second pause and completed 144 more edits. The table shows per-browser medians. Idle CPU measures the share of one core during the pause. Total CPU includes the initial work, pause and resumed editing.
+All 18 trials in the [desktop comparison](https://github.com/josancamon19/browsy-releases/actions/runs/49954707788) kept the four pages open through a 30-second pause and completed all 456 actions. We used the [published 0.1.13 disk image](https://github.com/josancamon19/browsy-releases/releases/tag/v0.1.13), Chrome 159.0.8154.108 and Safari 27.2 in six fresh Apple silicon sessions on macOS 15.8.3. The table shows medians by app. Idle CPU is the share of one core. Total CPU time includes opening, the pause and 144 edits after the pause.
+
+| App | Active memory | Idle memory | Idle CPU | Resumed memory | Total CPU time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Browsy 0.1.13 | 396.7 MiB | 354.8 MiB | 2.99% | 389.0 MiB | 9.31 s |
+| Chrome 159 | 479.5 MiB | 508.4 MiB | 5.16% | 386.6 MiB | 10.93 s |
+| Safari 27.2 | 293.5 MiB | 369.6 MiB | 0.71% | 392.7 MiB | 11.69 s |
+
+We calculated the percentage differences against each other browser within each session, then took the median of the six paired percentages. Browsy used **11% less total CPU time than Chrome**, with lower totals in five of six sessions. During the first 312 actions Browsy used 17% less memory and 4% less CPU time, and finished 2% later. Median opening times were 15.49 seconds for Browsy, 15.19 for Chrome and 16.09 for Safari.
+
+Browsy used **30% less memory than Chrome during the pause**. This measures the median of all readings in each pause. The gap closed by the last reading. At 30 seconds Browsy used less memory in three of six pairs, with a median paired difference under 1%. The final medians were 352.6 MiB for Browsy, 348.8 MiB for Chrome and 369.9 MiB for Safari. The four pages waited for a server response during the pause, which can affect background throttling.
+
+Safari used the least CPU during every pause and the least memory during every opening. Compared with Safari, Browsy used 36% more memory during opening and 4% less during the pause. Total CPU time was 25% lower in Browsy, with lower totals in all six pairs.
+
+The [raw results](comparison-tabs.json) include 2,378 resource samples from the [same sampler](https://github.com/josancamon19/browsy-releases/tree/7b97c0999fa2de2a725978ed06ce9d5348636fc4). We kept the first complete session for each of the six browser orders. The editor failed to load in Safari in [order 4](https://github.com/josancamon19/browsy-releases/actions/runs/49954707788/job/153974930995). A reading reached the 120 ms limit while measuring Browsy in [order 5](https://github.com/josancamon19/browsy-releases/actions/runs/49954707788/job/153974930971). We discarded those two incomplete sessions and reran all three browsers for each order.
+
+<details>
+<summary>Earlier four-tab results for Browsy 0.1.11</summary>
+
+We repeated the [four-tab task](comparison-0111-tabs.json) with the published 0.1.11 download in six more Apple silicon sessions with macOS 15.8.3, Chrome 159.0.8154.108 and Safari 27.2. All 18 trials preserved the four pages through the 30-second pause and completed 144 more edits. The table shows per-browser medians. Idle CPU measures the share of one core during the pause. Total CPU includes the initial work, pause and resumed editing.
 
 | App | Active memory | Idle memory | Idle CPU | Resumed memory | Total CPU time |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -182,6 +224,8 @@ The gap in memory narrowed as the pages settled. At 30 seconds, median memory wa
 Safari used the least CPU during the pause in all six sessions. Browsy used 30% more memory than Safari during opening and 7% less during the pause. Across the complete task it used 23% less CPU time than Safari, with lower totals in all six sessions.
 
 The [desktop comparison](https://github.com/josancamon19/browsy-releases/actions/runs/49883957648) used the first complete session in each of the six browser orders. We ran the [same sampler](https://github.com/josancamon19/browsy-releases/tree/e66350c323f048e49354b811a743c15819fdfdd9) as in the TypeScript test. All six sessions passed on the first attempt.
+
+</details>
 
 The [0.1.10](comparison-0110-tabs.json), [0.1.9](comparison-019-tabs.json), [0.1.8](comparison-018-tabs.json), [0.1.7](comparison-017-tabs.json), [0.1.6](comparison-016-tabs.json) and [0.1.5](comparison-015-tabs.json) results use the same four-tab task.
 

@@ -63,7 +63,15 @@ function arm(origin,handle) {
     button.disabled=true;
     let stream,sender,receiver,cancelGathering,stage='activation',expired=false,frames=0;
     const readers=[];
+    const video=document.createElement('video');
+    video.muted=true;
+    video.playsInline=true;
+    document.body.append(video);
+    const connections=()=>[sender,receiver].map(p=>p?
+      p.connectionState+'/'+p.iceConnectionState:'none').join(', ');
     const stop=async()=>{
+      video.srcObject=null;
+      video.remove();
       cancelGathering?.();
       const stopTrack=track=>{if(track.readyState!=='ended')track.stop();};
       stream?.getTracks().forEach(stopTrack);
@@ -77,8 +85,9 @@ function arm(origin,handle) {
     };
     window.cancelShare=()=>{expired=true;clearTimeout(timer);return stop();};
     const timer=setTimeout(()=>{
+      const peers=connections();
       window.cancelShare();
-      window.shareResult='Timeout during '+stage+' ('+frames+' frames received in this phase)';
+      window.shareResult='Timeout during '+stage+' ('+frames+' frames, peers '+peers+')';
     },15000);
     try {
       if(!event.isTrusted || !navigator.userActivation.isActive || !isSecureContext ||
@@ -155,14 +164,27 @@ function arm(origin,handle) {
         const description=from.localDescription;
         const candidates=description.sdp.match(/^a=candidate:.*$/gm);
         if(!candidates?.every(line=>/\btyp host\b/.test(line)) || !matches())throw Error();
+        // The hosted VM cannot reliably resolve its own masked .local
+        // names. Both peers are in this page. Keep only their own UDP
+        // host ports and route the test over IPv4 loopback.
+        const sdp=description.sdp.split('\r\n').flatMap(line=>{
+          if(!line.startsWith('a=candidate:'))return [line];
+          const udp=line.match(/^(a=candidate:\S+ \d+ udp \d+ )\S+( \d+ typ host\b.*)$/i);
+          return udp?[udp[1]+'127.0.0.1'+udp[2]]:[];
+        }).join('\r\n');
+        if(!/^a=candidate:.* 127\.0\.0\.1 \d+ typ host\b/m.test(sdp))throw Error();
         stage=from===sender?'setting offer':'setting answer';
-        await to.setRemoteDescription(description);
+        await to.setRemoteDescription({type:description.type,sdp});
         if(expired)return;
       }
       stage='first decoded frame';
       const received=receiver.getReceivers().map(r=>r.track);
       if(received.length!==1 || received[0].kind!=='video' || received[0]===track)throw Error();
+      video.srcObject=new MediaStream(received);
       const decoded=read(received[0]);
+      await video.play();
+      if(expired)return;
+      stage='sampling first decoded frame';
       const peerFirst=await sample(decoded,false);
       window.shareResult='matched';
       stage='changed captured frame';

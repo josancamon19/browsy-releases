@@ -1,5 +1,39 @@
 # Sidebar performance on Apple silicon
 
+## Resizing and imported folders in Browsy 0.1.13
+
+On an M1 Max running macOS 15.7.3, laying out the sidebar with 5,000 saved links took a median **0.16 ms during a divider drag**. These are the native sidebar timings from one `make verify-clean` run of [0.1.13](https://github.com/josancamon19/browsy-releases/tree/v0.1.13).
+
+| Operation | Samples | Median | 95th percentile |
+| --- | ---: | ---: | ---: |
+| Change the divider width | 60 | 0.16 ms | 0.18 ms |
+| Change the window height | 60 | 0.11 ms | 0.47 ms |
+| Click a tab and confirm selection | 20 | 4.25 ms | 9.87 ms |
+| Draw the sidebar into an AppKit bitmap | 20 | 0.83 ms | 1.24 ms |
+| Expand a 5,000-link folder, save and lay it out | 10 | 11.55 ms | 12.72 ms |
+| Collapse the folder, save and lay it out | 10 | 7.26 ms | 8.60 ms |
+
+The resize measurements exclude drawing, website rendering and display latency. The [two-window check](../tests/e2e/resize.mjs) also resized the windows independently and in bursts, verified both unsent drafts and clicked the left edge, middle and right edge of each page.
+
+### What happens after a large import
+
+In 0.1.12 the native sidebar received every possible folder destination each time it requested a view. In 0.1.13 it requests those destinations when needed for a menu or drag. With 4,000 project folders under a collapsed import, the two replies together fell from **1,078,648 bytes to 1,440 bytes**.
+
+| Project folders | Build | First reply pair in bytes | First pair | Subsequent pairs |
+| ---: | --- | ---: | ---: | ---: |
+| 6 | 0.1.12 | 3,520 | 0.2364 ms | 0.1048 ms |
+| 6 | 0.1.13 | 1,440 | 0.1937 ms | 0.0652 ms |
+| 250 | 0.1.12 | 68,144 | 1.3185 ms | 0.9123 ms |
+| 250 | 0.1.13 | 1,440 | 0.1734 ms | 0.0323 ms |
+| 4,000 | 0.1.12 | 1,078,648 | 16.8859 ms | 15.0935 ms |
+| 4,000 | 0.1.13 | 1,440 | 1.3238 ms | 0.0326 ms |
+
+The [test](../tests/sidebar-views.py) links each release’s Rust library to a [Foundation client](../tests/SidebarViews.m) on the same Mac. It generates one link per project folder, nested under Work and From Arc. Each sample requests views for two windows with four tabs each. The timer includes encoding requests, computing the two views and parsing the replies. It excludes profile loading, retrieving folder destinations, drawing the sidebar and running Chromium. The byte counts measure the serialized JSON size.
+
+Each build ran in four fresh processes per folder count, alternating which build went first. The columns give the median of four first pairs and 128 later pairs. Between samples the test drops both window records but keeps the shared folder index. At the end it verifies that all destinations remain available. A second paired run returned the same byte counts. With 4,000 projects, the median first pair took 17.9543 ms in 0.1.12 and 1.3724 ms in 0.1.13.
+
+Run `make bench` on the current tree, or run `make build` followed by `python3 -IB tests/sidebar-views.py` for just this measurement. To compare releases, build the earlier tag in a separate checkout with `cargo build --locked --release --lib` and pass its `target/release/libbrowsy.a` as the only argument to the Python script.
+
 ## Resizing and switching in Browsy 0.1.11
 
 The sidebar took a median **0.16 ms to lay out during a divider drag** in each of three runs on an M1 Max with macOS 15.7.3. Median time from clicking a tab to confirmed selection ranged from 3.87 to 4.48 ms.

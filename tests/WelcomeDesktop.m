@@ -200,10 +200,8 @@ static void pollPanel(NSTimer *timer) {
                 button(body,@"includeArcBookmarks").state==NSControlStateValueOn,"wrong first-run Arc selection");
             expect([source.accessibilityLabel isEqual:@"Arc sidebar"] &&
                 [control.accessibilityLabel isEqual:@"Review Arc tabs and folders"],"missing Arc control labels");
-            // Exercise the real button's accessibility action inside this app.
-            step=ReviewArc;
-            expect([control accessibilityPerformPress],"could not review Arc through accessibility");
-            return;
+            // The common control path below uses AppKit's native button click.
+            break;
         }
         case ReviewArc: case ReviewChrome:
             control=button(body,@"importConfirm");

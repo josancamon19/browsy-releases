@@ -181,8 +181,42 @@ test('the archived 0.1.6 TypeScript comparison retains the published medians',as
     'Before the first timed edit, median memory was 269.5 MiB for Browsy, 403.1 MiB for Chrome and 350.8 MiB for Safari.');
 });
 
-test('the headline matches the 0.1.11 TypeScript download and six complete rounds',async()=>{
+test('the desktop TypeScript headline follows the measured 0.1.13 disk image',async()=>{
   const report=JSON.parse(await readFile('docs/comparison-release.json','utf8'));
+  assert.equal(report.versions.Browsy,'0.1.13');
+  assert.equal(report.versions.framework,'159.1.101.66');
+  assert.equal(report.browsyDmgSha256,'2e82b132ab957e0ef239b852d1b352719daf417d65b63f8e4689cec2cafec715');
+  assert.equal(report.rounds.length,6);
+  const {medians,chrome,safari,data}=pairedMetrics(report);
+  assert.deepEqual(medians.map(r=>[r.name,r.memory.toFixed(1),(r.cpu/1000).toFixed(2),(r.elapsed/1000).toFixed(2)]),[
+    ['Browsy','408.1','10.92','7.19'],
+    ['Chrome 159','511.7','10.49','7.09'],
+    ['Safari 27.2','310.9','11.66','8.46'],
+  ]);
+  assert.deepEqual(chrome.memory,{wins:6,percent:20});
+  assert.deepEqual(chrome.cpu,{wins:3,percent:0});
+  assert.deepEqual(chrome.elapsed,{wins:3,percent:-1});
+  assert.deepEqual(safari.memory,{wins:0,percent:-32});
+  assert.deepEqual(safari.cpu,{wins:4,percent:14});
+  assert.deepEqual(safari.elapsed,{wins:4,percent:20});
+  assert.equal(data.filter(({Browsy,Chrome,Safari})=>
+    Safari.memory<Math.min(Browsy.memory,Chrome.memory)).length,6);
+  const copy=foregroundCopy(report);
+  assert.equal(copy.RELEASE_DECK,'Browsy 0.1.13 used less memory than Chrome in all six rounds.');
+  assert.equal(copy.RELEASE_BASELINE,'Before the first timed edit, median memory was 269.2 MiB for Browsy, 388.2 MiB for Chrome and 295.8 MiB for Safari.');
+  assert.equal(copy.RELEASE_CHROME_TIME,'finished 1% later');
+  assert.equal(copy.RELEASE_CHROME_CPU,'about the same CPU time');
+  assert.equal(copy.RELEASE_SAFARI_TIME,'finished 20% sooner');
+  assert.equal(copy.RELEASE_SAFARI_CPU,'14% less CPU time');
+  assert.equal(copy.RELEASE_SAFARI_MEMORY,'32% more memory');
+  assert.equal(copy.RELEASE_LIGHTEST,'Safari used the least memory. ');
+  assert.equal(copy.RELEASE_CPU_ROUNDS,'3 of 6 rounds');
+  assert.equal(copy.RELEASE_TIME_ROUNDS,'3 of 6 rounds');
+  assert.doesNotMatch(copy.HIGHLIGHT,/CPU/);
+});
+
+test('the archived 0.1.11 headline matches the TypeScript download and six complete rounds',async()=>{
+  const report=JSON.parse(await readFile('docs/comparison-0111.json','utf8'));
   assert.equal(report.versions.Browsy,'0.1.11');
   assert.equal(report.browsyDmgSha256,'7bcf24b55041f4965e0c8abe5f8a7095845e2363a1f89f57c3bc8cf4e0226b5f');
   assert.equal(report.rounds.length,6);
@@ -383,8 +417,56 @@ test('the archived 0.1.6 four-tab results retain phase boundaries and paired tot
   assert.throws(()=>desktopTabsCopy({...report,rounds:report.rounds.slice(0,5)}));
 });
 
-test('the 0.1.11 four-tab results preserve the phase boundaries and paired totals',async()=>{
+test('the desktop four-tab phases and paired totals match the published 0.1.13 app',async()=>{
   const report=JSON.parse(await readFile('docs/comparison-tabs.json','utf8'));
+  assert.equal(report.versions.Browsy,'0.1.13');
+  assert.equal(report.versions.framework,'159.1.101.66');
+  assert.equal(report.browsyDmgSha256,'2e82b132ab957e0ef239b852d1b352719daf417d65b63f8e4689cec2cafec715');
+  assert.equal(report.rounds.length,6);
+  const {medians,chrome,safari,data}=desktopTabsMetrics(report);
+  assert.deepEqual(medians.map(r=>[r.name,r.activeMemory.toFixed(1),r.memory.toFixed(1),r.idleCore.toFixed(2),
+    r.endMemory.toFixed(1),r.resumedMemory.toFixed(1),(r.cpu/1000).toFixed(2)]),[
+    ['Browsy','396.7','354.8','2.99','352.6','389.0','9.31'],
+    ['Chrome 159','479.5','508.4','5.16','348.8','386.6','10.93'],
+    ['Safari 27.2','293.5','369.6','0.71','369.9','392.7','11.69'],
+  ]);
+  assert.deepEqual(chrome.memory,{wins:6,percent:30});
+  assert.deepEqual(chrome.endMemory,{wins:3,percent:0});
+  assert.deepEqual(chrome.idleCore,{wins:5,percent:40});
+  assert.deepEqual(chrome.cpu,{wins:5,percent:11});
+  assert.deepEqual(chrome.activeMemory,{wins:6,percent:17});
+  assert.deepEqual(chrome.resumedMemory,{wins:4,percent:1});
+  assert.deepEqual(chrome.activeElapsed,{wins:2,percent:-2});
+  assert.deepEqual(chrome.activeCPU,{wins:3,percent:4});
+  assert.deepEqual(chrome.idleCPU,{wins:5,percent:40});
+  assert.deepEqual(chrome.resumedCPU,{wins:6,percent:17});
+  assert.deepEqual(safari.memory,{wins:6,percent:4});
+  assert.deepEqual(safari.endMemory,{wins:5,percent:4});
+  assert.deepEqual(safari.idleCore,{wins:0,percent:-478});
+  assert.deepEqual(safari.cpu,{wins:6,percent:25});
+  assert.deepEqual(safari.activeMemory,{wins:0,percent:-36});
+  assert.deepEqual(safari.resumedMemory,{wins:4,percent:1});
+  assert.deepEqual(safari.activeElapsed,{wins:6,percent:3});
+  assert.deepEqual(safari.activeCPU,{wins:6,percent:36});
+  assert.deepEqual(safari.idleCPU,{wins:0,percent:-478});
+  assert.deepEqual(safari.resumedCPU,{wins:6,percent:7});
+  assert.equal(data.filter(({Browsy,Chrome,Safari})=>
+    Safari.idleCore<Math.min(Browsy.idleCore,Chrome.idleCore)).length,6);
+  const copy=desktopTabsCopy(report);
+  assert.equal(copy.TABS_END_DELTA,'about as much memory as Chrome');
+  assert.equal(copy.TABS_MEMORY_DELTA,'30% less memory');
+  assert.equal(copy.TABS_CPU_DELTA,'11% less CPU time');
+  assert.equal(copy.TABS_SAFARI_MEMORY,'4% less memory');
+  assert.equal(copy.TABS_SAFARI_CPU,'25% less CPU time');
+  assert.equal(copy.TABS_ACTIVE_CPU,'4% less CPU time');
+  assert.equal(copy.TABS_ACTIVE_TIME,'finished 2% later');
+  assert.equal(copy.TABS_OPENING,'Median opening time was 15.49 s for Browsy, 15.19 s for Chrome and 16.09 s for Safari.');
+  assert.equal(copy.TABS_CPU_ROUNDS,'5 of 6 rounds');
+  assert.equal(copy.TABS_IDLE_LEADER,'Safari had the lowest median CPU use during the pause.');
+});
+
+test('the archived 0.1.11 four-tab results preserve the phase boundaries and paired totals',async()=>{
+  const report=JSON.parse(await readFile('docs/comparison-0111-tabs.json','utf8'));
   assert.equal(report.versions.Browsy,'0.1.11');
   assert.equal(report.browsyDmgSha256,'7bcf24b55041f4965e0c8abe5f8a7095845e2363a1f89f57c3bc8cf4e0226b5f');
   assert.equal(report.rounds.length,6);
@@ -782,14 +864,12 @@ test('an unrelated or inconsistent comparison cannot supply comparison figures',
 const template=await readFile('web/performance.html','utf8');
 function m1Page(data) {
   const copy=archivedCopy(data);
-  const start=template.indexOf('<section id="typescript">');
-  assert.ok(start>0);
-  // This fixture covers the original 160 trials. The independent engine
-  // comparison and site repeat each have their own data and tests.
-  const extra=template.indexOf('<section id="engines">',start);
-  const rest=template.indexOf('<section id="coding">',extra);
-  assert.ok(extra>start && rest>extra);
-  const original=template.slice(start,extra)+template.slice(rest,template.indexOf('</main>'))
+  // Only the 160 original trials belong to this fixture. The rotating
+  // repeat has its own measurements and assertions below.
+  const first=template.indexOf('<details id="earlier">');
+  const last=template.lastIndexOf('</details>');
+  assert.ok(first>0 && last>first);
+  const original=template.slice(first,last)
     .replace(/<aside class="repeat"[\s\S]*?<\/aside>/,'');
   return original.replace(/@@(\w+)@@/g,(_,key)=>{
     assert.ok(Object.hasOwn(copy,key),'Missing performance text '+key);

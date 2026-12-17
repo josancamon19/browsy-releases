@@ -154,6 +154,12 @@ async function benchmark(page) {
   console.log('✓ Stopped a running worker, restarted and verified 180 edits with a positive elapsed time.');
 }
 
+async function earlierTests(page,open=true) {
+  const expanded=()=>page.evaluate('document.getElementById("earlier").open');
+  if(await expanded()!==open)await click(page,'#earlier > summary');
+  assert.equal(await expanded(),open);
+}
+
 async function checkMetrics(page) {
   const selected=async name=>{
     const current=await page.evaluate('('+(()=>{
@@ -207,6 +213,15 @@ async function checkMetrics(page) {
     await selected('memory');
     await screenshot(page,'performance-tabs-'+width,'#four-tabs');
   }
+  // Chromium can lay out the contents of a closed details element.
+  // Check the height actually occupied by the disclosure on the page.
+  const archiveHeight=()=>page.evaluate(`(()=>{
+    const archive=document.getElementById('earlier');
+    return [archive.open,archive.offsetHeight-archive.querySelector('summary').offsetHeight>100];
+  })()`);
+  assert.deepEqual(await archiveHeight(),[false,false]);
+  await earlierTests(page);
+  assert.deepEqual(await archiveHeight(),[true,true]);
   await click(page,'.pages summary');
   const coding=await page.evaluate(`(()=>{
     const coding=document.querySelector('#coding');
@@ -268,6 +283,7 @@ async function checkMetrics(page) {
     }
   }
   await click(page,'.pages summary');
+  await earlierTests(page,false);
   const engines=prepare(JSON.parse(await readFile('docs/comparison-engines.json','utf8')));
   assert.equal(engines.rounds,8);
   assert.ok(engines.engineSources);
@@ -340,6 +356,7 @@ async function trialControls(page) {
 async function checkSiteRepeat(page,base) {
   const data=prepare(JSON.parse(await readFile('docs/comparison-repeat.json','utf8')));
   assert.equal(data.siteVisit,'repeat');
+  await earlierTests(page);
   await click(page,'.pages summary');
   await follow(page,'a.repeat-data',base+'/trials/sites/');
   assert.deepEqual(JSON.parse(await page.evaluate('document.querySelector("#report").textContent')),data);
@@ -376,6 +393,7 @@ async function checkTrialLinks(page,base) {
   const state=()=>page.evaluate(`['#job','#metric','#compare'].map(id=>document.querySelector(id).value)`);
   const performance=base+'/performance.html';
   await resize(page,320,720,'light');
+  await earlierTests(page);
   await click(page,'.pages summary');
   await click(page,'label[for="site-paint"]');
   await follow(page,'.site-data.paint tbody tr:nth-child(3) a',base+'/trials/#GitHub%20source/paintMs');
@@ -414,6 +432,7 @@ async function checkTrialLinks(page,base) {
   await follow(page,'a.back',performance);
   const task='Four tabs · Restart · 120s idle';
   const memory=trials.jobs.find(j=>j.name===task).metrics.find(m=>m.key==='idleMiB');
+  await earlierTests(page);
   const note=await page.evaluate('document.querySelector(".restart-data").parentElement.innerText');
   for(const index of [0,trials.comparator+1]) assert.ok(note.includes(memory.series[index].median.toFixed(1)+' MiB'));
   await follow(page,'a.restart-data',base+'/trials/#'+encodeURIComponent(task)+'/idleMiB');
@@ -487,6 +506,7 @@ async function comparisons(page,base,version) {
   }
   await follow(page,'a.back',performance);
   console.log('✓ Engine viewer opened with Arc, switched to Dia, expanded 32 measurements and returned to the performance page');
+  await earlierTests(page);
   await follow(page,'a.performance-data',base+'/trials/');
   await checkIcon();
   assert.deepEqual(JSON.parse(await page.evaluate('document.querySelector("#report").textContent')),trials);

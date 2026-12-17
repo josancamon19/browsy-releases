@@ -101,10 +101,15 @@ figcaption, summary { font-weight: 540; font-size: .92rem }
 @media (forced-colors: active) { .metrics input:checked + label { outline: 2px solid Highlight; outline-offset: -3px } }
 
 details { margin-top: .45rem }
+details[open] + p { margin-top: 1rem }
 summary { padding: .65rem 0; color: var(--ink) }
 summary:hover, .performance-data:hover { text-decoration: underline; text-underline-offset: .2em }
 table { border-collapse: collapse; width: 100%; margin-top: 1.5rem }
 details table { margin-top: .6rem }
+#earlier { margin: 0; padding-block: .8rem; border-top: 1px solid var(--line) }
+#earlier > summary { font-size: 1rem; font-weight: 590; text-wrap: balance }
+#earlier > section:first-of-type { padding-top: .9rem }
+#earlier > section:last-child { padding-bottom: .75rem }
 caption { text-align: left; padding-bottom: .48rem }
 th, td { text-align: right; padding: .65rem 0 .65rem clamp(.4rem, 2vw, 1.25rem) }
 th { font-weight: 550 }

@@ -48,7 +48,7 @@ span { margin-inline: .22em }
 summary { display: inline-block; padding: 9px 8px; list-style: none; color: var(--description); cursor: pointer; border-radius: 4px }
 summary::-webkit-details-marker { display: none }
 summary::after { content: ""; display: inline-block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; margin: 0 3px .19em .62em; transform: rotate(45deg) }
-details[open] summary::after { transform: rotate(225deg); vertical-align: -.17em }
+details[open] > summary::after { transform: rotate(225deg); vertical-align: -.17em }
 summary:hover, footer a:hover, .help a:hover { color: var(--ink) }
 .help { text-align: left; margin: 12px auto 0; border-top: 1px solid var(--line); padding-top: 18px; color: var(--description); font-size: .94rem; overflow-wrap: anywhere }
 ol { padding-left: 1.45rem; margin: 0 }
