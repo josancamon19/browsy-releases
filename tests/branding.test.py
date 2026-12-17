@@ -1,4 +1,5 @@
 """Offline locale checks. Never sign, launch, or write an engine bundle."""
+from hashlib import sha256
 import importlib.util
 import json
 import os
@@ -170,8 +171,10 @@ class BrandingTests(unittest.TestCase):
         if not PINNED.is_file():
             self.skipTest("Run make engine to check the pinned English pack")
         data = PINNED.read_bytes()
+        self.assertEqual(sha256(data).hexdigest(), branding.REVIEWED_ENGLISH,
+                         "Review the English product and Shields aliases before updating the pack digest")
         before = branding.unpack(data)
-        self.assertEqual(struct.unpack_from("<IB3xHH", data), (5, 1, 15942, 3078))
+        self.assertEqual(struct.unpack_from("<IB3xHH", data), (5, 1, 15943, 3079))
         self.assertEqual(branding.pack(before), data)
         updated = branding.localized(data, branding.product_ids(data))
         after = branding.unpack(updated)
