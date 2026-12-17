@@ -82,14 +82,20 @@
         <div data-source="arc">
           <p>In the welcome window or <strong>File → Import Arc Tabs and Folders…</strong>,
             clear <strong>Include bookmarks</strong> to copy just the sidebar.</p>
-          <p>For an older sidebar, use <strong>Choose File…</strong> and pick a dated
-            <code>StorableSidebar</code> JSON backup or a Markdown export from Arc’s <strong>Settings → Advanced → Export Data</strong>.</p>
+          <p>To review an earlier sidebar, open <strong>Current sidebar</strong> and choose a date.
+            The latest backup appears first if the current sidebar is missing.</p>
+          <p>Use <strong>Choose File…</strong> for a <code>StorableSidebar</code> JSON backup,
+            a Markdown export from Arc’s <strong>Settings → Advanced → Export Data</strong>
+            or a bookmarks HTML file. Each file imports on its own.</p>
+          <p>If any profile has encrypted bookmarks, Browsy skips all separate bookmark files.
+            You can still import the sidebar. A bookmarks HTML file goes in <strong>From Arc › Bookmarks</strong>.</p>
         </div>
         <p data-source="chrome" hidden>To bring over open tabs, press <strong>⇧⌘D</strong> in a Chrome window to save its tabs
           in a bookmark folder. Then review that profile in Browsy.</p>
         <p data-source="chrome" hidden>For encrypted bookmarks, choose <strong>Export bookmarks</strong> in Chrome’s Bookmark Manager,
-          then <strong>Choose File…</strong> in Browsy and select the HTML file. You can also review a local profile
-          under <strong>File → Import Chrome Bookmarks…</strong>.</p>
+          then <strong>Use HTML…</strong> beside that profile in Browsy. Select the HTML file.
+          For a separate export, <strong>Choose File…</strong> saves to <strong>From Chrome</strong>.
+          You can reopen the profile list under <strong>File → Import Chrome Bookmarks…</strong>.</p>
       </details>
     </section>
     <footer>Exported passwords and cookies can give access to your accounts. Keep the files private and remove them once you’ve verified the import.</footer>

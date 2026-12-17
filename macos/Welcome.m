@@ -87,6 +87,20 @@ static dispatch_queue_t importQueue(void) {
     return queue;
 }
 
+static BOOL hasArcSource(BrowsyImportSources *sources) {
+    return sources.hasArc || sources.arcBackups.count;
+}
+
+// Only catalog entries reach this formatter. Use the date printed in the
+// filename, without guessing the timezone or relying on a file's copy date.
+static NSString *backupTitle(NSString *file) {
+    NSString *stamp=[file.stringByDeletingPathExtension componentsSeparatedByString:@"."].lastObject;
+    NSArray<NSString *> *parts=[stamp componentsSeparatedByString:@"-"];
+    if (parts.count!=7) return @"Sidebar backup";
+    return [NSString stringWithFormat:@"Backup · %@-%@-%@  %@:%@:%@.%@",
+        parts[0],parts[1],parts[2],parts[3],parts[4],parts[5],parts[6]];
+}
+
 @interface BrowsyWelcomePanel () <NSWindowDelegate>
 @property(nonatomic,copy) NSNumber *windowID;
 @end
@@ -94,7 +108,7 @@ static dispatch_queue_t importQueue(void) {
 @implementation BrowsyWelcomePanel {
     BrowsyImportSources *_sources;
     BOOL _firstRun, _chrome, _bookmarks;
-    NSString *_profile;
+    NSString *_profile, *_retryProfile, *_backup, *_scopeNote;
     __weak NSButton *_refresh;
     BrowsyImportDraft *_draft;
     NSDictionary *_summary;
@@ -171,10 +185,44 @@ static dispatch_queue_t importQueue(void) {
     _profile=picker.titleOfSelectedItem;
     if (wasEncrypted!=[_sources needsExportForChromeProfile:_profile]) [self chooseSource:nil];
 }
+- (void)selectBackup:(NSPopUpButton *)picker {
+    if (picker.window!=self || !self.canChooseSource) return;
+    NSString *file=picker.selectedItem.representedObject;
+    if (file ? ![_sources.arcBackups containsObject:file] : !_sources.hasArc) return;
+    BOOL changedScope=(_backup==nil)!=(file==nil);
+    _backup=file;
+    _chrome=NO;
+    if (changedScope) [self chooseSource:nil];
+}
+
+- (NSPopUpButton *)backupPicker {
+    NSPopUpButton *picker=[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    picker.identifier=@"arcSidebar";
+    picker.autoenablesItems=NO;
+    picker.accessibilityLabel=@"Arc sidebar";
+    picker.accessibilityHelp=@"Review the current sidebar or one dated backup. Backups exclude separate bookmark files.";
+    if (_sources.hasArc) [picker addItemWithTitle:@"Current sidebar"];
+    for (NSString *name in _sources.arcBackups) {
+        NSMenuItem *item=[[NSMenuItem alloc] initWithTitle:backupTitle(name) action:nil keyEquivalent:@""];
+        item.representedObject=name;
+        item.toolTip=name;
+        [picker.menu addItem:item];
+        if ([_backup isEqual:name]) [picker selectItem:item];
+    }
+    [picker.widthAnchor constraintEqualToConstant:250].active=YES;
+    picker.target=self;
+    picker.action=@selector(selectBackup:);
+    return picker;
+}
+
 - (NSStackView *)source:(BOOL)chrome {
     NSString *name=chrome?@"Google Chrome":@"Arc";
+    if (chrome && _sources.chromeProfiles.count==1 && ![_profile isEqual:@"Default"])
+        name=[name stringByAppendingFormat:@" · %@",_profile];
     BOOL needsExport=chrome && [_sources needsExportForChromeProfile:_profile];
     NSTextField *title=label(name,15,NSFontWeightSemibold);
+    title.lineBreakMode=NSLineBreakByTruncatingTail;
+    [title.widthAnchor constraintEqualToConstant:250].active=YES;
     NSString *what=chrome?@"Bookmarks and folders\nSave open tabs with ⇧⌘D in Chrome first.":@"Spaces, favorites, tabs and folders";
     if (needsExport) what=@"Encrypted bookmarks. In Chrome’s Bookmark Manager, choose ⋮ → Export bookmarks.";
     NSStackView *details=stack(@[title,detail(what,250)],YES,3);
@@ -191,6 +239,10 @@ static dispatch_queue_t importQueue(void) {
         profiles.action=@selector(selectProfile:);
         [details addArrangedSubview:profiles];
         [details addArrangedSubview:detail(hint,250)];
+    }
+    if (!chrome && _sources.arcBackups.count) [details addArrangedSubview:[self backupPicker]];
+    if (!chrome && _backup) {
+        [details addArrangedSubview:detail(@"Only this backup will be imported.",250)];
     } else if (!chrome && _sources.hasArcBookmarks) {
         NSButton *include=[NSButton checkboxWithTitle:@"Include bookmarks from all profiles"
             target:self action:@selector(toggleBookmarks:)];
@@ -199,7 +251,9 @@ static dispatch_queue_t importQueue(void) {
         include.font=[NSFont systemFontOfSize:12];
         [details addArrangedSubview:include];
     } else if (!chrome && _sources.arcBookmarksUnavailable) {
-        [details addArrangedSubview:detail(@"Separate bookmarks unavailable. You can still import the sidebar.",250)];
+        NSString *note=_sources.arcBookmarksEncrypted?@"Encrypted profile bookmarks stay in Arc. Choose File… accepts HTML exports.":
+            @"Separate profile bookmarks are unavailable.";
+        [details addArrangedSubview:detail(note,250)];
     }
     NSButton *button=[self button:needsExport?@"Use HTML…":@"Review…"
         name:chrome?@"reviewChrome":@"reviewArc" action:@selector(reviewSource:)];
@@ -218,7 +272,7 @@ static dispatch_queue_t importQueue(void) {
     NSPopUpButton *chooser=[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
     chooser.identifier=@"importFile";
     [chooser addItemWithTitle:@"Choose File…"];
-    for (NSString *title in @[@"Arc sidebar or Markdown…",@"Chrome bookmarks HTML…"]) {
+    for (NSString *title in @[@"Arc sidebar, Markdown or HTML…",@"Chrome bookmarks HTML…"]) {
         [chooser addItemWithTitle:title];
         chooser.lastItem.tag=chooser.numberOfItems-2;
         chooser.lastItem.target=self;
@@ -233,7 +287,9 @@ static dispatch_queue_t importQueue(void) {
 
 - (void)updateSources:(BrowsyImportSources *)sources {
     if (!_profile || ![sources.chromeProfiles containsObject:_profile]) _profile=sources.chromeProfiles.firstObject;
-    if (!sources.hasArc || !_profile)
+    if (!_backup || ![sources.arcBackups containsObject:_backup])
+        _backup=sources.hasArc?nil:sources.arcBackups.firstObject;
+    if (!hasArcSource(sources) || !_profile)
         _chrome=_profile!=nil || sources.options==BrowsyImportChromeBookmarks;
     if (!_sources.hasArcBookmarks || !sources.hasArcBookmarks) _bookmarks=sources.hasArcBookmarks;
     _sources=sources;
@@ -260,13 +316,16 @@ static dispatch_queue_t importQueue(void) {
 
 - (void)chooseSource:(id)sender {
     _folder=nil;
+    _retryProfile=nil;
     _summary=nil;
     _draft=nil;
-    BOOL found=_sources.hasArc || _profile;
+    _scopeNote=nil;
+    BOOL arc=hasArcSource(_sources);
+    BOOL found=arc || _profile;
     NSString *title=_firstRun?@"Welcome to Browsy":@"Import browser data";
     NSString *hint=@"Check again for Arc and Chrome profiles";
     NSString *missing=@"No local Arc sidebar or Chrome bookmarks found.";
-    NSString *fallback=@"Choose an Arc sidebar backup, an Arc Markdown export or a Chrome bookmarks HTML file.";
+    NSString *fallback=@"Choose an Arc sidebar or Markdown export, or an HTML bookmarks file from Arc or Chrome.";
     if (_sources.options==BrowsyImportChromeBookmarks) {
         title=@"Import from Chrome";
         hint=@"Check again for Chrome profiles";
@@ -276,7 +335,7 @@ static dispatch_queue_t importQueue(void) {
         title=@"Import from Arc";
         hint=@"Check again for Arc";
         missing=@"No Arc sidebar found on this Mac.";
-        fallback=@"Choose an Arc sidebar backup or a Markdown export.";
+        fallback=@"Choose an Arc sidebar, a Markdown export or a bookmarks HTML file.";
     }
     NSImage *image=[NSImage imageWithSystemSymbolName:@"arrow.clockwise" accessibilityDescription:hint];
     NSButton *reload=[NSButton buttonWithImage:image target:self action:@selector(refreshSources:)];
@@ -289,8 +348,8 @@ static dispatch_queue_t importQueue(void) {
     _refresh=reload;
     NSString *subtitle=found?@"Bring your saved pages over from this Mac.":missing;
     NSMutableArray *items=[NSMutableArray arrayWithObjects:headerWithAction(title,subtitle,reload),separator(),nil];
-    if (_sources.hasArc) [items addObject:[self source:NO]];
-    if (_sources.hasArc && _profile) [items addObject:separator()];
+    if (arc) [items addObject:[self source:NO]];
+    if (arc && _profile) [items addObject:separator()];
     if (_profile) [items addObject:[self source:YES]];
     if (found) [items addObject:separator()];
     [items addObject:detail(found?@"Review before importing. Your original files stay untouched and pages stay closed until you open them.":fallback,width)];
@@ -299,12 +358,21 @@ static dispatch_queue_t importQueue(void) {
     [self render:items title:title initial:done];
 }
 
+- (void)chooseHTMLForProfile:(NSString *)profile {
+    // Keep the explicit profile stable across the modal panel and retries.
+    NSURL *file=BrowsyChooseImportFile(YES);
+    if (file) [self readFile:file chrome:YES profile:profile];
+}
+
+- (void)retryHTML:(NSButton *)sender {
+    if (_retryProfile && sender.window==self && !_draft) [self chooseHTMLForProfile:_retryProfile];
+}
+
 - (void)reviewSource:(NSButton *)sender {
-    if (sender.tag && [_sources needsExportForChromeProfile:_profile]) {
-        NSURL *file=BrowsyChooseImportFile(YES);
-        if (!file) return;
-        [self readFile:file chrome:YES profile:_profile];
-    } else [self readFile:nil chrome:sender.tag!=0 profile:sender.tag?_profile:nil];
+    if (sender.window!=self || !self.canChooseSource) return;
+    if (sender.tag && [_sources needsExportForChromeProfile:_profile])
+        [self chooseHTMLForProfile:_profile];
+    else [self readFile:nil chrome:sender.tag!=0 profile:sender.tag?_profile:nil];
 }
 
 - (void)chooseFile:(id)item {
@@ -325,9 +393,16 @@ static void disableChoices(NSView *view) {
 - (void)readFile:(NSURL *)file chrome:(BOOL)chrome profile:(NSString *)profile {
     if (_draft) return;
     _chrome=chrome;
-    BOOL include=!chrome && _bookmarks;
+    _retryProfile=file && chrome ? profile : nil;
+    NSString *backup=(chrome || file) ? nil : _backup;
+    BOOL include=!chrome && !file && !backup && _bookmarks;
     if (chrome && !file && !profile) return;
     BrowsyImportSources *sources=_sources;
+    _scopeNote=nil;
+    if (backup) _scopeNote=[backupTitle(backup) stringByAppendingString:@" · Sidebar only."];
+    else if (!chrome && !file && sources.arcBookmarksUnavailable)
+        _scopeNote=sources.arcBookmarksEncrypted?@"Sidebar only. Encrypted profile bookmarks stay in Arc.":
+            @"Sidebar only. Separate profile bookmarks are unavailable.";
     _draft=[BrowsyImportDraft new];
     _refresh=nil;
     if (!_draft) { [self problem:@"Saved pages are unavailable."];return; }
@@ -348,6 +423,7 @@ static void disableChoices(NSView *view) {
             if (!job) return;
             NSString *error=nil;
             NSDictionary *request=file ? [BrowsyImportSources previewRequestForExport:file chrome:chrome error:&error]
+                : backup ? [sources previewRequestForArcBackup:backup error:&error]
                 : [sources previewRequestForChromeProfile:profile includeArcBookmarks:include error:&error];
             if (request && file && profile) {
                 NSMutableDictionary *selected=[request mutableCopy];
@@ -377,13 +453,16 @@ static void disableChoices(NSView *view) {
     _draft=nil;
     _summary=nil;
     NSButton *back=[self button:@"Back" name:@"importBack" action:@selector(chooseSource:)];
-    [self render:@[header(@"No pages added",reason),separator(),row(@[[self fileButton],[self more],[NSView new],back])]
+    NSButton *retry=_retryProfile?[self button:@"Use HTML…" name:@"retryHTML" action:@selector(retryHTML:)]:[self fileButton];
+    if (_retryProfile) reason=[NSString stringWithFormat:@"%@ · %@",_retryProfile,reason];
+    [self render:@[header(@"No pages added",reason),separator(),row(@[retry,[self more],[NSView new],back])]
         title:@"No pages added" initial:back];
 }
 
 - (void)review {
     NSString *title=_chrome?@"Import from Chrome?":@"Import from Arc?";
     NSString *destination=[NSString stringWithFormat:@"Destination  ·  %@ in your sidebar",_summary[@"destination"]];
+    if (_scopeNote) destination=[destination stringByAppendingFormat:@"\n%@",_scopeNote];
     NSMutableArray *items=[NSMutableArray arrayWithObjects:header(title,destination),separator(),nil];
     NSString *totals=[NSString stringWithFormat:@"%@  ·  %@",
         amount(_summary[@"pages"],@"page"),amount(_summary[@"folders"],@"new folder")];
@@ -426,6 +505,7 @@ static void disableChoices(NSView *view) {
     if (error) { [self problem:error];return; }
     NSString *title=[amount(_summary[@"pages"],@"page") stringByAppendingString:@" added"];
     NSString *text=[NSString stringWithFormat:@"Saved in “%@”. Pages stay closed until you open them.",_summary[@"destination"]];
+    if (_scopeNote) text=[text stringByAppendingFormat:@"\n%@",_scopeNote];
     _folder=_summary[@"folder"];
     _summary=nil;
     NSButton *done=[self button:@"Show in Sidebar" name:@"importDone" action:@selector(showFolder:)];
@@ -557,7 +637,7 @@ void BrowsyOfferWelcome(id<BrowsyWindow> window) {
         BrowsyImportSources *sources=BrowsyImportSources.discover;
         dispatch_async(dispatch_get_main_queue(),^{
             if (requestID!=request) return;
-            if (!sources.hasArc && !sources.chromeProfiles.count) { stopWaiting();return; }
+            if (!hasArcSource(sources) && !sources.chromeProfiles.count) { stopWaiting();return; }
             offerWhenReady(sources,windowID,tabID,request,40);
         });
     });

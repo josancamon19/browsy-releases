@@ -8,10 +8,12 @@
 #include <unistd.h>
 
 static NSURL *fixture;
+static NSUInteger arcLookups;
 static NSURL *path(NSString *part) {
     return [fixture URLByAppendingPathComponent:part];
 }
 NSURL *BrowsyLocalSource(BOOL chrome) {
+    if (!chrome) arcLookups++;
     return path(chrome?@"Chrome":@"Arc/StorableSidebar.json");
 }
 
@@ -27,6 +29,92 @@ static NSDictionary *review(BrowsyImportSources *sources, NSString *profile, BOO
     NSDictionary *result=[sources previewRequestForChromeProfile:profile includeArcBookmarks:include error:&error];
     NSCAssert(result ? [result[@"preview"] isEqual:@YES] && !error : error.length>0,@"Missing preview or recovery");
     return result;
+}
+
+static NSDictionary *reviewBackup(BrowsyImportSources *sources, NSString *name) {
+    NSString *error=@"previous";
+    NSDictionary *result=[sources previewRequestForArcBackup:name error:&error];
+    NSCAssert(result ? !error && result.count==3 && [result[@"preview"] isEqual:@YES] &&
+        [result[@"op"] isEqual:@"import_arc_sidebar"] && [result[@"json"] length] :
+        error.length && ![error isEqual:@"previous"],@"Expected only a sidebar preview or a recovery message");
+    return result;
+}
+
+static NSString *arcPath(NSString *name) {
+    return [@"Arc" stringByAppendingPathComponent:name];
+}
+
+static void checkBackups(void) {
+    NSString *newest=@"StorableSidebar.2026-01-02-03-04-05-006.JSON";
+    NSString *older=@"StorableSidebar.2026-01-02-03-04-05-005.json";
+    NSString *leap=@"StorableSidebar.2024-02-29-23-59-59-999.json";
+    NSString *unreadable=@"StorableSidebar.2023-12-31-23-59-59-999.json";
+    put(arcPath(newest),@"newest");
+    put(arcPath(leap),@"leap");
+    put(arcPath(older),@"older");
+    put(arcPath(unreadable),@"unreadable");
+    NSCAssert(!chmod(path(arcPath(unreadable)).fileSystemRepresentation,0),@"Could not protect fixture");
+    put(@"Arc/User Data/Default/EncryptedBookmarks2",@"unrelated");
+    put(@"Arc/StorableSidebar.2026-01-02-03-04-05-007.json/entry",@"directory");
+    put(@"Arc/StorableSidebar.2025-02-29-03-04-05-007.json",@"not a leap year");
+    put(@"Arc/StorableSidebar.2026-01-02-24-04-05-007.json",@"invalid hour");
+    put(@"Arc/StorableSidebar.2026-01-02-03-04-05-07.json",@"short milliseconds");
+    put(@"Arc/StorableSidebar.2026-01-02-03-04-05-007.json.old",@"suffix");
+    put(@"Arc/StorableSidebar.2026-01-02-03-04-05-007.txt",@"extension");
+    put(@"Arc/StorableSidebar.2026-01-02-03-04-05-012.JsOn",@"noncanonical extension");
+    put(@"Arc/storablesidebar.2026-01-02-03-04-05-010.json",@"wrong prefix");
+    NSCAssert(!symlink(newest.fileSystemRepresentation,
+        path(@"Arc/StorableSidebar.2026-01-02-03-04-05-008.json").fileSystemRepresentation),@"Cannot link backup");
+    NSCAssert(!mkfifo(path(@"Arc/StorableSidebar.2026-01-02-03-04-05-009.json").fileSystemRepresentation,0600),@"Cannot make FIFO");
+    NSUInteger before=arcLookups;
+    BrowsyImportSources *chrome=[BrowsyImportSources discoverSources:BrowsyImportChromeBookmarks];
+    NSCAssert(before==arcLookups && !chrome.arcBackups.count && !reviewBackup(chrome,newest),@"Chrome discovery inspected Arc");
+
+    BrowsyImportSources *sources=BrowsyImportSources.discover;
+    NSArray *expected=@[newest,older,leap,unreadable];
+    NSCAssert(!sources.hasArc && !sources.arcBookmarksEncrypted && [sources.arcBackups isEqual:expected],
+        @"Expected only dated regular backups in descending order, got %@",sources.arcBackups);
+    NSDictionary *snapshot=reviewBackup(sources,newest);
+    NSCAssert([snapshot[@"json"] isEqual:@"newest"] && [reviewBackup(sources,older)[@"json"] isEqual:@"older"],
+        @"Wrong selected backup");
+    NSCAssert(!chmod(path(arcPath(unreadable)).fileSystemRepresentation,0600),@"Could not unlock fixture");
+    put(@"Arc/StorableSidebar.json",@"current");
+    NSString *added=@"StorableSidebar.2026-01-02-03-04-05-011.json";
+    put(arcPath(added),@"added");
+    NSCAssert(!review(sources,nil,NO) && !reviewBackup(sources,added) && !reviewBackup(sources,@"StorableSidebar.json") &&
+        !reviewBackup(sources,[@"../Arc/" stringByAppendingString:newest]) && !reviewBackup(sources,newest.lowercaseString),
+        @"Accepted a name outside the original catalog");
+    sources=[BrowsyImportSources discoverSources:BrowsyImportArcSidebar];
+    NSCAssert(sources.hasArc && [sources.arcBackups.firstObject isEqual:added] &&
+        [review(sources,nil,NO)[@"json"] isEqual:@"current"] && !sources.arcBookmarksEncrypted,@"Missing current or backup");
+
+    put(arcPath(newest),@"edited");
+    NSCAssert(!reviewBackup(sources,newest) && [snapshot[@"json"] isEqual:@"newest"],@"Replaced backup changed a review");
+    NSCAssert(!truncate(path(arcPath(older)).fileSystemRepresentation,2) && !reviewBackup(sources,older),@"Changed backup");
+    NSURL *removed=path(arcPath(leap));
+    NSCAssert(!unlink(removed.fileSystemRepresentation) && !reviewBackup(sources,leap),@"Vanished backup fell back to current");
+    NSCAssert(!symlink("StorableSidebar.json",removed.fileSystemRepresentation) && !reviewBackup(sources,leap),
+        @"Followed a replacement symlink");
+    NSCAssert(!truncate(path(arcPath(unreadable)).fileSystemRepresentation,16*1024*1024+1) &&
+        !reviewBackup(BrowsyImportSources.discover,unreadable),@"Oversized sidebar backup");
+
+    NSURL *arc=path(@"Arc");
+    NSCAssert(!rename(arc.fileSystemRepresentation,path(@"saved").fileSystemRepresentation) &&
+        !symlink("saved",arc.fileSystemRepresentation) && !reviewBackup(sources,added) &&
+        !BrowsyImportSources.discover.arcBackups.count,@"Followed a linked Arc directory");
+    NSCAssert(!unlink(arc.fileSystemRepresentation) && !mkdir(arc.fileSystemRepresentation,0700) &&
+        !rename(path([@"saved" stringByAppendingPathComponent:added]).fileSystemRepresentation,path(arcPath(added)).fileSystemRepresentation) &&
+        !reviewBackup(sources,added) && reviewBackup(BrowsyImportSources.discover,added),@"Replaced Arc directory");
+
+    // Do not present an arbitrary directory prefix as the newest backups.
+    put(@"Arc/StorableSidebar.json",@"still current");
+    for (int i=0;i<256;i++) {
+        NSString *name=[NSString stringWithFormat:@"Arc/StorableSidebar.2025-01-01-00-00-00-%03d.json",i];
+        NSCAssert(!link(path(arcPath(added)).fileSystemRepresentation,path(name).fileSystemRepresentation),@"Cannot populate catalog");
+    }
+    sources=BrowsyImportSources.discover;
+    NSCAssert(!sources.arcBackups.count && [review(sources,nil,NO)[@"json"] isEqual:@"still current"],
+        @"An excessive backup catalog was truncated or hid the current sidebar");
 }
 
 static void check(void) {
@@ -79,7 +167,8 @@ static void check(void) {
     put(@"Arc/User Data/Default/AccountBookmarks",@"other");
     put(@"Arc/User Data/Profile 2/Bookmarks",@"separate");
     sources=BrowsyImportSources.discover;
-    NSCAssert(sources.hasArc && sources.hasArcBookmarks && !sources.arcBookmarksUnavailable,@"Missed Arc");
+    NSCAssert(sources.hasArc && sources.hasArcBookmarks && !sources.arcBookmarksUnavailable &&
+        !sources.arcBookmarksEncrypted,@"Missed Arc");
     NSArray *stores=@[@[@"Default",@"local"],@[@"Default",@"other"],@[@"Profile 2",@"separate"]];
     NSCAssert([review(sources,nil,YES)[@"bookmarks"] isEqual:stores] &&
         !review(sources,nil,NO)[@"bookmarks"],@"Wrong Arc selection");
@@ -92,21 +181,46 @@ static void check(void) {
         NSCAssert(!chmod(blocked.fileSystemRepresentation,0),@"Could not close the test directory");
         BrowsyImportSources *limited=BrowsyImportSources.discover;
         NSCAssert(!chmod(blocked.fileSystemRepresentation,0700),@"Could not reopen the test directory");
-        NSCAssert(limited.arcBookmarksUnavailable && !review(limited,nil,YES) &&
+        NSCAssert(limited.arcBookmarksUnavailable && !limited.arcBookmarksEncrypted && !review(limited,nil,YES) &&
             [review(limited,nil,NO)[@"json"] isEqual:@"current"],@"Unreadable Arc profile was silently omitted");
     }
     put(@"Arc/User Data/Profile 2/EncryptedBookmarks2",@"not a source");
     NSCAssert(!review(sources,nil,YES),@"Arc accepted a partial profile after discovery");
     sources=BrowsyImportSources.discover;
-    NSCAssert(sources.arcBookmarksUnavailable && !sources.hasArcBookmarks && !review(sources,nil,YES) &&
+    NSCAssert(sources.arcBookmarksUnavailable && sources.arcBookmarksEncrypted && !sources.hasArcBookmarks && !review(sources,nil,YES) &&
         [review(sources,nil,NO)[@"json"] isEqual:@"current"],@"Encrypted Arc stores should leave the sidebar usable");
+    BrowsyImportSources *sidebar=[BrowsyImportSources discoverSources:BrowsyImportArcSidebar];
+    NSCAssert(sidebar.hasArc && !sidebar.hasArcBookmarks && !sidebar.arcBookmarksUnavailable &&
+        !sidebar.arcBookmarksEncrypted,@"Sidebar-only discovery looked at Arc bookmark profiles");
+    NSCAssert(!unlink(path(@"Arc/User Data/Profile 2/EncryptedBookmarks2").fileSystemRepresentation),@"Cannot remove marker");
+    put(@"Arc/User Data/Default/EncryptedAccountBookmarks2",@"protected account");
+    sources=BrowsyImportSources.discover;
+    NSString *recovery=nil;
+    NSCAssert(sources.arcBookmarksEncrypted && sources.arcBookmarksUnavailable && !sources.hasArcBookmarks &&
+        ![sources previewRequestForChromeProfile:nil includeArcBookmarks:YES error:&recovery] &&
+        [recovery containsString:@"HTML"] && !review(sources,nil,NO)[@"bookmarks"],@"Mixed encrypted account bookmarks");
 
+    NSUInteger before=arcLookups;
     put(@"Arc/backup.JSON",@"chosen");
     NSDictionary *backup=[BrowsyImportSources previewRequestForExport:path(@"Arc/backup.JSON") chrome:NO error:nil];
     NSCAssert([backup[@"json"] isEqual:@"chosen"] && !backup[@"bookmarks"],@"Read neighboring profiles");
+    for (NSString *name in @[@"Arc/export.html",@"Arc/export.HTM"]) {
+        put(name,@"chosen");
+        NSDictionary *html=[BrowsyImportSources previewRequestForExport:path(name) chrome:NO error:nil];
+        NSDictionary *expected=@{@"op":@"import_arc_bookmarks",@"html":@"chosen",@"preview":@YES};
+        NSCAssert([html isEqual:expected],@"Arc HTML must preview only the selected bookmarks");
+        NSCAssert([[BrowsyImportSources previewRequestForExport:path(name) chrome:YES error:nil][@"op"] isEqual:@"import_chrome"],
+            @"Chrome HTML changed");
+        NSCAssert(!truncate(path(name).fileSystemRepresentation,4*1024*1024+1) &&
+            ![BrowsyImportSources previewRequestForExport:path(name) chrome:NO error:nil],@"Oversized Arc HTML");
+    }
+    put(@"Arc/export.md",@"pins");
+    NSCAssert([[BrowsyImportSources previewRequestForExport:path(@"Arc/export.md") chrome:NO error:nil][@"markdown"] isEqual:@"pins"],
+        @"Arc Markdown changed");
     NSCAssert(![BrowsyImportSources previewRequestForExport:[NSURL URLWithString:@"https://example.invalid"]
         chrome:YES error:nil],@"Non-file export");
     NSCAssert(![BrowsyImportSources previewRequestForExport:second chrome:YES error:nil],@"Oversized HTML");
+    NSCAssert(before==arcLookups,@"An explicit export looked for a neighboring Arc profile");
 
     NSURL *root=fixture;
     NSURL *alias=path(@"alias");
@@ -123,8 +237,13 @@ int main(void) {
         fixture=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name] isDirectory:YES];
         if (mkdir(fixture.fileSystemRepresentation,0700)) return 2;
         fixture=fixtureRoot(fixture);
-        @try { check(); }
-        @finally { [NSFileManager.defaultManager removeItemAtURL:fixture error:nil]; }
-        puts("✓ Local and account bookmarks, encryption, changed files, symlinks, permissions and size limits");
+        NSURL *root=fixture;
+        @try {
+            check();
+            fixture=path(@"backup-only");
+            checkBackups();
+        }
+        @finally { [NSFileManager.defaultManager removeItemAtURL:root error:nil]; }
+        puts("✓ Sidebar backups, HTML, local and account bookmarks, encryption, changed files, links and size limits");
     }
 }

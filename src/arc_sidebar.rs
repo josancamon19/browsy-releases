@@ -6,6 +6,7 @@ use crate::library::{
 };
 use serde::Deserialize;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 const MAX_SIDEBAR_BYTES: usize = 16 * 1024 * 1024;
@@ -54,7 +55,12 @@ fn numbered_profile(label: &str) -> bool {
 }
 
 fn space_roots(info: &Value) -> Result<std::slice::ChunksExact<'_, Value>> {
-    pairs(info.get("newContainerIDs").unwrap_or(&info["containerIDs"]))
+    // An explicit empty dictionary can mean tabs were removed. Never merge
+    // older roots into a current dictionary or mask a malformed one.
+    match info.get("newContainerIDs") {
+        None | Some(Value::Null) => pairs(&info["containerIDs"]),
+        Some(current) => pairs(current),
+    }
 }
 
 // Keep generated group names available even if the user adds profile
@@ -74,18 +80,30 @@ fn is_group_name(label: &str) -> bool {
 // folders. Reserve literal names like "Work (2)" before numbering repeats.
 fn space_labels(containers: &[Value]) -> Result<impl Iterator<Item = String>> {
     let mut labels = Vec::new();
-    let mut originals = HashSet::new();
-    let mut collisions = Vec::new();
+    let mut reserved = HashSet::new();
     for pair in containers.chunks_exact(2) {
         for space in pairs(&pair[1]["spaces"])? {
             // Reject malformed pairs before allocating a label for each.
             let _ = space_roots(&space[1])?;
             let name = clean_name(space[1]["title"].as_str().unwrap_or_default())
                 .unwrap_or_else(|_| format!("Space {}", labels.len() + 1));
-            if is_group_name(&name) || !originals.insert(name.clone()) {
-                collisions.push(labels.len());
+            if is_group_name(&name) {
+                reserved.insert(name.clone());
             }
             labels.push(name);
+        }
+    }
+    Ok(unique_labels(labels, reserved))
+}
+
+fn unique_labels(
+    mut labels: Vec<String>,
+    mut originals: HashSet<String>,
+) -> std::vec::IntoIter<String> {
+    let mut collisions = Vec::new();
+    for (index, name) in labels.iter().enumerate() {
+        if !originals.insert(name.clone()) {
+            collisions.push(index);
         }
     }
     // Index counters by the visible prefix. Different long titles can share
@@ -114,7 +132,19 @@ fn space_labels(containers: &[Value]) -> Result<impl Iterator<Item = String>> {
             n += 1;
         }
     }
-    Ok(labels.into_iter())
+    labels.into_iter()
+}
+
+// A list of tabs needs no folder index. Even a single folder among those
+// tabs can borrow its name without looking ahead or allocating any labels.
+enum SiblingFolders<'a> {
+    First(&'a str),
+    Seen(HashSet<String>),
+    Remaining(std::vec::IntoIter<String>),
+}
+
+fn folder_title(item: &Value) -> &str {
+    text(&item["title"]).unwrap_or("Untitled folder")
 }
 
 struct Tree<'a> {
@@ -141,24 +171,66 @@ impl<'a> Tree<'a> {
         })
     }
 
-    fn append<'p>(
+    fn folder_label(
+        &self,
+        item: &'a Value,
+        siblings: &[Value],
+        folders: &mut Option<SiblingFolders<'a>>,
+    ) -> Result<Cow<'a, str>> {
+        let mut originals = match folders.take() {
+            None => {
+                let name = folder_title(item);
+                *folders = Some(SiblingFolders::First(name));
+                return Ok(Cow::Borrowed(name));
+            }
+            Some(SiblingFolders::First(first)) => HashSet::from([clean_name(first)?]),
+            Some(SiblingFolders::Seen(names)) => names,
+            Some(SiblingFolders::Remaining(mut names)) => {
+                let name = names.next().ok_or(INVALID)?;
+                *folders = Some(SiblingFolders::Remaining(names));
+                return Ok(Cow::Owned(name));
+            }
+        };
+        let name = folder_title(item);
+        let normalized = clean_name(name)?;
+        if originals.insert(normalized.clone()) {
+            *folders = Some(SiblingFolders::Seen(originals));
+            return Ok(Cow::Borrowed(name));
+        }
+        // Only the first collision needs a lookahead. Reserve literal names
+        // on both sides of it before numbering all remaining folders at once.
+        let mut labels = vec![normalized];
+        let mut pending = HashSet::new();
+        for key in siblings {
+            let id = key.as_str().ok_or(INVALID)?;
+            let node = *self.items.get(id).ok_or(INVALID)?;
+            let data = &node["data"];
+            if data.get("tab").is_none() && data.get("itemContainer").is_none() {
+                if self.seen.contains(id) || !pending.insert(id) {
+                    return Err(INVALID.into());
+                }
+                labels.push(clean_name(folder_title(node))?);
+            }
+        }
+        let mut names = unique_labels(labels, originals);
+        let name = names.next().ok_or(INVALID)?;
+        *folders = Some(SiblingFolders::Remaining(names));
+        Ok(Cow::Owned(name))
+    }
+
+    fn append(
         &mut self,
         id: &'a Value,
-        mut path: Vec<&'p str>,
+        prefix: &[&str],
         output: &mut ImportIndex<'_>,
         root: Id,
-    ) -> Result<()>
-    where
-        'a: 'p,
-    {
+    ) -> Result<()> {
         // Borrow the remaining siblings and restore their shared path on return.
         // A wide childrenIds list needs only one stack entry.
-        let mut stack = vec![(std::slice::from_ref(id), path.len())];
-        while let Some((pending, depth)) = stack.pop() {
+        let mut path: Vec<_> = prefix.iter().copied().map(Cow::Borrowed).collect();
+        let mut stack = vec![(std::slice::from_ref(id), path.len(), None)];
+        while let Some((pending, depth, mut folders)) = stack.pop() {
             let (key, siblings) = pending.split_first().ok_or(INVALID)?;
-            if !siblings.is_empty() {
-                stack.push((siblings, depth));
-            }
             path.truncate(depth);
             let id = key.as_str().ok_or(INVALID)?;
             let item = *self.items.get(id).ok_or(INVALID)?;
@@ -172,12 +244,15 @@ impl<'a> Tree<'a> {
                     .unwrap_or("");
                 output.link(
                     root,
-                    path.iter().copied(),
+                    path.iter().map(Cow::as_ref),
                     label,
                     tab["savedURL"].as_str().unwrap_or(""),
                 )?;
             } else if path.len() < MAX_DEPTH - 1 && data.get("itemContainer").is_none() {
-                path.push(text(&item["title"]).unwrap_or("Untitled folder"));
+                path.push(self.folder_label(item, siblings, &mut folders)?);
+            }
+            if !siblings.is_empty() {
+                stack.push((siblings, depth, folders));
             }
             let children = children(item)?;
             // Every child must refer to a distinct, unvisited item.
@@ -185,7 +260,7 @@ impl<'a> Tree<'a> {
                 return Err(INVALID.into());
             }
             if !children.is_empty() {
-                stack.push((children, path.len()));
+                stack.push((children, path.len(), None));
             }
         }
         Ok(())
@@ -200,7 +275,9 @@ pub fn merge(
     if source.len() > MAX_SIDEBAR_BYTES {
         return Err("This sidebar exceeds 16 MB. Try importing the Markdown export.".into());
     }
-    let snapshot: Snapshot = serde_json::from_str(source).map_err(|_| INVALID)?;
+    let snapshot: Snapshot =
+        serde_json::from_str(source.strip_prefix('\u{feff}').unwrap_or(source))
+            .map_err(|_| INVALID)?;
     let containers = snapshot.sidebar.containers;
     if containers.is_empty() || containers.len() % 2 != 0 {
         return Err(INVALID.into());
@@ -224,7 +301,7 @@ pub fn merge(
                 } else {
                     format!("Favorites {favorites}")
                 };
-                tree.append(&entry[1], vec![&label], &mut output, root)?;
+                tree.append(&entry[1], &[&label], &mut output, root)?;
             }
         }
         for space in pairs(&current["spaces"])? {
@@ -238,7 +315,7 @@ pub fn merge(
                 for entry in roots.clone() {
                     let kind = &entry[0];
                     if kind.get(key).is_some() || kind == key {
-                        tree.append(&entry[1], vec![&label, group], &mut output, root)?;
+                        tree.append(&entry[1], &[&label, group], &mut output, root)?;
                     }
                 }
             }
@@ -521,6 +598,81 @@ mod tests {
     }
 
     #[test]
+    fn nested_sibling_folders_keep_shared_pages_and_literal_names() {
+        let mut source = sample();
+        let items = source["sidebar"]["containers"][1]["items"]
+            .as_array_mut()
+            .unwrap();
+        let mut children = Vec::new();
+        let shared = "https://a.test/file?x=1&y=2";
+        for (i, title) in [
+            "Docs",
+            "Docs (4)",
+            " D\nocs ",
+            "Docs (2)",
+            "Docs",
+            "",
+            " \t ",
+            "Favorites",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let folder = format!("folder{i}");
+            let tab = format!("tab{i}");
+            children.push(json!(folder));
+            items.extend([
+                json!(folder),
+                json!({"id":folder,"data":{"list":{}},"title":title,"childrenIds":[tab]}),
+                json!(tab),
+                json!({"id":tab,"title":tab,"data":{"tab":{"savedURL":shared}}}),
+            ]);
+        }
+        children.insert(1, json!("gone"));
+        items[3]["childrenIds"] = json!(children);
+        let source = source.to_string();
+        let mut lib = Library::default();
+        let summary = merge(&mut lib, &source, &[]).unwrap();
+        assert_eq!((summary.pages, summary.skipped), (11, 1));
+        let parent = lib
+            .entries()
+            .iter()
+            .find(|item| item.name == "Docs")
+            .unwrap();
+        let siblings: Vec<_> = lib.children(parent.id).collect();
+        assert_eq!(
+            siblings.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            [
+                "Docs",
+                "Page",
+                "Docs (4)",
+                "Docs (3)",
+                "Docs (2)",
+                "Docs (5)",
+                "Untitled folder",
+                "Untitled folder (2)",
+                "Favorites"
+            ]
+        );
+        assert_eq!(
+            siblings[1].url.as_deref(),
+            Some("https://unreferenced.test/")
+        );
+        for (i, folder) in siblings
+            .iter()
+            .filter(|item| item.url.is_none())
+            .enumerate()
+        {
+            let page = lib.children(folder.id).next().unwrap();
+            assert_eq!(page.url.as_deref(), Some(shared));
+            assert_eq!(page.name, format!("tab{i}"));
+        }
+        let before = lib.clone();
+        assert!(merge(&mut lib, &source, &[]).is_err());
+        assert_eq!(lib, before);
+    }
+
+    #[test]
     fn impossible_child_counts_are_rejected_before_visiting_children() {
         let mut source = sample();
         let current = &mut source["sidebar"]["containers"][1];
@@ -531,7 +683,7 @@ mod tests {
         let mut library = Library::default();
         let mut output = ImportIndex::new(&mut library);
         let id = &current["topAppsContainerIDs"][1];
-        assert!(tree.append(id, vec![], &mut output, ROOT).is_err());
+        assert!(tree.append(id, &[], &mut output, ROOT).is_err());
         assert_eq!(output.summary.pages, 0);
     }
 
@@ -557,6 +709,48 @@ mod tests {
             merge(&mut imported, &source.to_string(), &[]).unwrap();
             assert_eq!(imported, expected, "Unstable order in {key}");
         }
+    }
+
+    #[test]
+    fn a_utf8_bom_does_not_change_the_sidebar() {
+        let mut expected = Library::default();
+        let mut actual = Library::default();
+        let source = sample().to_string();
+        let summary = merge(&mut expected, &source, &[]).unwrap();
+        let marked = format!("\u{feff}{source}");
+        assert_eq!(merge(&mut actual, &marked, &[]).unwrap(), summary);
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn only_missing_or_null_current_roots_allow_legacy_tabs() {
+        let mut source = sample();
+        let space = &mut source["sidebar"]["containers"][1]["spaces"][1];
+        space["containerIDs"] = json!(["pinned", "pins", "unpinned", "other"]);
+        for (current, pages) in [
+            (Value::Null, 3),
+            (json!([]), 1),
+            (json!([{"pinned":{}}, "pins"]), 2),
+        ] {
+            source["sidebar"]["containers"][1]["spaces"][1]["newContainerIDs"] = current;
+            let mut lib = Library::default();
+            let summary = merge(&mut lib, &source.to_string(), &[]).unwrap();
+            assert_eq!(summary.pages, pages);
+            assert_eq!(
+                lib.entries()
+                    .iter()
+                    .any(|item| item.url.as_deref() == Some("https://b.test/")),
+                pages == 3
+            );
+        }
+        // A malformed current dictionary or an invalid fallback is an error.
+        let space = &mut source["sidebar"]["containers"][1]["spaces"][1];
+        space["newContainerIDs"] = json!(["pinned"]);
+        assert!(merge(&mut Library::default(), &source.to_string(), &[]).is_err());
+        let space = &mut source["sidebar"]["containers"][1]["spaces"][1];
+        space["newContainerIDs"] = Value::Null;
+        space["containerIDs"] = json!(["pinned"]);
+        assert!(merge(&mut Library::default(), &source.to_string(), &[]).is_err());
     }
 
     #[test]
@@ -664,9 +858,21 @@ mod tests {
         cycle["sidebar"]["containers"][1]["items"][3]["childrenIds"] = json!(["list"]);
         let mut missing = sample();
         missing["sidebar"]["containers"][1]["items"][1]["childrenIds"] = json!(["missing"]);
+        let mut repeated = sample();
+        let items = repeated["sidebar"]["containers"][1]["items"]
+            .as_array_mut()
+            .unwrap();
+        items[1]["childrenIds"] = json!(["list", "second", "third", "third"]);
+        for id in ["second", "third"] {
+            items.extend([
+                json!(id),
+                json!({"id":id,"title":"Docs","data":{"list":{}}}),
+            ]);
+        }
         for bad in [
             cycle.to_string(),
             missing.to_string(),
+            repeated.to_string(),
             "{}".into(),
             "{".into(),
             " ".repeat(MAX_SIDEBAR_BYTES + 1),

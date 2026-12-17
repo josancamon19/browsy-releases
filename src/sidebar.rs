@@ -471,6 +471,10 @@ pub enum Command {
         markdown: String,
         preview: bool,
     },
+    ImportArcBookmarks {
+        html: String,
+        preview: bool,
+    },
     ImportArcSidebar {
         json: String,
         #[serde(default)]
@@ -555,6 +559,9 @@ impl Command {
             Self::ImportArc { markdown, preview } => {
                 Ok((crate::arc::merge(target, &markdown)?, preview))
             }
+            Self::ImportArcBookmarks { html, preview } => {
+                Ok((crate::chrome::merge_arc_bookmarks(target, &html)?, preview))
+            }
             Self::ImportChrome {
                 html,
                 profile,
@@ -604,6 +611,7 @@ impl ImportDraft {
             return Err("Start a new review.".into());
         };
         let before = tree.entries().len();
+        let arc_bookmarks = matches!(command, Command::ImportArcBookmarks { .. });
         let (summary, preview) = command.merge_import(&mut tree)?;
         if !preview {
             return Err("Review your selection before importing.".into());
@@ -611,24 +619,26 @@ impl ImportDraft {
         // Only return a few display names. The source files, including all
         // unrelated browser metadata, can be released before showing the UI.
         let mut result = json!(summary);
-        let examples: Vec<_> = tree.entries()[before..]
+        let pages = tree.entries()[before..]
             .iter()
-            .filter(|item| item.url.is_some())
-            .take(3)
-            .map(|item| item.name.as_str())
-            .collect();
+            .filter(|item| item.url.is_some());
+        let mut root = pages.clone().next().ok_or("No new pages to import.")?;
+        let examples: Vec<_> = pages.take(3).map(|item| item.name.as_str()).collect();
         result["examples"] = json!(examples);
-        // The first appended entry may be deep inside a previous import.
-        // Return its actual top-level folder, including the stable row ID.
-        let mut root = tree
-            .entries()
-            .get(before)
-            .ok_or("No new pages to import.")?;
+        // Follow a new page back to its destination, even on a repeat import.
+        // A standalone Arc bookmarks export reveals the group inside From Arc.
+        let mut child = root;
         while root.parent != crate::library::ROOT {
+            child = root;
             root = tree.get(root.parent)?;
         }
-        result["destination"] = json!(root.name);
-        result["folder"] = json!(root.id);
+        if arc_bookmarks {
+            result["destination"] = json!(format!("{} › {}", root.name, child.name));
+            result["folder"] = json!(child.id);
+        } else {
+            result["destination"] = json!(root.name);
+            result["folder"] = json!(root.id);
+        }
         *self = Self::Reviewed(revision, tree);
         Ok(result)
     }
@@ -808,6 +818,7 @@ impl Sidebar {
                 response = json!({"id":id});
             }
             import @ (Command::ImportArc { .. }
+            | Command::ImportArcBookmarks { .. }
             | Command::ImportChrome { .. }
             | Command::ImportChromeBookmarks { .. }
             | Command::ImportArcSidebar { .. }) => {
@@ -1162,6 +1173,64 @@ mod tests {
         assert!(sidebar.accept_import(&mut draft).is_err());
         assert_eq!(sidebar.library, saved);
         assert_eq!(Library::load(&path).unwrap(), saved);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn arc_bookmark_exports_review_and_reveal_only_the_bookmarks_group() {
+        let path =
+            std::env::temp_dir().join(format!("browsy-arc-html-{}.json", std::process::id()));
+        let mut sidebar = Sidebar::open(path.clone()).unwrap();
+        let before = sidebar.library.clone();
+        let import = |html: &str| {
+            serde_json::from_value(json!({"op":"import_arc_bookmarks","html":html,"preview":true}))
+                .unwrap()
+        };
+        let html = r#"<!DOCTYPE NETSCAPE-Bookmark-file-1>
+            <DL><p><DT><H3>Reading</H3><DL><p>
+            <DT><A HREF="https://DOCS.test">Guide</A>
+            <DT><A HREF="https://docs.test/">Duplicate</A>
+            <DT><A HREF="chrome://history/">Internal</A>
+            </DL><p></DL><p>"#;
+        for invalid in [
+            "# Arc Data Export\n- [Markdown](https://wrong.test)",
+            "<html>\n\n[Markdown](https://wrong.test)",
+            html.trim_end_matches("</DL><p>"),
+        ] {
+            let mut bad = sidebar.import_draft();
+            let error = bad.review(import(invalid)).unwrap_err();
+            assert!(error.contains("HTML") && !error.contains("Chrome"));
+            assert!(sidebar.accept_import(&mut bad).is_err());
+        }
+        let counts = sidebar.run(import(html)).unwrap();
+        assert_eq!(counts, json!({"pages":1,"folders":2,"skipped":2}));
+        let mut draft = sidebar.import_draft();
+        let review = draft.review(import(html)).unwrap();
+        assert_eq!(review["examples"], json!(["Guide"]));
+        assert_eq!(review["destination"], "From Arc › Bookmarks");
+        let id = review["folder"].as_u64().unwrap();
+        assert_eq!(sidebar.library, before);
+        assert!(!path.exists());
+        sidebar.accept_import(&mut draft).unwrap();
+        let mut sidebar = Sidebar::open(path.clone()).unwrap();
+        let saved = sidebar.library.clone();
+        let bookmarks = saved.get(id).unwrap();
+        assert_eq!(bookmarks.name, "Bookmarks");
+        assert_eq!(saved.get(bookmarks.parent).unwrap().name, "From Arc");
+        let reading = saved.children(id).next().unwrap();
+        assert_eq!(reading.name, "Reading");
+        assert_eq!(saved.children(reading.id).next().unwrap().name, "Guide");
+        assert!(sidebar.import_draft().review(import(html)).is_err());
+        let extra = html.replace("DOCS.test", "more.test");
+        let review = sidebar.import_draft().review(import(&extra)).unwrap();
+        assert_eq!(review["folder"], id);
+        assert_eq!(review["folders"], 0);
+        assert_eq!(review["pages"], 1);
+        assert_eq!(Library::load(&path).unwrap(), saved);
+        sidebar.run(Command::Reveal { id }).unwrap();
+        assert!(!sidebar.library.get(bookmarks.parent).unwrap().collapsed);
+        assert!(!sidebar.library.get(id).unwrap().collapsed);
+        assert!(sidebar.library.get(reading.id).unwrap().collapsed);
         std::fs::remove_file(path).unwrap();
     }
 

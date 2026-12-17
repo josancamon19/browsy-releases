@@ -10,7 +10,8 @@ static NSString *result, *sidebar, *originalTab;
 static NSURL *sources;
 static BrowsyWelcomePanel *panel;
 static enum { Choose, SidebarOnly, StoreAdded, CancelChrome, Reopen, Stale, SaveArc, SaveChrome, Collapsed, Done, Restored,
-    Refreshed, MarkdownPreview, InvalidHTML, HTMLPreview, AddedEncrypted, ProfileHTML, GenericHTML } step;
+    Refreshed, MarkdownPreview, InvalidHTML, HTMLPreview, AddedEncrypted, InvalidProfileHTML, ProfileHTML, GenericHTML,
+    ArcHTML, SaveArcHTML, RevealArcHTML, FinishArcHTML, BackupPreview, BackupRefresh } step;
 
 NSURL *BrowsyLocalSource(BOOL chrome) {
     return [sources URLByAppendingPathComponent:chrome?@"Chrome":@"Arc/StorableSidebar.json" isDirectory:chrome];
@@ -19,8 +20,10 @@ NSURL *BrowsySelectExport(NSOpenPanel *picker) {
     if (picker.allowsMultipleSelection || picker.canChooseDirectories || ![picker.prompt isEqual:@"Review"]) return nil;
     NSString *name=nil;
     if (step==MarkdownPreview && [picker.title isEqual:@"Import Arc tabs and folders"]) name=@"Arc.md";
+    if ((step==ArcHTML || step==SaveArcHTML) && [picker.title isEqual:@"Import Arc tabs and folders"])
+        name=@"Bookmarks.html";
     if ([picker.title isEqual:@"Import Chrome bookmarks"]) {
-        if (step==InvalidHTML) name=@"Empty.html";
+        if (step==InvalidHTML || step==InvalidProfileHTML) name=@"Empty.html";
         if (step==HTMLPreview || step==ProfileHTML || step==GenericHTML) name=@"Bookmarks.html";
     }
     return name?[sources.URLByDeletingLastPathComponent URLByAppendingPathComponent:name]:nil;
@@ -103,11 +106,24 @@ static NSString *nextCheck(void) {
         return @"Import replaced the current tab";
     if (step<=Stale && [NSFileManager.defaultManager fileExistsAtPath:sidebar])
         return @"A preview or cancellation wrote the sidebar";
-    if (step==Choose || step==Reopen || step==Restored) {
+    if (step==Choose || step==Reopen || step==Restored || (step==SaveArcHTML && !panel)) {
         panel=[[BrowsyWelcomePanel alloc] initWithSources:BrowsyImportSources.discover
             windowID:@(win.uniqueID.longLongValue) firstRun:NO];
         if (!panel || panel.visible || !button(@"importFile") || !button(@"importMore"))
             return @"Expected an invisible panel with manual import options";
+        if (step==SaveArcHTML) return chooseFile(NO)?nil:@"Missing Arc export action";
+    }
+    if (step==RevealArcHTML) {
+        if (!button(@"importDone") || button(@"importHistory") || !contains(@"From Arc › Bookmarks"))
+            return @"Missed the Arc bookmark destination after saving";
+        [button(@"importDone") performClick:nil];
+        step=FinishArcHTML;
+        return nil;
+    }
+    if (step==FinishArcHTML) {
+        BrowsyRail *rail=visibleRail(win);
+        if (!rail || !rowVisible(rail,@"Bookmarks") || !rowVisible(rail,@"Travel plans")) return nil;
+        return saved(@"export")?@"ARC HTML":@"HTML page missing after import";
     }
     if (step==Collapsed) {
         if (visibleRail(win)) return nil;
@@ -144,8 +160,16 @@ static NSString *nextCheck(void) {
         [picker selectItemWithTitle:@"Profile 11"];
         if (![picker sendAction:picker.action to:picker.target] || ![button(@"reviewChrome").title isEqual:@"Use HTML…"])
             return @"No export fallback for the new encrypted profile";
-        step=ProfileHTML;
+        step=InvalidProfileHTML;
         [button(@"reviewChrome") performClick:nil];
+        return nil;
+    }
+    if (step==InvalidProfileHTML) {
+        if (!button(@"retryHTML")) return nil;
+        if (button(@"importFile") || button(@"importConfirm") || !contains(@"Profile 11") || !contains(@"No pages added"))
+            return @"A failed encrypted export lost its profile or offered the generic file picker";
+        step=ProfileHTML;
+        [button(@"retryHTML") performClick:nil];
         return nil;
     }
     if (step==Refreshed) {
@@ -172,13 +196,39 @@ static NSString *nextCheck(void) {
         step=CancelChrome;
         return nil;
     }
+    if (step==BackupRefresh) {
+        if (!button(@"refreshSources")) return nil;
+        NSPopUpButton *picker=(id)button(@"arcSidebar");
+        if (picker.indexOfSelectedItem!=2 || button(@"includeArcBookmarks"))
+            return @"Back or refresh forgot the chosen backup";
+        [picker selectItemAtIndex:0];
+        if (![picker sendAction:picker.action to:picker.target] || !button(@"includeArcBookmarks"))
+            return @"Switching to the current sidebar lost the profile controls";
+        [button(@"includeArcBookmarks") performClick:nil];
+        step=SidebarOnly;
+        [button(@"reviewArc") performClick:nil];
+        return nil;
+    }
     if (step==Choose || step==Reopen) {
         if (!chooseProfile()) return @"Incorrect Chrome profiles or export option";
         NSButton *include=button(@"includeArcBookmarks");
         if (include.state!=NSControlStateValueOn || !button(@"reviewArc"))
             return @"Missing Arc sidebar or bookmarks";
-        if (step==Choose) [include performClick:nil];
-        else if (saved(@"brief") || saved(@"build")) return @"Canceled changes reached the live sidebar";
+        if (step==Choose) {
+            NSPopUpButton *picker=(id)button(@"arcSidebar");
+            if (!picker || picker.numberOfItems!=3 || picker.indexOfSelectedItem!=0 ||
+                ![picker.titleOfSelectedItem isEqual:@"Current sidebar"] ||
+                ![[picker itemAtIndex:1].title containsString:@"2026-02-01"] ||
+                ![[picker itemAtIndex:2].title containsString:@"2026-01-01"])
+                return @"Expected current first, then newest to oldest backups";
+            [picker selectItemAtIndex:2];
+            if (![picker sendAction:picker.action to:picker.target] || button(@"includeArcBookmarks") ||
+                !contains(@"Only this backup")) return @"The backup offered separate profile files";
+            step=BackupPreview;
+            [button(@"reviewArc") performClick:nil];
+            return nil;
+        }
+        if (saved(@"brief") || saved(@"build")) return @"Canceled changes reached the live sidebar";
         [button(@"reviewArc") performClick:nil];
         step++;
         return nil;
@@ -188,15 +238,36 @@ static NSString *nextCheck(void) {
     if (!button(@"importConfirm")) return button(@"importFile")?@"Unexpected preview error":nil;
     NSTextField *counts=(id)findView(panel.contentView,@"importCounts",NO);
     if (!button(@"importBack") || !button(@"importCancel") || !counts) return @"Incomplete review controls";
+    if (step==BackupPreview) {
+        if (counts.stringValue.integerValue!=1 || !contains(@"Older snapshot") || !contains(@"2026-01-01") ||
+            contains(@"Newer snapshot") || contains(@"Reading") || contains(@"Brief") || saved(@"brief"))
+            return @"Preview did not isolate the selected backup";
+        [button(@"importBack") performClick:nil];
+        if (!button(@"refreshSources")) return @"Missing backup refresh";
+        [button(@"refreshSources") performClick:nil];
+        step=BackupRefresh;
+        return nil;
+    }
+    if (step==ArcHTML || step==SaveArcHTML) {
+        if (counts.stringValue.integerValue!=1 || !contains(@"Travel plans") || !contains(@"From Arc › Bookmarks") ||
+            contains(@"From Chrome") || saved(@"export")) return @"Arc HTML preview used the wrong folder";
+        if (step==ArcHTML) {
+            [button(@"importCancel") performClick:nil];
+            return @"RESTORED";
+        }
+        [button(@"importConfirm") performClick:nil];
+        step=RevealArcHTML;
+        return nil;
+    }
     if (step==ProfileHTML || step==GenericHTML) {
         if (!contains(@"Travel plans") || !contains(@"From Chrome") || saved(@"export") ||
             (contains(@"From Chrome · Profile 11")!=(step==ProfileHTML)))
             return @"The profile-specific export and generic file picker shared a destination";
-        if (step==GenericHTML) {
-            [button(@"importCancel") performClick:nil];
-            return @"RESTORED";
-        }
         [button(@"importBack") performClick:nil];
+        if (step==GenericHTML) {
+            step=ArcHTML;
+            return chooseFile(NO)?nil:@"Missing a separate Arc HTML file action";
+        }
         step=GenericHTML;
         return chooseFile(YES)?nil:@"No file action after the profile-specific preview";
     }
@@ -292,6 +363,8 @@ void BrowsyRunNativeTests(int count,const char **args) {
     sidebar=[root stringByAppendingPathComponent:@"Sidebar.json"];
     if ([NSFileManager.defaultManager fileExistsAtPath:[root stringByAppendingPathComponent:@"welcome-restart"]])
         step=Restored;
+    if ([NSFileManager.defaultManager fileExistsAtPath:[root stringByAppendingPathComponent:@"welcome-arc-html"]])
+        step=SaveArcHTML;
     [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidFinishLaunchingNotification
         object:nil queue:nil usingBlock:^(NSNotification *note){ dispatch_async(dispatch_get_main_queue(),^{pollWelcome();}); }];
 }

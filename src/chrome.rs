@@ -1,4 +1,4 @@
-//! Read Chrome's local Bookmarks data or an exported Netscape HTML file.
+//! Read Chromium bookmark stores or Netscape HTML exports from Chrome or Arc.
 //! Neither path renders markup or loads icons and other URLs.
 use crate::library::{
     Id, ImportIndex, ImportSummary, Library, MAX_DEPTH, MAX_EXPORT_BYTES, ROOT, Result,
@@ -147,7 +147,7 @@ pub fn merge_bookmarks(
     Ok(output.summary)
 }
 
-const INVALID: &str = "Choose a complete bookmarks HTML file exported from Chrome.";
+const INVALID: &str = "Choose a complete bookmarks HTML file exported by your browser.";
 
 // Chrome escapes markup in bookmark and folder titles. A new tag before
 // the closing tag indicates a truncated or malformed entry.
@@ -165,6 +165,19 @@ fn title(tokens: &mut impl Iterator<Item = Token>, end: &[u8]) -> Result<String>
 }
 
 pub fn merge(library: &mut Library, html: &str, profile: Option<&str>) -> Result<ImportSummary> {
+    merge_html(library, html, &destination(profile)?, None)
+}
+
+pub(crate) fn merge_arc_bookmarks(library: &mut Library, html: &str) -> Result<ImportSummary> {
+    merge_html(library, html, "From Arc", Some("Bookmarks"))
+}
+
+fn merge_html(
+    library: &mut Library,
+    html: &str,
+    destination: &str,
+    prefix: Option<&str>,
+) -> Result<ImportSummary> {
     if html.len() > MAX_EXPORT_BYTES {
         return Err("Choose an export of up to 4 MB.".into());
     }
@@ -178,7 +191,7 @@ pub fn merge(library: &mut Library, html: &str, profile: Option<&str>) -> Result
         return Err(INVALID.into());
     }
     let mut imported = ImportIndex::new(library);
-    let (root, _) = imported.folder(ROOT, &destination(profile)?)?;
+    let (root, _) = imported.folder(ROOT, destination)?;
     let mut depth = 0;
     let mut folders = Vec::new();
     let mut pending = String::new();
@@ -220,7 +233,10 @@ pub fn merge(library: &mut Library, html: &str, profile: Option<&str>) -> Result
                     .get(b"href".as_slice())
                     .and_then(|value| std::str::from_utf8(value).ok())
                     .unwrap_or_default();
-                imported.link(root, folders.iter().map(String::as_str), &label, href)?;
+                // Count Arc's Bookmarks group against the same depth limit
+                // as folders from the export, including links at its root.
+                let path = prefix.into_iter().chain(folders.iter().map(String::as_str));
+                imported.link(root, path, &label, href)?;
                 entry = false;
             }
             _ => {}
@@ -230,7 +246,7 @@ pub fn merge(library: &mut Library, html: &str, profile: Option<&str>) -> Result
         return Err(INVALID.into());
     }
     if imported.summary.pages == 0 {
-        return Err("No new web links found. Choose a Chrome bookmarks export with links you haven’t already imported.".into());
+        return Err("No new web links found. Choose a bookmarks HTML file with links you haven’t already imported.".into());
     }
     Ok(imported.summary)
 }
@@ -429,6 +445,40 @@ mod tests {
     }
 
     #[test]
+    fn arc_html_reuses_local_bookmarks_without_touching_numbered_profiles() {
+        let mut library = Library::default();
+        let sidebar = r#"{"sidebar":{"containers":[{},{"items":[],"spaces":[]}]}}"#;
+        let local = json!({"roots":{"other":{"type":"folder","children":[
+            {"type":"url","name":"Original","url":"https://docs.test"}
+        ]}}})
+        .to_string();
+        crate::arc_sidebar::merge(
+            &mut library,
+            sidebar,
+            &[
+                ("Default".into(), local.clone()),
+                ("Profile 2".into(), local),
+            ],
+        )
+        .unwrap();
+        let html = export(
+            r#"<DT><H3>Other bookmarks</H3><DL>
+            <DT><A HREF="https://docs.test/">Copy</A>
+            <DT><A HREF="https://more.test">Extra</A></DL>"#,
+        );
+        let summary = merge_arc_bookmarks(&mut library, &html).unwrap();
+        assert_eq!((summary.pages, summary.folders, summary.skipped), (1, 0, 1));
+        let extra = library
+            .entries()
+            .iter()
+            .find(|i| i.name == "Extra")
+            .unwrap();
+        let other = library.get(extra.parent).unwrap();
+        assert_eq!(library.get(other.parent).unwrap().name, "Bookmarks");
+        assert_eq!(library.children(other.id).next().unwrap().name, "Original");
+    }
+
+    #[test]
     fn ignores_markup_unsafe_links_and_empty_folders() {
         let mut library = Library::default();
         let html = export(
@@ -469,6 +519,14 @@ mod tests {
         let rows = library.ordered();
         assert_eq!(rows[rows.len() - 2].1, MAX_DEPTH);
         assert_eq!(rows.last().unwrap().1, 1);
+        let summary = merge_arc_bookmarks(&mut library, &html).unwrap();
+        assert_eq!(summary.folders, MAX_DEPTH - 1);
+        assert_eq!(summary.pages, 2);
+        let rows = library.ordered();
+        assert_eq!(rows[rows.len() - 2].1, MAX_DEPTH);
+        let (outside, depth) = rows.last().unwrap();
+        assert_eq!(*depth, 2);
+        assert_eq!(library.get(outside.parent).unwrap().name, "Bookmarks");
     }
 
     #[test]
@@ -479,6 +537,7 @@ mod tests {
             export(&" ".repeat(MAX_EXPORT_BYTES)),
         ] {
             assert!(merge(&mut Library::default(), &html, None).is_err());
+            assert!(merge_arc_bookmarks(&mut Library::default(), &html).is_err());
         }
     }
 }

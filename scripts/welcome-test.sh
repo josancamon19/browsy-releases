@@ -63,6 +63,10 @@ writeFileSync(join(sources,'Arc/StorableSidebar.json'),JSON.stringify({sidebar:{
          'note',{id:'note',data:{tab:{savedTitle:'Notes',savedURL:'https://example.invalid/notes'}}}]
 }]}}));
 
+const snapshot=join(sources,'Arc/StorableSidebar.2026-12-01-10-30-55-018.json');
+const snapshotText=readFileSync(join(sources,'Arc/StorableSidebar.json'),'utf8').replace('Notes','Earlier notes');
+writeFileSync(snapshot,snapshotText);
+
 function launch(phase,...args) {
   const output=execFileSync(process.argv[2],args,{
     env:{...process.env,BROWSY_WELCOME_PHASE:phase},stdio:['ignore','pipe','inherit'],
@@ -96,11 +100,21 @@ renameSync(profile,join(home,'linked'));
 renameSync(join(sources,'Google'),join(home,'hidden-google'));
 launch('only-arc');
 renameSync(profile,join(home,'from-arc'));
-renameSync(join(sources,'Arc'),join(home,'hidden-arc'));
+const current=join(sources,'Arc/StorableSidebar.json');
+renameSync(current,join(home,'hidden-current'));
+launch('backup-only');
+assert.equal(readFileSync(snapshot,'utf8'),snapshotText);
+renameSync(profile,join(home,'from-backup'));
+renameSync(join(home,'hidden-current'),current);
 renameSync(join(home,'hidden-google'),join(sources,'Google'));
 const encrypted=join(sources,'Google/Chrome/Profile 2');
 mkdirSync(encrypted);
 writeFileSync(join(encrypted,'EncryptedBookmarks2'),'synthetic');
+writeFileSync(join(arc,'EncryptedAccountBookmarks2'),'synthetic');
+launch('protected-arc');
+assert.equal(readFileSync(join(arc,'EncryptedAccountBookmarks2'),'utf8'),'synthetic');
+renameSync(profile,join(home,'from-protected'));
+renameSync(join(sources,'Arc'),join(home,'hidden-arc'));
 launch('only-chrome');
 renameSync(profile,join(home,'from-chrome'));
 renameSync(join(sources,'Google'),join(home,'hidden-google'));

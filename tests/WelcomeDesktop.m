@@ -13,7 +13,8 @@ static char *realHome;
 static NSString *home, *sidebar, *incoming;
 static enum {
     Offer, Skipped, Restart, Reopened, ArcPreview, Returned, ChromePreview, Imported,
-    GuideOpened, IncomingLink, NoSources, OnlyArc, ArcGuide, OnlyChrome, Encrypted, ChromeGuide
+    GuideOpened, IncomingLink, NoSources, OnlyArc, ArcGuide, OnlyChrome, Encrypted, ChromeGuide,
+    BackupOnly, BackupReview, ProtectedArc, ProtectedReview
 } step;
 
 static void expect(BOOL ok,const char *reason) {
@@ -46,6 +47,8 @@ void BrowsyUseTestHome(void) {
     else if (matches("BROWSY_WELCOME_PHASE","only-arc")) step=OnlyArc;
     else if (matches("BROWSY_WELCOME_PHASE","only-chrome")) step=OnlyChrome;
     else if (matches("BROWSY_WELCOME_PHASE","empty")) step=NoSources;
+    else if (matches("BROWSY_WELCOME_PHASE","backup-only")) step=BackupOnly;
+    else if (matches("BROWSY_WELCOME_PHASE","protected-arc")) step=ProtectedArc;
     else if (matches("BROWSY_WELCOME_PHASE","incoming")) step=IncomingLink;
     else expect(matches("BROWSY_WELCOME_PHASE","skip"),"unexpected launch phase");
     n=snprintf(binary,sizeof binary,"%s/Welcome.app/Contents/MacOS/Browsy",temp);
@@ -79,6 +82,13 @@ static NSButton *button(NSView *view,NSString *name) {
         if (found) return found;
     }
     return nil;
+}
+
+static BOOL contains(NSView *view,NSString *value) {
+    if (view.hidden) return NO;
+    if ([view isKindOfClass:NSTextField.class] && [[(NSTextField *)view stringValue] containsString:value]) return YES;
+    for (NSView *child in view.subviews) if (contains(child,value)) return YES;
+    return NO;
 }
 
 static BOOL ready(NSWindow *panel,NSAppearanceName appearance) {
@@ -140,7 +150,8 @@ static void pollPanel(NSTimer *timer) {
     expect(windows.count<=1 && win.tabs.count<=(guide?2u:1u),"created an extra tab or window");
     // A bare executable on the hosted runner can restart without becoming
     // active. A user invoking a menu would already have selected the app.
-    if (!panel && (step==Restart || step==Offer || step==OnlyArc || step==OnlyChrome) && win.nativeHandle.visible &&
+    if (!panel && (step==Restart || step==Offer || step==OnlyArc || step==OnlyChrome ||
+        step==BackupOnly || step==ProtectedArc) && win.nativeHandle.visible &&
         (!NSApp.active || !win.nativeHandle.keyWindow)) {
         [NSApp activate];
         [win.nativeHandle makeKeyAndOrderFront:nil];
@@ -209,6 +220,41 @@ static void pollPanel(NSTimer *timer) {
             if (!ready(panel,NSAppearanceNameAqua)) return;
             snapshot(body,@"success.png");
             break;
+        case BackupOnly: case ProtectedArc: {
+            if (!button(body,@"reviewArc").enabled || !ready(panel,NSAppearanceNameAqua)) return;
+            NSPopUpButton *picker=(id)button(body,@"arcSidebar");
+            expect(picker && !button(body,@"includeArcBookmarks"),"offered unauthorized profile files");
+            if (step==BackupOnly) {
+                expect(!button(body,@"reviewChrome") && picker.numberOfItems==1 &&
+                    [picker.titleOfSelectedItem containsString:@"2026-12-01"],"wrong choice with only backups");
+                snapshot(body,@"backup-only.png");
+            } else {
+                expect([picker.titleOfSelectedItem isEqual:@"Current sidebar"] &&
+                    contains(body,@"Encrypted profile bookmarks stay in Arc"),"did not explain excluded profiles");
+                NSPopUpButton *chrome=(id)button(body,@"chromeProfile");
+                [chrome selectItemAtIndex:1];
+                expect([chrome sendAction:chrome.action to:chrome.target],"could not switch profiles");
+                body=panel.contentView;
+                expect([button(body,@"reviewChrome").title isEqual:@"Use HTML…"],"missing Chrome export");
+                snapshot(body,@"protected-arc.png");
+            }
+            control=button(body,@"reviewArc");
+            break;
+        }
+        case BackupReview: case ProtectedReview:
+            if (!button(body,@"importConfirm").enabled || !ready(panel,NSAppearanceNameDarkAqua)) return;
+            expect(!contains(body,@"Reading") && contains(body,@"Sidebar only."),"read a neighboring bookmark");
+            if (step==BackupReview) {
+                expect(contains(body,@"2026-12-01") && contains(body,@"Earlier notes"),"review lost its snapshot");
+                snapshot(body,@"backup-review.png");
+            } else {
+                expect(contains(body,@"Encrypted profile bookmarks stay in Arc") && !contains(body,@"Earlier notes"),
+                    "wrong current sidebar review");
+                snapshot(body,@"protected-review.png");
+            }
+            step=Skipped;
+            [button(body,@"importCancel") performClick:nil];
+            return;
         case OnlyArc:
             if (!button(body,@"reviewArc").enabled || !ready(panel,NSAppearanceNameAqua)) return;
             expect(!button(body,@"reviewChrome") && button(body,@"includeArcBookmarks"),"expected only Arc");
