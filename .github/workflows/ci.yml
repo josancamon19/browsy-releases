@@ -88,7 +88,8 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  install:
+  # tests/launch-services.mjs permits only the hosted check and links jobs.
+  check:
     name: Test the same disk image on a second Mac
     needs: verify
     if: github.event_name == 'workflow_dispatch'
