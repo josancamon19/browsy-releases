@@ -1,6 +1,6 @@
 # Comparing Browsy with Chrome, Safari and the Arc and Dia engines
 
-[Compare desktop memory and CPU](https://getbrowsy.web.app/performance.html) for the published download or [explore the Arc and Dia engine trials](https://getbrowsy.web.app/trials/engines/). For setup and limitations, see [180 TypeScript edits](#foreground-comparison-with-safari) and [four tabs on the desktop](#four-tabs-in-the-desktop-apps).
+[Compare desktop memory and CPU](https://getbrowsy.web.app/performance.html) for the published download or [explore the Arc and Dia engine trials](https://getbrowsy.web.app/trials/engines/). For setup and limitations, see [180 TypeScript edits](#foreground-comparison-with-safari), [four tabs on the desktop](#four-tabs-in-the-desktop-apps) and [a local code page](#first-content-on-a-local-code-page).
 
 The [M1 Max results](comparison-results.md) cover 160 trials of Browsy 0.1.10, two Chrome builds and ArcCore. [Explore those charts](https://getbrowsy.web.app/trials/) or [read the 0.1.2 measurements](history/0.1.2/comparison-results.md).
 
@@ -131,6 +131,83 @@ All browsers use the same staging pages, dimensions and ten-second navigation in
 - **CPU after startup** (`wholeCpuMs`) includes all four phases. It excludes initial browser startup and the first 20 seconds on the controller page.
 
 The runner rejects sample gaps above two seconds and checks the elapsed time of fixed phases. The project test uses the same round ordering and process-tree accounting as the four-tab test.
+
+## First content on a local code page
+
+Browsy 0.1.13 and Chrome 159.0.8154.108 loaded the [same 1,100 lines of code](https://github.com/josancamon19/browsy-releases/blob/bc890a1a714bcc2fa92705cf7756e8757c41bc57/tests/compare/navigation-page.mjs) from a server on each Mac. We ran six pairs per setup, alternating which browser ran first. Each browser started with a fresh profile. After 20 seconds on a control page at `127.0.0.1`, it loaded the code page twice on `localhost` and once on `127.0.0.1`. All three used distinct URLs, identical 135,516-byte responses and `Cache-Control: no-store`. The test checked the rendered page’s row count, height and text digest after the first paint.
+
+The tables show medians for each browser. CPU time and median memory cover one three-second window per visit, including work after the page loaded. Request start and first contentful paint are relative to navigation. A heading alone can trigger first contentful paint. The visits always ran in the same order, so the numbers cannot isolate the cost of switching origins.
+
+### Matched page sizes on an M1 Max
+
+We used the background helper and headless Chrome at 1,195 × 859 on macOS 15.7.3. We sampled memory every 250 ms. Other work continued on the Mac. We restarted the last pair after a load check stopped the run. All readings showed normal memory pressure, with no additional swap-outs.
+
+| Visit | Browser | Memory (MiB) | CPU time (ms) | Request start (ms) | First content (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| First | Browsy | 214.1 | 231.5 | 12.2 | 60 |
+| First | Chrome | 275.1 | 300.7 | 3.8 | 58 |
+| Repeat | Browsy | 223.4 | 129.6 | 6.6 | 40 |
+| Repeat | Chrome | 287.9 | 141.1 | 4.8 | 48 |
+| Return | Browsy | 215.9 | 199.3 | 9.5 | 60 |
+| Return | Chrome | 272.4 | 218.5 | 6.4 | 58 |
+
+Browsy used less memory on all 18 paired visits and less CPU time on 14. Adding the three measured CPU intervals per session gave medians of 558 ms for Browsy and 662 ms for Chrome. Chrome reached first content sooner in four of six first visits. The medians were 2 ms apart on that visit.
+
+### Released desktop apps on hosted Macs
+
+The [desktop comparison](https://github.com/josancamon19/browsy-releases/actions/runs/49975074976) used the verified disk image on six fresh virtual M1 Macs with macOS 15.8.3. Each browser ran in the foreground at its default window size. Browsy had a smaller page area at 735 × 596 versus Chrome’s 980 × 550. The sampler read whole-app counters every 400 ms. One reading exceeded the 120 ms limit, so we repeated the full sixth pair on a fresh Mac.
+
+| Visit | Browser | Memory (MiB) | CPU time (ms) | Request start (ms) | First content (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| First | Browsy | 227.1 | 832.1 | 62.1 | 532 |
+| First | Chrome | 334.7 | 1145.3 | 20.7 | 690 |
+| Repeat | Browsy | 235.8 | 216.3 | 7.8 | 102 |
+| Repeat | Chrome | 343.8 | 468.8 | 9.4 | 188 |
+| Return | Browsy | 227.1 | 345.3 | 11.8 | 138 |
+| Return | Chrome | 282.8 | 502.3 | 9.5 | 150 |
+
+Browsy used less memory on all 18 paired visits and less CPU time on 15. Its first request started later in all six pairs, with a median gap of 35 ms. The second browser tested displayed first content sooner in every first-visit pair. That order effect makes the first-paint difference inconclusive.
+
+<details>
+<summary>First visit in each pair</summary>
+
+Each cell gives Browsy first and Chrome second. The first app column records launch order.
+
+| Setup | Pair | First app | Memory (MiB) | CPU time (ms) | First content (ms) |
+| --- | ---: | --- | ---: | ---: | ---: |
+| M1 Max | 1 | Browsy | 216.1 / 270.9 | 232.3 / 241.2 | 60 / 224 |
+| M1 Max | 2 | Chrome | 212.7 / 274.8 | 224.7 / 314.0 | 68 / 56 |
+| M1 Max | 3 | Browsy | 213.7 / 275.8 | 237.4 / 287.8 | 76 / 60 |
+| M1 Max | 4 | Chrome | 214.0 / 273.1 | 246.9 / 315.0 | 60 / 52 |
+| M1 Max | 5 | Browsy | 223.6 / 276.6 | 188.7 / 313.6 | 56 / 60 |
+| M1 Max | 6 | Chrome | 214.2 / 275.4 | 230.8 / 281.6 | 60 / 44 |
+| Desktop | 1 | Browsy | 228.1 / 342.7 | 864.2 / 976.6 | 664 / 620 |
+| Desktop | 2 | Chrome | 230.0 / 363.9 | 992.9 / 2681.1 | 632 / 1248 |
+| Desktop | 3 | Browsy | 226.0 / 335.8 | 1465.4 / 1063.4 | 820 / 704 |
+| Desktop | 4 | Chrome | 223.1 / 333.5 | 800.1 / 1227.2 | 432 / 836 |
+| Desktop | 5 | Browsy | 227.8 / 332.1 | 317.9 / 867.4 | 164 / 128 |
+| Desktop | 6 | Chrome | 226.4 / 332.7 | 669.0 / 1747.1 | 320 / 676 |
+
+</details>
+
+### Checking the sidebar and memory settings
+
+In a [separate eight-pair experiment](https://github.com/josancamon19/browsy-releases/actions/runs/49976500898), temporary background builds measured sidebar refreshes with normal updates or paused them after setup. None of the recorded refreshes overlapped the wait for the first request. Normal updates occupied a median 2.6 ms before first paint on the first visit. Pausing them gave inconsistent results across launch orders. A [12-round comparison](https://github.com/josancamon19/browsy-releases/actions/runs/49970496665) restored the allocator cache and V8 memory reduction delay independently. Both changes increased the median time to first content on the first visit. Both experiments kept tracker blocking enabled.
+
+### Repeating the local comparison
+
+On an Apple silicon Mac with the [build tools](build.md), use a separate checkout of the [measurement code](https://github.com/josancamon19/browsy-releases/tree/ba13db58abb37a8e221f1c0137180fd513344a25). The test downloads and verifies Google’s signed stable build. Its version may have changed since the recordings. Both apps run in disposable background sessions.
+
+```sh
+git clone https://github.com/josancamon19/browsy-releases.git browsy-page-test
+cd browsy-page-test
+git switch --detach ba13db58abb37a8e221f1c0137180fd513344a25
+make build
+bash tests/compare/paint-local.sh
+node tests/compare/check-paint.mjs .build/comparisons/page.*/navigation.json
+```
+
+If you run it more than once, use the exact path to `navigation.json` in the output directory printed at the start of that run.
 
 ## Sustained TypeScript work
 
