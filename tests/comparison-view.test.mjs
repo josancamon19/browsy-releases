@@ -274,18 +274,18 @@ test('only the measured source and engine combination carries the release label'
   assert.equal(prepare(data).engines[0].name,'Browsy');
 });
 
-for(const [version,revision] of [
+for(const [version,revision,engine='159.1.101.63'] of [
   ['0.1.7','2132bb8e3505499689b01d58ee200dfb0fa72601'],
   ['0.1.8','a8f5d3ebcd7957b65b65315d1cff455a43ea2bfe'],
   ['0.1.9','90043522e8af5e38279b21f00fdff5fb73c643c2'],
   ['0.1.10','e56f316a5ea9bd10b2ed36389aa3da21b7521ae2'],
   ['0.1.10','59b6e94e8d4eab31b5e13aa538bd81730f2cda57'],
   ['0.1.11','5ace4224ceeae7deb4c382b5e71e88e09ffb057d'],
+  ['0.1.13','5502e04f53cd0a7152c7c2cc1f88fd161a780969','159.1.101.66'],
   ['0.1.10','2b50d4cb0935ee95724dc818cfedc85b82b34ca6'],
 ]){
   test('both viewers require the source and engine for Browsy '+version,async()=>{
     const data=fixture();
-    const engine='159.1.101.63';
     const release=comparisonRelease(revision,engine);
     assert.deepEqual(release,{revision,engine,version});
     assert.ok(Object.isFrozen(release));
@@ -300,6 +300,8 @@ for(const [version,revision] of [
     assert.ok((await hostedViewer(data))['index.html'].includes(expected));
     assert.ok((await viewer(data)).includes(expected));
     data.revision='312d6bdde0637852b6c837cbe751366e4bcc611e';
+    if(engine!=='159.1.101.63')assert.equal(prepare(data).engines[0].name,'Browsy');
+    data.browsers[0].version='159.1.101.63';
     assert.equal(prepare(data).engines[0].name,'Browsy 0.1.2');
   });
 }

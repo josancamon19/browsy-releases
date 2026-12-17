@@ -17,7 +17,9 @@ test('the Arc and Dia engine table reproduces all 32 separate TypeScript trials'
   assert.equal(copy.DIA_APP,'1.62.0');
   assert.equal(copy.ENGINES_CHROME,'159.0.8154.108');
   assert.equal(copy.ENGINES_ARCCORE,'159.0.8154.59');
-  assert.match(copy.ENGINES_SUMMARY,/^Across eight rounds, Browsy 0\.1\.11 used /);
+  assert.equal(copy.ENGINES_CHIP,'Apple M1 (Virtual)');
+  assert.equal(copy.ENGINES_MAC,'15.8.3');
+  assert.equal(copy.ENGINES_SUMMARY,'Across eight rounds, Browsy 0.1.13 used 7% less memory than Arc’s engine and 7% less than Dia’s engine.');
   const labels=['Browsy','Chrome 159','Arc engine','Dia engine'];
   const medians=frameworks.browsers.map(({name},i)=>{
     const trials=test.measurements.TypeScript.filter(row=>row[0]===name);
@@ -35,12 +37,15 @@ test('the Arc and Dia engine table reproduces all 32 separate TypeScript trials'
 
 test('engine results keep their original release and Chrome patch',async()=>{
   const earlier=JSON.parse(await readFile('docs/comparison-0110-engines.json','utf8'));
-  for(const [report,version,chrome] of [[earlier,'0.1.10','159.0.8154.59'],[frameworks,'0.1.11','159.0.8154.108']]){
+  const previous=JSON.parse(await readFile('docs/comparison-0111-engines.json','utf8'));
+  for(const [report,version,chrome] of [
+    [earlier,'0.1.10','159.0.8154.59'],[previous,'0.1.11','159.0.8154.108'],[frameworks,'0.1.13','159.0.8154.108']
+  ]){
     const {engines}=prepare(report,{requireOrder:true});
     assert.equal(engines[0].name,'Browsy '+version);
     assert.equal(engines[1].version,chrome);
   }
-  assert.throws(()=>engineCopy(earlier),/source for the engine comparison/);
+  for(const report of [earlier,previous])assert.throws(()=>engineCopy(report),/source for the engine comparison/);
   const mixed=structuredClone(frameworks);
   mixed.browsers[1].version=earlier.browsers[1].version;
   assert.throws(()=>engineCopy(mixed),/Chrome build for the engine comparison/);
@@ -53,6 +58,8 @@ test('the engine comparison rejects incomplete, reordered or substituted builds'
     assert.throws(()=>engineCopy(d),pattern);
   };
   invalid(d=>d.revision='a'.repeat(40),/source for the engine comparison/);
+  invalid(d=>d.chip='Apple M1 Max',/host for the engine comparison/);
+  invalid(d=>d.macOS='15.7.3',/macOS for the engine comparison/);
   invalid(d=>d.engineSources.diaCDHash=d.engineSources.arcCDHash,/framework sources/);
   invalid((d,rows)=>rows.pop(),/Missing trials/);
   invalid((d,rows)=>[rows[1],rows[2]]=[rows[2],rows[1]],/balanced/);

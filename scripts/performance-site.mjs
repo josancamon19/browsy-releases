@@ -223,8 +223,8 @@ export function siteRepeatCopy(report) {
 export function engineCopy(report) {
   const {revision,engines,chip,macOS,rounds,jobs,engineSources}=prepare(report,{requireOrder:true});
   assert.equal(revision,engineStudy.revision,'Unexpected source for the engine comparison');
-  assert.equal(chip,'Apple M1 Max');
-  assert.equal(macOS,'15.7.3');
+  assert.equal(chip,'Apple M1 (Virtual)','Unexpected host for the engine comparison');
+  assert.equal(macOS,'15.8.3','Unexpected macOS for the engine comparison');
   assert.ok(engineSources && jobs.length===1 && jobs[0].mode==='compiler');
   assert.equal(rounds,8);
   assert.deepEqual(engines.map(e=>e.version),['Engine '+engineStudy.engine,
@@ -242,6 +242,7 @@ export function engineCopy(report) {
     memoryAgainst(arc,'Arc’s engine')+' and '+memoryAgainst(dia,'Dia’s engine',true);
   const labels=['Browsy','Chrome 159','Arc engine','Dia engine'];
   return {
+    ENGINES_CHIP:chip,ENGINES_MAC:macOS,
     ENGINES_SUMMARY:lead+summary+'.',
     ENGINES_ROWS:labels.map((label,i)=>'<tr><th scope="row">'+label+'</th><td>'+
       mib(memory[i].median)+'</td><td>'+sec(cpu[i].median)+'</td><td>'+

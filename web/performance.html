@@ -98,12 +98,12 @@
     </section>
     <section id="engines">
       <h2>Arc and Dia engines</h2>
-      <p>On the same M1 Max, we repeated the 180 TypeScript edits with the rendering engines from Arc @@ARC_APP@@ and Dia @@DIA_APP@@. @@ENGINES_SUMMARY@@</p>
+      <p>On a GitHub-hosted Mac, we ran the same 180 TypeScript edits with the rendering engines from Arc @@ARC_APP@@ and Dia @@DIA_APP@@. @@ENGINES_SUMMARY@@</p>
       <p class="note">We tested signed out. <a href="https://resources.arc.net/hc/en-us/articles/44413577819159-Arc-Sunset-Frequently-Asked-Questions">Arc and Dia use accounts during setup</a>. These results exclude the Arc and Dia interfaces and account services. They can’t tell you how much memory either full app uses.</p>
       <details>
         <summary>Compare all four results</summary>
         <table>
-          <caption>Median of eight runs on an M1 Max, @@ENGINES_DATE@@ (UTC)</caption>
+          <caption>Median of eight runs · @@ENGINES_CHIP@@ · macOS @@ENGINES_MAC@@ · @@ENGINES_DATE@@ (UTC)</caption>
           <thead><tr><th scope="col">Test</th><th scope="col">Memory</th><th scope="col">CPU time</th><th scope="col">Elapsed</th></tr></thead>
           <tbody>@@ENGINES_ROWS@@</tbody>
         </table>
@@ -168,7 +168,7 @@
     </section>
     <section class="method">
       <h2>How we ran 160 trials on the M1 Max</h2>
-      <p>On @@MEASURED_DATE@@ (UTC), we ran one browser at a time on macOS 15.7.3. We tested TypeScript, the coding sites and Speedometer in fresh profiles with hardware acceleration enabled. We set the offscreen viewport to 1,195 × 859, rotated the browser order and compared the medians of four runs. The separate 32 trials with the Arc and Dia engines used eight runs per browser.</p>
+      <p>On @@MEASURED_DATE@@ (UTC), we ran one browser at a time on macOS 15.7.3. We tested TypeScript, the coding sites and Speedometer in fresh profiles with hardware acceleration enabled. We set the offscreen viewport to 1,195 × 859, rotated the browser order and compared the medians of four runs.</p>
       <p>We also tested four tabs with new and restarted profiles. During the <a class="restart-data" href="@@RESTART_URL@@">two-minute pause</a> after a restart, median memory was @@RESTART_BROWSER@@ for Browsy and @@RESTART_CHROME@@ for @@SITE_CHROME@@.</p>
       <p>After four warm-up edits, the TypeScript worker converted 36 variants of a 260-function file to JavaScript five times each. It generated source maps and checked the output of every edit. The test excludes project-wide type checking, loading and warm-up.</p>
       <p>Memory is the median physical footprint of the browser and its child processes during the work. CPU time includes user and kernel time. Your results will vary with the hardware, pages and other apps running.</p>

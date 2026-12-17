@@ -11,7 +11,7 @@ import {median,order} from '../tests/compare/results.mjs';
 // A comparison identifies the source that ran it. The current website
 // can point at a newer release without changing those labels.
 const measuredTag=Object.freeze({version:'0.1.10',revision:'e56f316a5ea9bd10b2ed36389aa3da21b7521ae2',engine:'159.1.101.63'});
-export const engineStudy=Object.freeze({version:'0.1.11',revision:'5ace4224ceeae7deb4c382b5e71e88e09ffb057d',engine:'159.1.101.63'});
+export const engineStudy=Object.freeze({version:'0.1.13',revision:'5502e04f53cd0a7152c7c2cc1f88fd161a780969',engine:'159.1.101.66'});
 export const siteStudy=Object.freeze({version:'0.1.10',revision:'2b50d4cb0935ee95724dc818cfedc85b82b34ca6',engine:'159.1.101.63'});
 const releases=[
   {version:'0.1.2',revision:'312d6bdde0637852b6c837cbe751366e4bcc611e',engine:'159.1.101.63'},
@@ -21,6 +21,7 @@ const releases=[
   {version:'0.1.9',revision:'90043522e8af5e38279b21f00fdff5fb73c643c2',engine:'159.1.101.63'},
   measuredTag,
   {version:'0.1.10',revision:'59b6e94e8d4eab31b5e13aa538bd81730f2cda57',engine:'159.1.101.63'},
+  {version:'0.1.11',revision:'5ace4224ceeae7deb4c382b5e71e88e09ffb057d',engine:'159.1.101.63'},
   engineStudy,
   siteStudy,
 ].map(Object.freeze);
@@ -91,12 +92,19 @@ function unit(key) {
   return {score:'points',idleCorePct:'%',bytes:'bytes',requests:'requests'}[key];
 }
 
+// Preserve the hardware label supplied by the hosted Apple silicon runner.
+// A virtual machine is a separate configuration from a physical M1 Mac.
+export function checkChip(chip) {
+  if(chip==='Apple M1 (Virtual)')return;
+  assert.match(chip,/^Apple [AM]\d{1,2}(?: Pro| Max| Ultra)?$/,'Unexpected chip name');
+}
+
 export function prepare(report,{requireOrder=false}={}) {
   const {revision,chip,macOS,browsers,rounds,tests,engineSources:sources}=report;
   assert.ok(!Object.hasOwn(report,'siteOrder'),'siteOrder belongs on the sites workload');
   const version=/^\d{1,8}(?:\.\d{1,8}){1,4}$/;
   assert.match(revision,/^[a-f0-9]{40}$/);
-  assert.match(chip,/^Apple [AM]\d{1,2}(?: Pro| Max| Ultra)?$/);
+  checkChip(chip);
   assert.match(macOS,version);
   assert.ok(Number.isSafeInteger(rounds) && rounds>0 && tests.length,'Missing results');
   const ids=browsers.map(b=>b.name);

@@ -76,6 +76,19 @@ function folder(mode,{warm=false,small=false,dual=false,rotating=false,rounds=sm
   return mode==='tabs'?{config,trials,medians:medians['Four tabs'],svg:timeline(trials)}:{config,trials,medians};
 }
 
+test('the hosted Mac keeps its exact virtual chip label in the report and viewer',async()=>{
+  const run=folder('compiler',{small:true});
+  run.config.chip='Apple M1 (Virtual)';
+  const {data}=await collect([run],subset);
+  assert.equal(data.chip,run.config.chip);
+  assert.equal(prepare(data).chip,run.config.chip);
+  for(const invalid of ['Apple M1 (Virtual) extra','Apple M1 (guest)','Apple M1 (Virtual)'+privateField]) {
+    run.config.chip=invalid;
+    await assert.rejects(collect([run],subset),/Unexpected chip name/);
+    assert.throws(()=>prepare({...data,chip:invalid}),/Unexpected chip name/);
+  }
+});
+
 test('full report checks six workloads and publishes only the long restarted graph',async()=>{
   const warm=folder('tabs',{warm:true});
   const runs=[folder('tabs'),warm,folder('project'),folder('compiler'),folder('speedometer'),folder('sites')];

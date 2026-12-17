@@ -66,7 +66,8 @@ test('the landing page has a single direct download and shows the actual release
     assert.ok(performance.includes(repository+'/blob/main/docs/comparison-engines.json'));
     assert.match(performance,/Arc and Dia engines/);
     assert.ok(performance.includes('We used Chrome 159.0.8154.108. The Arc and Dia engines both reported Chromium 159.0.8154.59.'));
-    assert.match(performance,/Across eight rounds, Browsy 0\.1\.11 used/);
+    assert.match(performance,/Across eight rounds, Browsy 0\.1\.13 used/);
+    assert.ok(performance.includes('Median of eight runs · Apple M1 (Virtual) · macOS 15.8.3 · December 17, 2026 (UTC)'));
     assert.match(performance,/GitHub source<\/a><\/th><td>367\.4/);
     assert.match(performance,/680 × 500 work area/);
     assert.match(performance,/all 456 actions/);
@@ -96,7 +97,7 @@ test('the landing page has a single direct download and shows the actual release
     assert.match(performance,/median of the six percentage differences/);
     assert.match(performance,/href="\/benchmark\/"/);
     assert.match(performance,/How we ran 160 trials on the M1 Max/);
-    assert.match(performance,/The separate 32 trials with the Arc and Dia engines used eight runs per browser\./);
+    assert.match(performance,/On a GitHub-hosted Mac, we ran the same 180 TypeScript edits/);
     assert.match(performance,/href="\/trials\/">Explore all 160 trials/);
     assert.match(performance,/22% less memory than Chrome 159/);
     assert.match(performance,/Browsy 0\.1\.10 used 8% less memory than ArcCore and 13% less than Chrome 159/);

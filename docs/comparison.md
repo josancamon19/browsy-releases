@@ -99,22 +99,20 @@ Omit `BROWSY_COMPARE_CHROME` to use installed Chrome, or pass an absolute path t
 
 Use the path printed after `Output in` with the [offline report tools](#recheck-the-results-offline) and `--subset`. Keep these 32 trials separate from the 160-trial report, which includes two Chrome builds.
 
-[Explore the 32 engine trials](https://getbrowsy.web.app/trials/engines/) or [download the measurements](comparison-engines.json). We built Browsy from [the 0.1.11 source](https://github.com/josancamon19/browsy-releases/tree/v0.1.11) and ran one test at a time on an M1 Max with macOS 15.7.3. Each trial used a fresh profile, a 1,195 × 859 offscreen viewport and the same TypeScript 5.9.3 worker. The table shows medians of eight trials. Percentages here compare those medians.
+[Explore the 32 engine trials](https://getbrowsy.web.app/trials/engines/) or [download the measurements](comparison-engines.json). On December 17, 2026, we [ran eight rounds](https://github.com/josancamon19/browsy-releases/actions/runs/49952192519) on a GitHub-hosted virtual Apple M1 with macOS 15.8.3. We built Browsy from [the 0.1.13 source](https://github.com/josancamon19/browsy-releases/tree/v0.1.13). Each trial used a fresh profile, a 1,195 × 859 offscreen viewport and the same TypeScript 5.9.3 worker. Each browser ran twice in every position. The table shows medians of eight trials per browser.
 
 | Test | Memory | CPU time | Elapsed |
 | --- | ---: | ---: | ---: |
-| Browsy 0.1.11 | 389.1 MiB | 6.86 s | 4.14 s |
-| Chrome 159 | 446.2 MiB | 6.87 s | 4.06 s |
-| Arc engine | 419.1 MiB | 6.84 s | 4.09 s |
-| Dia engine | 417.0 MiB | 6.84 s | 4.10 s |
+| Browsy 0.1.13 | 374.3 MiB | 7.57 s | 5.56 s |
+| Chrome 159 | 432.2 MiB | 7.85 s | 5.36 s |
+| Arc engine | 402.0 MiB | 7.88 s | 5.43 s |
+| Dia engine | 403.7 MiB | 8.37 s | 5.75 s |
 
-Browsy used the least memory in every round. Its median was 57 MiB lower than Chrome’s, 30 MiB lower than the Arc engine’s and 28 MiB lower than the Dia engine’s. That works out to 13%, 7% and 7% less memory, respectively. These measurements exclude the Arc and Dia desktop interfaces, accounts and sync.
+Browsy used the least memory in all eight rounds. Its median was 13% below Chrome’s, 7% below the Arc engine’s and 7% below the Dia engine’s. The Arc and Dia measurements exclude both desktop interfaces, accounts and sync.
 
-Chrome finished first by median time, 76 ms ahead of Browsy. The Arc and Dia engines finished 43 ms and 38 ms sooner than Browsy. All four median CPU times fell within 0.5% of one another. Browsy used less CPU time than Chrome in four rounds, less than the Arc engine in four and less than the Dia engine in three. The results show a consistent memory saving and no consistent CPU advantage.
+Median CPU time was 4% lower than Chrome’s, 4% lower than the Arc engine’s and 10% lower than the Dia engine’s. Browsy used less CPU time in five, five and four rounds respectively. Elapsed time varied too. By median elapsed time, Chrome finished 203 ms sooner than Browsy and the Arc engine finished 128 ms sooner. Browsy finished 188 ms ahead of the Dia engine.
 
-The Mac was on AC power with other apps running. We ran each trial in the background with normal memory pressure throughout. The system’s swap-out count stayed unchanged. The Chrome, Arc and Dia signatures matched at both ends of the run.
-
-We checked 579 process samples against the published results. Chrome used version 159.0.8154.108. The Arc and Dia frameworks both reported Chromium 159.0.8154.59. The [previous 0.1.10 measurements](comparison-0110-engines.json) used [an earlier revision](https://github.com/josancamon19/browsy-releases/tree/59b6e94e8d4eab31b5e13aa538bd81730f2cda57) with Chrome 159.0.8154.59.
+Chrome used version 159.0.8154.108. The signed frameworks from Arc 1.177.0 and Dia 1.62.0 both reported Chromium 159.0.8154.59. The [0.1.11](comparison-0111-engines.json) and [0.1.10](comparison-0110-engines.json) studies ran separately on an M1 Max. Hardware and software differ across studies, so compare the browsers within each study.
 
 ### Foreground comparison with Safari
 

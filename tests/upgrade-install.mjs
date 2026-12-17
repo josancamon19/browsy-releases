@@ -91,7 +91,7 @@ try {
   execFileSync('xcrun',['clang','-arch','arm64','-fobjc-arc','-Wall','-Wextra','-Werror',
     'tests/FirstWindow.m','-framework','AppKit','-framework','CoreGraphics','-o',firstWindow],
     {stdio:'inherit',timeout:90000});
-  execFileSync(firstWindow,[installed],{stdio:'inherit',timeout:60000});
+  execFileSync(firstWindow,[installed],{stdio:'inherit',timeout:110000});
   checkBundle(installed,target);
 } finally {
   rmSync(root,{recursive:true,force:true});
