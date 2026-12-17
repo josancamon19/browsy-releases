@@ -67,19 +67,9 @@ function arm(origin,handle) {
     video.muted=true;
     video.playsInline=true;
     document.body.append(video);
-    let stats='',candidatesMasked=0;
-    const sampleStats=async()=>{
-      if(!sender || !receiver || expired)return;
-      const readings=await Promise.all([sender.getStats(),receiver.getStats()]);
-      if(!sender || !receiver || expired)return;
-      const out=[...readings[0].values()].find(r=>r.type==='outbound-rtp');
-      const inbound=[...readings[1].values()].find(r=>r.type==='inbound-rtp');
-      stats=' host sets masked '+candidatesMasked+', peers '+sender.connectionState+'/'+receiver.connectionState+
-        ', sent '+(out?.framesEncoded??0)+', decoded '+(inbound?.framesDecoded??0);
-    };
-    const pulse=setInterval(()=>sampleStats().catch(()=>{}),500);
+    const connections=()=>[sender,receiver].map(p=>p?
+      p.connectionState+'/'+p.iceConnectionState:'none').join(', ');
     const stop=async()=>{
-      clearInterval(pulse);
       video.srcObject=null;
       video.remove();
       cancelGathering?.();
@@ -95,8 +85,9 @@ function arm(origin,handle) {
     };
     window.cancelShare=()=>{expired=true;clearTimeout(timer);return stop();};
     const timer=setTimeout(()=>{
+      const peers=connections();
       window.cancelShare();
-      window.shareResult='Timeout during '+stage+' ('+frames+' frames received in this phase)'+stats;
+      window.shareResult='Timeout during '+stage+' ('+frames+' frames, peers '+peers+')';
     },15000);
     try {
       if(!event.isTrusted || !navigator.userActivation.isActive || !isSecureContext ||
@@ -173,12 +164,16 @@ function arm(origin,handle) {
         const description=from.localDescription;
         const candidates=description.sdp.match(/^a=candidate:.*$/gm);
         if(!candidates?.every(line=>/\btyp host\b/.test(line)) || !matches())throw Error();
-        if(candidates.some(line=>/\.local\b/.test(line)))candidatesMasked++;
+        // The hosted VM cannot reliably resolve its own masked .local
+        // names. Both peers are in this page. Keep only their own UDP
+        // host ports and route the test over IPv4 loopback.
+        const sdp=description.sdp.split('\r\n').flatMap(line=>{
+          if(!line.startsWith('a=candidate:'))return [line];
+          const udp=line.match(/^(a=candidate:\S+ \d+ udp \d+ )\S+( \d+ typ host\b.*)$/i);
+          return udp?[udp[1]+'127.0.0.1'+udp[2]]:[];
+        }).join('\r\n');
+        if(!/^a=candidate:.* 127\.0\.0\.1 \d+ typ host\b/m.test(sdp))throw Error();
         stage=from===sender?'setting offer':'setting answer';
-        // Both peers run on this one disposable Mac. Address our own UDP
-        // candidate ports via loopback if the VM cannot resolve multicast.
-        const sdp=description.sdp.replace(
-          /^(a=candidate:\S+ \d+ udp \d+ )\S+\.local( \d+ typ host\b)/gim,(_,start,end)=>start+'127.0.0.1'+end);
         await to.setRemoteDescription({type:description.type,sdp});
         if(expired)return;
       }
