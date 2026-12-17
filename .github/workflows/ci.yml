@@ -27,20 +27,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 425c31b5d7753e22212aaca1634a7662b0606f03
+          ref: ffa0871bb8ba27e7a50d9b0521c5494e403b72d6
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           package-manager-cache: false
       - name: Check the exact reviewed source and rebuild with empty caches
         run: |
-          test "$(git rev-parse 'HEAD^{tree}')" = 0f7e0864b2fb2002c02550974737676835004b36
+          test "$(git rev-parse 'HEAD^{tree}')" = dc0a2a41ee64a9bc199b5decebb749397f0578c5
           test "$(plutil -extract version raw -expect string extension/manifest.json)" = "$BROWSY_VERSION"
           make verify
           ./tests/release.sh
       - name: Check onboarding and selecting an imported login
         run: |
           ./scripts/migration-test.sh --check-selection
+      - name: Keep the generated first-run views for review
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: generated-welcome
+          path: ${{ runner.temp }}/browsy-welcome/*.png
+          retention-days: 1
+          if-no-files-found: warn
       - name: Check media prompts and share a generated tab
         run: |
           ./scripts/call-test.sh
@@ -77,7 +85,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 425c31b5d7753e22212aaca1634a7662b0606f03
+          ref: ffa0871bb8ba27e7a50d9b0521c5494e403b72d6
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
