@@ -101,6 +101,7 @@ await withProfile(async({directory,start,stop})=>{
   await writeFile(join(directory,'welcome-restart'),'1');
   await check('RESTORED');
   assert.equal(await readFile(sidebar,'utf8'),saved);
+  log('Kept a numbered Chrome profile through a malformed local store, canceled picker and HTML retry.');
   log('Restarted without source profiles and reviewed Arc Markdown and Chrome HTML, including recovery from an empty file.');
   log('Retried a failed HTML export in the encrypted profile and kept Choose File independent of the previous choice.');
   await rm(result);
