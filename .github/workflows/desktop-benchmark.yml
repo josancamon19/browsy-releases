@@ -1,5 +1,5 @@
 name: Desktop browser comparison
-run-name: Four fresh visits per browser on each of five coding sites
+run-name: Speedometer 3.1 on four fresh browser sessions per round
 
 on:
   workflow_dispatch:
@@ -8,9 +8,9 @@ permissions:
   contents: read
 
 jobs:
-  sites:
+  speedometer:
     runs-on: macos-15
-    if: github.repository == 'josancamon19/browsy-releases' && github.ref == 'refs/heads/verify/sites-013'
+    if: github.repository == 'josancamon19/browsy-releases' && github.ref == 'refs/heads/verify/speed-013'
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -71,11 +71,11 @@ jobs:
           BROWSY_COMPARE_ARC: '1'
         run: |
           set -euo pipefail
-          ./scripts/compare.sh sites
+          ./scripts/compare.sh speedometer
           node report-tools/scripts/comparison-report.mjs --subset --output "$RUNNER_TEMP/report" .build/comparisons/run.*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: sites-report
+          name: speed-report
           path: ${{ runner.temp }}/report/comparison-trials.json
           overwrite: true
           if-no-files-found: error
