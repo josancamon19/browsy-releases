@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {engineCopy,performanceCopy,siteRepeatCopy,foregroundCopy,pairedMetrics,desktopTabsCopy,desktopTabsMetrics} from '../scripts/performance-site.mjs';
+import {codingCopy,engineCopy,performanceCopy,siteRepeatCopy,foregroundCopy,pairedMetrics,desktopTabsCopy,desktopTabsMetrics} from '../scripts/performance-site.mjs';
 
 import {desktopReport} from '../scripts/desktop-report.mjs';
-import {prepareEnginePage,prepareSiteRepeatPage} from '../scripts/prepare-benchmark.mjs';
+import {prepareCodingPage,prepareEnginePage,prepareSiteRepeatPage} from '../scripts/prepare-benchmark.mjs';
 import {comparisonRelease,measuredRelease,prepare,siteStudy} from '../scripts/comparison-view.mjs';
 
 const frameworks=JSON.parse(await readFile('docs/comparison-engines.json','utf8'));
@@ -80,6 +80,112 @@ test('the engine summary follows both signs and gives rounded ties equal weight'
   assert.match(summary([120,99,150,100]),/20% less memory than Arc’s engine and 20% more than Dia’s engine/);
   assert.match(summary([120,99,100,150]),/20% more memory than Arc’s engine and 20% less than Dia’s engine/);
   assert.match(summary([120,99,120.01,119.99]),/about as much memory as both engines/);
+});
+
+const coding=JSON.parse(await readFile('docs/comparison-coding.json','utf8'));
+
+test('the coding viewer compares the Chrome download and keeps the three workloads separate',async()=>{
+  const {jobs,engines,comparator,siteVisit}=prepare(coding,{requireOrder:true});
+  assert.deepEqual(jobs.map(j=>j.name),['Open project','Rust Vec','React Learn','GitHub source','Rust Playground',
+    'MDN Array.map','Speedometer 3.1']);
+  assert.deepEqual(engines.map(e=>e.name),['Browsy 0.1.13','Chrome 158','Chrome 159','ArcCore (engine only)']);
+  assert.equal(comparator,1);
+  assert.equal(siteVisit,undefined);
+  assert.deepEqual(jobs.map(j=>j.firstVisitor),[undefined,...[0,1,2,3,0].map(i=>engines[i].name),undefined]);
+  const copy=codingCopy(coding);
+  assert.equal(copy.CODING_ARC,'159.0.8154.59');
+  assert.equal(copy.CODING_CHROME,'159.0.8154.108');
+  assert.equal(copy.CODING_INSTALLED,'158.0.8127.108');
+  assert.equal(copy.CODING_MEMORY,'3% less memory');
+  assert.equal(copy.CODING_CPU,'9% less CPU time');
+  // Pin the displayed medians from the three verified downloads. The
+  // summary puts the newer Chrome before the runner's installed version.
+  const table=html=>html.split('\n').map(row=>[...row.matchAll(/<t[dh](?: scope="row")?>([^<]+)<\/t[dh]>/g)].map(m=>m[1]));
+  assert.deepEqual(table(copy.CODING_ROWS),[
+    ['Browsy','827.0 MiB','893.5 MiB','18.76 s'],
+    ['Chrome 159','854.8 MiB','923.2 MiB','20.68 s'],
+    ['Chrome 158','872.0 MiB','979.0 MiB','17.73 s'],
+    ['Arc engine','741.5 MiB','821.9 MiB','17.48 s'],
+  ]);
+  assert.deepEqual([...copy.CODING_VISITS.matchAll(/>([^<>]+)<[/]a>/g)].map(m=>m[1]),[
+    '−20%','+29%','+24%',
+    '−13%','−3%','+21%',
+    '−16%','−2%','+34%',
+    '−20%','−1%','+19%',
+    '−18%','+8%','+15%',
+  ]);
+  assert.equal(copy.CODING_PAGES,'Browsy used 13% to 20% less memory than Chrome 159 on all five pages. '+
+    'Browsy used less CPU time than Chrome 159 on three of five pages. '+
+    'Chrome 159 reached first contentful paint sooner than Browsy on all five pages.');
+  assert.equal(copy.CODING_PAIRS,'We also compared visits to the same page in the same round. '+
+    'Out of 20 pairs, Browsy used less memory in 20, used less CPU time in 6 and painted first in 9.');
+  assert.equal(copy.CODING_SPEED,'/trials/coding/#Speedometer%203.1/score');
+  assert.deepEqual(table(copy.CODING_SCORES),[
+    ['Browsy','20.96','728.2 MiB','42.28 s'],
+    ['Chrome 159','21.06','685.2 MiB','45.57 s'],
+    ['Chrome 158','20.36','653.8 MiB','46.14 s'],
+    ['Arc engine','19.93','689.1 MiB','40.95 s'],
+  ]);
+  assert.equal(copy.CODING_WEB_MEMORY,'6% more memory');
+  assert.equal(copy.CODING_WEB_CPU,'7% less CPU time');
+  assert.equal(copy.CODING_EDITOR,'/trials/coding/#Open%20project/editMiB');
+  const html=await prepareCodingPage(coding,'1.2.3');
+  assert.match(html,/Coding and web apps/);
+  assert.match(html,/src="\/trials\/comparison\.js"/);
+  assert.equal(html.split('/browsy.png?v=1.2.3"').length,3);
+  assert.doesNotMatch(html,/id="visit-link"|<style>|<script>|https?:\/\/|@@/);
+  const data=JSON.parse(html.match(/<script type="application\/json" id="report">([\s\S]+?)<\/script>/)[1]);
+  assert.deepEqual(data,prepare(coding));
+  await assert.rejects(prepareCodingPage(coding,'broken'),/Invalid browser version/);
+});
+
+test('coding page rankings agree with the percentages displayed even near a tie',()=>{
+  const trial=structuredClone(coding);
+  const summary=(a,b)=>{
+    readings(trial,'sites','cpuMs',name=>name==='Browsy'?a:b);
+    return codingCopy(trial);
+  };
+  const lower=summary(496,504);
+  assert.match(lower.CODING_PAGES,/Browsy used less CPU time than Chrome 159 on all five pages/);
+  assert.match(lower.CODING_VISITS,/>−2%<[/]a>/);
+  const higher=summary(504,496);
+  assert.match(higher.CODING_PAGES,/Chrome 159 used less CPU time than Browsy on all five pages/);
+  const tie=summary(1004,1006);
+  assert.match(tie.CODING_PAGES,/same median CPU time on all five pages at the precision shown/);
+  assert.match(tie.CODING_VISITS,/>0%<[/]a>/);
+  assert.match(tie.CODING_PAIRS,/less CPU time in 20 /);
+  readings(trial,'sites','cpuMs',()=>1004);
+  assert.match(codingCopy(trial).CODING_PAIRS,/less CPU time in 0 /);
+  readings(trial,'sites','medianMiB',name=>name==='Browsy'?120:100);
+  const reverse=codingCopy(trial);
+  assert.match(reverse.CODING_PAGES,/Chrome 159 used less memory than Browsy on all five pages/);
+  assert.match(reverse.CODING_VISITS,/>[+]20%<[/]a>/);
+  readings(trial,'sites','medianMiB',name=>name==='Browsy'?99.6:100);
+  assert.match(codingCopy(trial).CODING_PAGES,/same median memory use on all five pages/);
+});
+
+test('the coding comparison rejects mixed builds, bad page loads, missing edits and miscounted CPU',async()=>{
+  for(const mutate of [
+    d=>d.revision='a'.repeat(40),d=>d.browsers[0].version='159.1.101.63',
+    d=>d.browsers[1].version='144.0.0.0',d=>d.browsers[2].version='159.0.8154.59',
+    d=>d.browsers[3].version='159.0.8154.108',d=>d.chip='Apple M1 Max',d=>d.macOS='15.7.3',
+    d=>d.tests.reverse(),d=>d.tests.pop(),d=>d.tests[1].siteOrder=undefined,
+    (d,editor)=>editor.reverse(),(d,editor)=>editor.pop(),(d,editor)=>editor[0][13]++,
+    (d,editor)=>editor[0][8]++,(d,editor)=>editor[1][10]=1,(d,editor)=>editor[2][11]=0,
+    (d,editor)=>editor[0][2]=96000,(d,editor)=>editor[0][10]=96000,
+    (d,editor)=>editor[0][12]=editor[0][10]+1,
+    d=>d.tests[2].measurements['Speedometer 3.1'][1][6]=0,
+    d=>d.tests[2].measurements['Speedometer 3.1'][0][5]=1,
+    d=>d.tests[2].measurements['Speedometer 3.1'][2][7]=180000,
+    (d,editor,pages)=>pages['Rust Vec'][0][8]=1,(d,editor,pages)=>pages['Rust Playground'][0][9]=1,
+    (d,editor,pages)=>pages['MDN Array.map'].pop(),(d,editor,pages)=>pages['React Learn'].reverse(),
+  ]) {
+    const changed=structuredClone(coding);
+    mutate(changed,changed.tests[0].measurements['Open project'],changed.tests[1].measurements);
+    await assert.rejects(prepareCodingPage(changed,'1.2.3'),String(mutate));
+  }
+  assert.throws(()=>siteRepeatCopy(coding));
+  assert.throws(()=>engineCopy(coding));
 });
 
 const release=JSON.parse(await readFile('docs/history/0.1.2/comparison-trials.json','utf8'));

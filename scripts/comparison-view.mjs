@@ -44,6 +44,19 @@ export const compilerMetrics=Object.freeze(['ms','cpuMs','medianMiB','peakMiB','
 export const siteNames=Object.freeze(['Rust Vec','React Learn','GitHub source','Rust Playground','MDN Array.map']);
 export const siteMetrics=Object.freeze(['ms','cpuMs','medianMiB','peakMiB','paintMs','largestMs','bytes','requests']);
 
+// Three independent hosted runs on the same configuration. The signed
+// Chrome download is the reference. Keep the installed version visible too.
+// Only the earlier M1 Max studies form a chart pair.
+function isCodingStudy({chip,macOS,browsers,rounds,tests},source) {
+  return source===engineStudy && chip==='Apple M1 (Virtual)' && macOS==='15.8.3' && rounds===4 &&
+    isDeepStrictEqual(browsers.map(b=>b.name),Object.keys(names)) &&
+    isDeepStrictEqual(browsers.map(b=>b.version),[source.engine,'158.0.8127.108','159.0.8154.108',frameworkVersion]) &&
+    isDeepStrictEqual(tests.map(t=>t.mode),['project','sites','speedometer']) && tests[1].siteOrder==='rotating' &&
+    isDeepStrictEqual(Object.keys(tests[0].measurements),['Open project']) &&
+    isDeepStrictEqual(Object.keys(tests[1].measurements),siteNames) &&
+    isDeepStrictEqual(Object.keys(tests[2].measurements),['Speedometer 3.1']);
+}
+
 // Only offer a companion chart when both published studies have the same
 // page, metric and browser choices. Other exports still work independently.
 function siteVisitFor({chip,macOS,browsers,rounds,tests},source) {
@@ -128,6 +141,7 @@ export function prepare(report,{requireOrder=false}={}) {
   const source=comparisonRelease(revision,browsers[0].version);
   if(source)engines[0].name+=' '+source.version;
   const siteVisit=siteVisitFor(report,source);
+  const coding=isCodingStudy(report,source);
   const chrome=engines.filter(engine=>engine.name.startsWith('Chrome '));
   if(chrome.length===2 && parseInt(chrome[0].version,10)!==parseInt(chrome[1].version,10)) {
     for(const engine of chrome)engine.name='Chrome '+parseInt(engine.version,10);
@@ -153,7 +167,7 @@ export function prepare(report,{requireOrder=false}={}) {
       assert.ok(Array.isArray(rows) && rows.length===rounds*ids.length,'Missing trials');
       // Check acquisition order before grouping by browser erases it. Unmarked
       // pilot runs can arrive in any order, unlike the published comparison.
-      if(requireOrder || rotating || (siteVisit && mode==='sites')) {
+      if(requireOrder || coding || rotating || (siteVisit && mode==='sites')) {
         const sequence=Array.from({length:rounds},(_,i)=>
           order(ids,i,rotating?index:0).map(id=>[id,i+1])).flat();
         assert.deepEqual(rows.map(r=>r.slice(0,2)),sequence,'Expected balanced browser order for '+title);
@@ -175,12 +189,13 @@ export function prepare(report,{requireOrder=false}={}) {
         }),
       }));
       const job={name,mode,timestamp,metrics,preferred:verified?'medianMiB':defaults[mode]};
-      if(siteVisit && mode==='sites')job.firstVisitor=engines[ids.indexOf(rows[0][0])].name;
+      if((siteVisit || coding) && mode==='sites')job.firstVisitor=engines[ids.indexOf(rows[0][0])].name;
       jobs.push(job);
     }
   }
   assert.ok(jobs.length,'No workloads to display');
-  return {revision,chip,macOS,engines,rounds,jobs,comparator:(verified||newerChrome)?1:0,
+  return {revision,chip,macOS,engines,rounds,jobs,comparator:(verified||newerChrome||coding)?1:0,
+    ...(coding?{coding:true}:{}),
     ...(siteVisit?{siteVisit}:{}),...(verified?{engineSources:verified}:{})};
 }
 
@@ -189,7 +204,7 @@ async function comparisonTemplate(data,hosted=false) {
   const repeat=data.siteVisit==='repeat';
   const link=hosted && data.siteVisit?
     ' <a id="visit-link" hidden>'+(repeat?'View original chart':'View repeat chart')+'</a>':'';
-  return html.replaceAll('@@HEADING@@',repeat?'Coding sites · Repeat':'Browser comparison')
+  return html.replaceAll('@@HEADING@@',data.coding?'Coding and web apps':repeat?'Coding sites · Repeat':'Browser comparison')
     .replace('@@VISIT_LINK@@',link);
 }
 

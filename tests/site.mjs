@@ -39,7 +39,7 @@ const types=new Map([['index.html','text/html'],['credits.html','text/html'],['b
   ['benchmark/typescript.js','text/javascript'],['benchmark/LICENSE.txt','text/plain'],
   ['benchmark/ThirdPartyNoticeText.txt','text/plain'],['licenses.txt','text/plain'],
   ['trials/engines/index.html','text/html'],['trials/sites/index.html','text/html'],
-  ['trials/index.html','text/html'],
+  ['trials/index.html','text/html'],['trials/coding/index.html','text/html'],
   ['trials/comparison.js','text/javascript'],['trials/comparison.css','text/css'],
   ['style.css','text/css'],[filename,'application/x-apple-diskimage'],[filename+'.sha256','text/plain']]);
 const server=createServer(async(req,res)=>{
@@ -375,6 +375,71 @@ async function trialControls(page) {
   assert.deepEqual(clipped,[]);
 }
 
+async function checkCoding(page,base) {
+  const report=JSON.parse(await readFile('docs/comparison-coding.json','utf8'));
+  const study=prepare(report,{requireOrder:true});
+  assert.ok(study.coding && !study.siteVisit);
+  const project=study.jobs[0],pages=study.jobs.slice(1,-1),speed=study.jobs.at(-1);
+  const series=(job,key)=>job.metrics.find(m=>m.key===key).series;
+  const rows=[0,2,1,3].map((id,i)=>[
+    ['Browsy','Chrome 159','Chrome 158','Arc engine'][i],
+    ...['idleMiB','editMiB'].map(key=>series(project,key)[id].median.toFixed(1)+' MiB'),
+    (series(project,'wholeCpuMs')[id].median/1000).toFixed(2)+' s',
+  ]);
+  const scores=[0,2,1,3].map((id,i)=>[
+    rows[i][0],series(speed,'score')[id].median.toFixed(2),
+    series(speed,'medianMiB')[id].median.toFixed(1)+' MiB',
+    (series(speed,'cpuMs')[id].median/1000).toFixed(2)+' s',
+  ]);
+  const links=pages.flatMap(job=>['medianMiB','cpuMs','paintMs'].map(key=>{
+    const values=series(job,key);
+    const delta=(values[0].median-values[2].median)/values[2].median*100;
+    const rounded=Math.round(Math.abs(delta));
+    const sign=!rounded?'':delta>0?'+':'−';
+    return [sign+rounded+'%',base+'/trials/coding/#'+encodeURIComponent(job.name)+'/'+key];
+  }));
+  await click(page,'#references summary');
+  await click(page,'#references .interactions summary');
+  for(const [width,scheme] of [[1280,'light'],[320,'dark']]) {
+    await resize(page,width,900,scheme);
+    const rendered=await page.evaluate(`(()=>{
+      const section=document.querySelector('#references');
+      const targets=[...section.querySelectorAll('details[open] td a')];
+      return [[...section.querySelectorAll(':scope > table tbody tr')].map(row=>[...row.cells].map(c=>c.innerText.trim())),
+        targets.map(a=>[a.innerText,a.href]),
+        targets.every(a=>{
+          const box=a.getBoundingClientRect();
+          return box.width>=44 && box.height>=44 && box.left>=0 && box.right<=document.documentElement.clientWidth;
+        }),
+        [...section.querySelectorAll('.interactions[open] tbody tr')].map(row=>[...row.cells].map(c=>c.innerText.trim())),
+        document.documentElement.scrollWidth-document.documentElement.clientWidth];
+    })()`);
+    assert.deepEqual(rendered,[rows,links,true,scores,0]);
+    await screenshot(page,'performance-coding-'+width,'#references');
+  }
+  const state=()=>page.evaluate(`['#job','#metric','#compare'].map(id=>document.querySelector(id).value)`);
+  await follow(page,'#references .deltas tbody tr:last-child td:last-child a',links.at(-1)[1]);
+  assert.deepEqual(JSON.parse(await page.evaluate('document.querySelector("#report").textContent')),study);
+  assert.deepEqual(await state(),['MDN Array.map','paintMs','Chrome 159']);
+  assert.equal(await page.evaluate('document.querySelector("#first-visitor").innerText'),study.engines[0].name+' visited first.');
+  assert.equal(await page.evaluate('document.querySelector("#visit-link")'),null);
+  await follow(page,'a.back',base+'/performance.html');
+  await follow(page,'#references a.coding-memory',base+'/trials/coding/#Open%20project/editMiB');
+  assert.deepEqual(await state(),['Open project','editMiB','Chrome 159']);
+  await follow(page,'a.back',base+'/performance.html');
+  await follow(page,'#references a.coding-cpu',base+'/trials/coding/#Open%20project/wholeCpuMs');
+  assert.deepEqual(await state(),['Open project','wholeCpuMs','Chrome 159']);
+  await click(page,'#toggle');
+  await layouts(page,'coding-trials','#metric');
+  await follow(page,'a.back',base+'/performance.html');
+  await click(page,'#references .interactions summary');
+  await follow(page,'#references .speed-data',base+'/trials/coding/#Speedometer%203.1/score');
+  assert.deepEqual(await state(),['Speedometer 3.1','score','Chrome 159']);
+  assert.match(await page.evaluate('document.getElementById("context").innerText'),/Higher scores/);
+  await follow(page,'a.back',base+'/performance.html');
+  console.log('✓ Checked 16 live project trials, 16 Speedometer trials and 15 links into the 80 separate page loads');
+}
+
 async function checkSiteRepeat(page,base) {
   const data=prepare(JSON.parse(await readFile('docs/comparison-repeat.json','utf8')));
   assert.equal(data.siteVisit,'repeat');
@@ -476,6 +541,7 @@ async function comparisons(page,base,version) {
   assert.ok(await page.evaluate('!document.scripts.length && !!document.querySelector(".bars") && document.querySelectorAll("table tr").length>1'));
   await checkMetrics(page);
   await layouts(page,'performance','.run-test');
+  await checkCoding(page,base);
   await checkTrialLinks(page,base);
   await checkSiteRepeat(page,base);
   await click(page,'#engines summary');

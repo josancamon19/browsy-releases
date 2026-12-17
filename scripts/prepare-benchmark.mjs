@@ -5,7 +5,7 @@ import {lstat,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {assets} from '../tests/compare/assets.mjs';
 import {comparisonRelease,hostedViewer,measuredRelease} from './comparison-view.mjs';
-import {engineCopy,siteRepeatCopy} from './performance-site.mjs';
+import {codingCopy,engineCopy,siteRepeatCopy} from './performance-site.mjs';
 
 async function compiler() {
   const cache='.build/compare';
@@ -43,6 +43,12 @@ export async function prepareEnginePage(report,version=process.env.BROWSY_VERSIO
 
 export async function prepareSiteRepeatPage(report,version=process.env.BROWSY_VERSION) {
   siteRepeatCopy(report);
+  const files=await hostedViewer(report);
+  return versionedIcons(files['index.html'],version);
+}
+
+export async function prepareCodingPage(report,version=process.env.BROWSY_VERSION) {
+  codingCopy(report);
   const files=await hostedViewer(report);
   return versionedIcons(files['index.html'],version);
 }
@@ -86,6 +92,7 @@ if(process.argv[1] && realpathSync(process.argv[1])===import.meta.filename) {
   for(const [route,report,render] of [
     ['engines','docs/comparison-engines.json',prepareEnginePage],
     ['sites','docs/comparison-repeat.json',prepareSiteRepeatPage],
+    ['coding','docs/comparison-coding.json',prepareCodingPage],
   ]) {
     const trials=JSON.parse(await readFile(report,'utf8'));
     await mkdir(join(dir,route));

@@ -118,7 +118,14 @@ tr > :first-child { padding-left: 0; text-align: left }
 tbody tr { border-top: 1px solid var(--line) }
 td { white-space: nowrap }
 .performance-data { width: fit-content; margin: .9rem 0 .3rem }
-.restart-data { display: inline-block }
+.restart-data, .coding-memory, .coding-cpu { display: inline-block }
+.deltas a {
+  display: inline-flex; align-items: center; justify-content: flex-end;
+  min-width: max(44px, 3em); min-height: 44px; text-underline-offset: .16em;
+}
+.deltas td { padding-block: 0 }
+.deltas thead th { white-space: normal }
+.deltas td a:hover { color: var(--ink) }
 .method p:last-child { font-size: .87rem }
 footer { border-top: 1px solid var(--line); padding: 1.25rem 0 max(2rem, env(safe-area-inset-bottom)); font-size: .84rem }
 
