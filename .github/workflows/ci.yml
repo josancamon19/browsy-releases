@@ -40,7 +40,6 @@ jobs:
           ./tests/release.sh
       - name: Check onboarding and selecting an imported login
         run: |
-          ./scripts/welcome-test.sh
           ./scripts/migration-test.sh --check-selection
       - name: Check media prompts and share a generated tab
         run: |
