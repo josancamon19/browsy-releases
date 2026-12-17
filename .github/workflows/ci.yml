@@ -1,63 +1,49 @@
 name: CI
+run-name: Signed-out checks on Browsy 0.1.13 with the public web and Playwright
 
-on:
-  push:
-    branches: [main]
-    paths-ignore: ['**.md']
-  pull_request:
-    paths-ignore: ['**.md']
-  workflow_dispatch:
+on: workflow_dispatch
 
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  verify:
-    name: Verify on Apple silicon
+  web:
+    if: github.repository == 'josancamon19/browsy-releases' && github.ref == 'refs/heads/verify/live-013'
+    name: Test signed-out websites and developer tools
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 18
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           package-manager-cache: false
-
-      # Cache only source downloads. Cargo and scripts/engine.sh validate them
-      # against Cargo.lock and engine.json before building from scratch.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            .build/*/Brave-Browser-arm64.dmg
-          key: downloads-arm64-${{ hashFiles('engine.json', 'Cargo.lock') }}
-
-      - name: Run the background browser suite and installer checks
-        run: make verify
-      - name: Open and cancel the desktop camera, microphone and sharing prompts
-        run: ./scripts/call-test.sh
-      - name: Share a generated tab on this disposable Mac
-        run: ./scripts/share-test.sh
-      - name: Select saved Chrome and Apple Passwords logins in a disposable Mac session
-        run: ./scripts/migration-test.sh --check-selection
-      - name: Check packaging safeguards
-        run: ./tests/release.sh
-      - name: Exercise the download package without publishing
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          BROWSY_VERSION: '0.0.0'
-          BROWSY_RELEASE_CHANNEL: local
+      - name: Build the tagged Apple silicon source without a cache
+        id: build
         run: |
-          ./scripts/package-release.sh --local
-          ./scripts/stage-site.sh dist/Browsy-arm64.dmg
-          node tests/site.mjs
-          cd .build/hosting
-          shasum -a 256 -c Browsy-arm64.dmg.sha256
-          grep -qi 'not notarized' index.html
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "5502e04f53cd0a7152c7c2cc1f88fd161a780969"
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ci.yml'
+          make build
+          test "$(plutil -extract LSBackgroundOnly raw '.build/Browsy Agent.app/Contents/Info.plist')" = true
+      # Follow make live in order so a network failure on one site
+      # leaves the remaining independent checks available.
+      - name: Attach Playwright to the disposable debugger
+        run: ./scripts/playwright-test.sh
+      - name: Check signed-out sites one at a time and leave challenges to a person
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: node tests/live.mjs
+      - name: Exercise the verified Chrome sample and restart with the extension
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: node tests/e2e/extension-live.mjs
+      - name: Open project, mail, calendar and chat pages from the sidebar
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: ./scripts/site-buttons.sh
+      - name: Check both application signatures after the live tests
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: |
+          set -euo pipefail
+          codesign --verify --strict --deep dist/Browsy.app
+          codesign --verify --strict --deep '.build/Browsy Agent.app'
