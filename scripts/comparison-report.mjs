@@ -12,7 +12,7 @@ import {singleMetrics} from '../tests/compare/single.mjs';
 import {minimumRequests,sites} from '../tests/compare/evidence.mjs';
 import {timeline} from '../tests/compare/timeline.mjs';
 import {checkPreparation,tabTiming} from '../tests/compare/trial.mjs';
-import {compilerEngines,compilerMetrics} from './comparison-view.mjs';
+import {checkChip,compilerEngines,compilerMetrics} from './comparison-view.mjs';
 
 const labels=['Browsy','Chrome','Chrome additional','ArcCore (engine only)'];
 const jobs={
@@ -35,7 +35,7 @@ const versionPattern=/^\d{1,8}(?:\.\d{1,8}){1,4}$/;
 function configuration({revision,browsers,rounds,chip,macOS,timestamp,mode,warm,idle,jobs:actual,
   preparationMs,settle,engineSources},subset) {
   assert.match(revision,/^[0-9a-f]{40}$/,'Invalid Git revision');
-  assert.match(chip,/^Apple [AM]\d{1,2}(?: Pro| Max| Ultra)?$/,'Unexpected chip name');
+  checkChip(chip);
   assert.match(macOS,versionPattern,'Invalid macOS version');
   assert.equal(new Date(timestamp).toISOString(),timestamp,'Invalid timestamp');
   const verified=compilerEngines(browsers,engineSources);

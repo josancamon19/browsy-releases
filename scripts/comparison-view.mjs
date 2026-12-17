@@ -91,12 +91,19 @@ function unit(key) {
   return {score:'points',idleCorePct:'%',bytes:'bytes',requests:'requests'}[key];
 }
 
+// Preserve the hardware label supplied by the hosted Apple silicon runner.
+// A virtual machine is a separate configuration from a physical M1 Mac.
+export function checkChip(chip) {
+  if(chip==='Apple M1 (Virtual)')return;
+  assert.match(chip,/^Apple [AM]\d{1,2}(?: Pro| Max| Ultra)?$/,'Unexpected chip name');
+}
+
 export function prepare(report,{requireOrder=false}={}) {
   const {revision,chip,macOS,browsers,rounds,tests,engineSources:sources}=report;
   assert.ok(!Object.hasOwn(report,'siteOrder'),'siteOrder belongs on the sites workload');
   const version=/^\d{1,8}(?:\.\d{1,8}){1,4}$/;
   assert.match(revision,/^[a-f0-9]{40}$/);
-  assert.match(chip,/^Apple [AM]\d{1,2}(?: Pro| Max| Ultra)?$/);
+  checkChip(chip);
   assert.match(macOS,version);
   assert.ok(Number.isSafeInteger(rounds) && rounds>0 && tests.length,'Missing results');
   const ids=browsers.map(b=>b.name);
