@@ -76,3 +76,18 @@ test('an empty reply ends the run and failures or off-fixture redirects stop nav
   assert.deepEqual(missing.posts,[]);
   assert.deepEqual(missing.reads,[]);
 });
+
+import {validate} from './compare/desktop-navigation.mjs';
+
+test('reject incomplete responses, missing content and impossible timings',()=>{
+  const bytes=Buffer.byteLength(documentHTML);
+  const valid={hash:expectedHash,rows:rowCount,contentHeight:22000,paintCount:1,fcpMs:100,
+    nav:{...timings,type:'navigate',responseEnd:9,domInteractive:48,domContentLoadedEventEnd:59,loadEventEnd:61,
+      encodedBodySize:bytes,decodedBodySize:bytes,transferSize:bytes+120}};
+  assert.equal(validate(valid).afterResponseMs,92);
+  for(const changes of [{encodedBodySize:1},{connectStart:-1},{connectEnd:Infinity},
+    {domainLookupEnd:10},{domainLookupStart:undefined},{responseStart:22},{type:'reload'}])
+    assert.throws(()=>validate({...valid,nav:{...valid.nav,...changes}}));
+  for(const changes of [{fcpMs:0},{fcpMs:3},{hash:'unexpected'},{rows:1099},{paintCount:0}])
+    assert.throws(()=>validate({...valid,...changes}));
+});

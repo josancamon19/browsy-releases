@@ -360,6 +360,41 @@ async function main() {
     const versions={Browsy:version(apps.Browsy,'BrowsyReleaseVersion'),framework:version(apps.Browsy),
       Chrome:version(apps.Chrome),Safari:version(apps.Safari)};
     assert.equal(versions.Browsy,desktopRelease.version);
+    if(process.env.GITHUB_REF==='refs/heads/verify/desktop-paint-013' &&
+        process.env.GITHUB_REPOSITORY==='josancamon19/browsy-releases') {
+      assert.equal(versions.framework,'159.1.101.66');
+      assert.equal(versions.Chrome,'159.0.8154.108');
+      const {config,measureNavigation}=await import('../tests/compare/desktop-navigation.mjs');
+      const trials=[];
+      for(const name of names.filter(name=>name!=='Safari')) {
+        assert.equal(running().length,0);
+        const path=apps[name];
+        try {
+          const pid=await openWindow(name,path);
+          const result=await measureNavigation({
+            open(url) {
+              const address=new URL(url);
+              assert.ok(address.protocol==='http:' && address.hostname==='127.0.0.1' &&
+                address.port && !address.username && !address.password);
+              run('open',['-a',path,address.href]);
+            },
+            foreground:async()=>assert.equal(await foreground(name,path),pid),
+            meter:reject=>meter(name,pid,reject),
+          });
+          trials.push({name,...result});
+          console.log(name,result.viewport,'requests',result.visits.map(v=>v.nav.requestStart.toFixed(1)),
+            'first content',result.visits.map(v=>v.fcpMs.toFixed(1)));
+        } finally {
+          await quit(name);
+        }
+      }
+      const metadata={revision:run('git',['rev-parse','HEAD']),chip:run('sysctl',['-n','machdep.cpu.brand_string']),
+        macOS,arch:process.arch,machine,freshDesktop:true,versions,browsyDmgSha256:desktopRelease.sha256,
+        windowSettleMs,settleMs,...config};
+      await writeFile(join(output,'round-'+round+'.json'),
+        JSON.stringify({metadata,round,trials},null,2)+'\n',{flag:'wx'});
+      return;
+    }
     const files=tabs?await assets():await compilerFiles();
     const settings={macOS,arch:process.arch,machine,freshDesktop:true,versions,
       browsyDmgSha256:desktopRelease.sha256,windowSettleMs,settleMs};
