@@ -10,7 +10,7 @@ static NSString *result, *sidebar, *originalTab;
 static NSURL *sources;
 static BrowsyWelcomePanel *panel;
 static enum { Choose, SidebarOnly, StoreAdded, CancelChrome, Reopen, Stale, SaveArc, SaveChrome, Collapsed, Done, Restored,
-    Refreshed, MarkdownPreview, InvalidHTML, HTMLPreview, AddedEncrypted, InvalidProfileHTML, ProfileHTML, GenericHTML,
+    Refreshed, LocalFailure, LocalHTML, MarkdownPreview, InvalidHTML, HTMLPreview, AddedEncrypted, InvalidProfileHTML, ProfileHTML, GenericHTML,
     ArcHTML, SaveArcHTML, RevealArcHTML, FinishArcHTML, BackupPreview, BackupRefresh } step;
 
 NSURL *BrowsyLocalSource(BOOL chrome) {
@@ -24,7 +24,7 @@ NSURL *BrowsySelectExport(NSOpenPanel *picker) {
         name=@"Bookmarks.html";
     if ([picker.title isEqual:@"Import Chrome bookmarks"]) {
         if (step==InvalidHTML || step==InvalidProfileHTML) name=@"Empty.html";
-        if (step==HTMLPreview || step==ProfileHTML || step==GenericHTML) name=@"Bookmarks.html";
+        if (step==LocalHTML || step==HTMLPreview || step==ProfileHTML || step==GenericHTML) name=@"Bookmarks.html";
     }
     return name?[sources.URLByDeletingLastPathComponent URLByAppendingPathComponent:name]:nil;
 }
@@ -143,12 +143,12 @@ static NSString *nextCheck(void) {
         }
         if (saved(@"ignored")) return @"Imported a page outside the chosen scope";
         if (step==Done) return @"PASS";
-        // A first Chrome bookmark file appears after the chooser opens.
-        NSURL *profile=[sources URLByAppendingPathComponent:@"Chrome/Default"];
+        // A truncated Chrome store appears after the chooser opens.
+        NSURL *profile=[sources URLByAppendingPathComponent:@"Chrome/Profile 3"];
         NSURL *bookmarks=[profile URLByAppendingPathComponent:@"Bookmarks"];
         if (!button(@"refreshSources") || ![NSFileManager.defaultManager createDirectoryAtURL:profile
             withIntermediateDirectories:YES attributes:nil error:nil] ||
-            ![@"{\"roots\":{}}" writeToURL:bookmarks atomically:YES encoding:NSUTF8StringEncoding error:nil])
+            ![@"{\"roots\":" writeToURL:bookmarks atomically:YES encoding:NSUTF8StringEncoding error:nil])
             return @"Could not prepare a newly available Chrome profile";
         [button(@"refreshSources") performClick:nil];
         step=Refreshed;
@@ -176,8 +176,20 @@ static NSString *nextCheck(void) {
         if (!button(@"refreshSources")) return nil;
         if (!button(@"reviewChrome") || button(@"reviewArc") || button(@"chromeProfile"))
             return @"Refresh did not discover a single new Chrome profile";
-        step=MarkdownPreview;
-        return chooseFile(NO)?nil:@"Missing Arc file action";
+        step=LocalFailure;
+        [button(@"reviewChrome") performClick:nil];
+        return nil;
+    }
+    if (step==LocalFailure) {
+        if (!button(@"importBack")) return nil;
+        if (!button(@"retryHTML") || button(@"importFile") || button(@"importConfirm") || !contains(@"Profile 3"))
+            return @"A malformed local store lost its Chrome profile on retry";
+        // Cancel the first file dialog and try again.
+        [button(@"retryHTML") performClick:nil];
+        if (!button(@"retryHTML") || !contains(@"Profile 3")) return @"Canceled HTML picker lost the profile";
+        step=LocalHTML;
+        [button(@"retryHTML") performClick:nil];
+        return nil;
     }
     if (step==InvalidHTML) {
         if (!button(@"importBack")) return nil;
@@ -188,6 +200,7 @@ static NSString *nextCheck(void) {
     if (step==StoreAdded) {
         if (!button(@"importBack")) return nil;
         if (button(@"importConfirm") || !contains(@"No pages added")) return @"Offered a partial Chrome review";
+        if (!button(@"retryHTML") || !contains(@"Profile 2")) return @"A changed local store lost its HTML fallback";
         [button(@"importBack") performClick:nil];
         NSPopUpButton *picker=(id)button(@"chromeProfile");
         if (![picker.titleOfSelectedItem isEqual:@"Profile 2"] || button(@"includeArcBookmarks").state!=NSControlStateValueOff)
@@ -258,6 +271,13 @@ static NSString *nextCheck(void) {
         [button(@"importConfirm") performClick:nil];
         step=RevealArcHTML;
         return nil;
+    }
+    if (step==LocalHTML) {
+        if (!contains(@"Travel plans") || !contains(@"From Chrome · Profile 3") || saved(@"export"))
+            return @"A local Chrome retry preview used the wrong destination";
+        [button(@"importBack") performClick:nil];
+        step=MarkdownPreview;
+        return chooseFile(NO)?nil:@"Missing Arc file action";
     }
     if (step==ProfileHTML || step==GenericHTML) {
         if (!contains(@"Travel plans") || !contains(@"From Chrome") || saved(@"export") ||
