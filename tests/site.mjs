@@ -31,6 +31,9 @@ const size=publicSite?null:(await stat(join(staged,filename))).size;
 const preview=process.env.BROWSY_UI_IMAGES;
 const screens=[[1280,820,'light'],[1440,900,'dark'],[390,844,'light'],[320,570,'dark']];
 const types=new Map([['index.html','text/html'],['credits.html','text/html'],['browsy.png','image/png'],
+  ['migrate/index.html','text/html'],['migrate/guide.css','text/css'],
+  ['migrate/welcome.png','image/png'],['migrate/success.png','image/png'],
+  ['migrate/backup-review.png','image/png'],['migrate/protected-arc.png','image/png'],
   ['performance.html','text/html'],['performance.css','text/css'],['benchmark/index.html','text/html'],['benchmark/benchmark.css','text/css'],
   ['benchmark/benchmark.js','text/javascript'],['benchmark/worker.js','text/javascript'],
   ['benchmark/typescript.js','text/javascript'],['benchmark/LICENSE.txt','text/plain'],
@@ -112,6 +115,25 @@ async function layouts(page,name,control) {
     assert.deepEqual(layout,{width,overflow:0,dark:scheme==='dark',control:true,images:true,external:false},name+' '+width+' '+scheme);
     await screenshot(page,name+'-'+width+'-'+scheme);
   }
+}
+
+async function migrationGuide(page,base) {
+  await click(page,'#migration summary');
+  await follow(page,'#migration a',base+'/migrate/');
+  assert.deepEqual(await page.evaluate('('+(()=>{
+    const steps=[...document.querySelectorAll('main img')];
+    return [document.scripts.length,!!document.querySelector('input,form,iframe'),
+      steps.map(img=>img.getAttribute('src')),steps.every(img=>img.alt && img.naturalWidth===480)];
+  }).toString()+')()'),[0,false,['welcome.png','backup-review.png','success.png','protected-arc.png'],true]);
+  await follow(page,'header a[href="#passwords"]',base+'/migrate/#passwords');
+  assert.equal(await page.evaluate('document.activeElement.id'),'passwords');
+  await click(page,'#exports summary');
+  assert.equal(await page.evaluate('document.querySelector("#exports").open'),true);
+  await layouts(page,'migration','#exports summary');
+  await click(page,'#exports summary');
+  assert.equal(await page.evaluate('document.querySelector("#exports").open'),false);
+  await follow(page,'header .home',base+'/');
+  console.log('✓ Opened the four setup screenshots, optional imports and encrypted profile instructions in both color schemes');
 }
 
 async function benchmark(page) {
@@ -580,6 +602,13 @@ await fixture(server,local=>withProfile(async({directory,start})=>{
             help?.getBoundingClientRect().height>0,root.scrollWidth-root.clientWidth];
         })()`);
         assert.deepEqual(migration,[true,true,0]);
+        if(!publicSite || !/^0\.1\.(?:[0-9]|1[012])$/.test(version)) {
+          assert.ok(await page.evaluate(`(() => {
+            const link=document.querySelector('#migration a'),rect=link.getBoundingClientRect();
+            return link.getClientRects().length===1 && rect.height>=44 && rect.left>=0 &&
+              rect.right<=document.documentElement.clientWidth;
+          })()`));
+        }
         await click(page,'#migration summary');
         assert.equal(await page.evaluate('document.getElementById("migration").open'),false);
       }
@@ -590,6 +619,7 @@ await fixture(server,local=>withProfile(async({directory,start})=>{
       assert.equal(await page.evaluate('document.querySelector("details").open'),false);
     }
     console.log('✓ Download above the fold in both color schemes and at four sizes. No external assets.');
+    if(!publicSite || !/^0\.1\.(?:[0-9]|1[012])$/.test(releaseVersion))await migrationGuide(page,base);
     await comparisons(page,base,releaseVersion);
     await page.send('Emulation.clearDeviceMetricsOverride');
     await visit(page,base+'/credits.html');

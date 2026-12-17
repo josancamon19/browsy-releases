@@ -15,6 +15,22 @@ On an M1 Max running macOS 15.7.3, laying out the sidebar with 5,000 saved links
 
 The resize measurements exclude drawing, website rendering and display latency. The [two-window check](../tests/e2e/resize.mjs) also resized the windows independently and in bursts, verified both unsent drafts and clicked the left edge, middle and right edge of each page.
 
+### Local pages and startup
+
+The separate [background helper benchmark](../tests/performance.mjs) used 0.1.13 on the same Mac with a fresh disposable profile for each run. It ran at low priority. Launch and restore include connecting over the Chrome DevTools Protocol. The code page contains 1,000 lines served from this Mac. These helper timings exclude the desktop window and any external network latency.
+
+| Measurement | Run 1 | Run 2 | Run 3 |
+| --- | ---: | ---: | ---: |
+| First launch to the local new tab | 1,281 ms | 537 ms | 626 ms |
+| New tab after 15 seconds | 182 MiB | 181 MiB | 179 MiB |
+| Median first contentful paint over seven navigations | 36 ms | 24 ms | 32 ms |
+| Median of 16 tab switches through the Chrome API | 6.9 ms | 14.2 ms | 13.9 ms |
+| Three tabs after eight idle seconds | 306 MiB | 255 MiB | 263 MiB |
+| Three tabs, idle CPU as a share of one core | 0.85% | 0.77% | 1.20% |
+| Relaunch to the restored active code page | 661 ms | 759 ms | 681 ms |
+
+The memory readings sum the macOS physical footprints of processes reported by the helper. The idle CPU estimate counts only processes present at the end of the interval. Short-lived processes can be missed. The [desktop comparison](comparison.md#foreground-comparison-with-safari) uses a different sampler for the installed apps.
+
 ### What happens after a large import
 
 In 0.1.12 the native sidebar received every possible folder destination each time it requested a view. In 0.1.13 it requests those destinations when needed for a menu or drag. With 4,000 project folders under a collapsed import, the two replies together fell from **1,078,648 bytes to 1,440 bytes**.

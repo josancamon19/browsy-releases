@@ -141,13 +141,29 @@ test('the landing page has a single direct download and shows the actual release
     assert.match(migration,/⌃⌘I[\s\S]+Browsy → Import Browser Data…[\s\S]+Choose File…/);
     assert.match(migration,/Show in Sidebar[\s\S]+Numbered Chrome profiles get separate folders/);
     assert.match(migration,/Current sidebar[\s\S]+Use HTML…/);
-    assert.ok(migration.includes('href="'+repository+'/blob/main/docs/migration.md">See the import screens</a>'));
+    assert.ok(migration.includes('href="/migrate/">See the import screens</a>'));
+    const folder=join(out,'migrate');
+    const screens=['backup-review.png','protected-arc.png','success.png','welcome.png'];
+    assert.deepEqual((await readdir(folder)).sort(),[...screens,'guide.css','index.html'].sort());
+    const walkthrough=await readFile(join(folder,'index.html'),'utf8');
+    assert.match(walkthrough,/<h1>Move from Arc or Chrome<\/h1>/);
+    assert.match(walkthrough,/⌃⌘I[\s\S]+Review…[\s\S]+Import More…[\s\S]+Use HTML…/);
+    assert.match(walkthrough,/Import Passwords and Cookies…[\s\S]+Import selected[\s\S]+Open history importer/);
+    assert.match(walkthrough,/\/browsy\.png\?v=1\.2\.3/);
+    assert.doesNotMatch(walkthrough,/<(?:form|input|iframe|script|style)\b|@@|\son\w+=|\ssrc="https?:/i);
+    assert.deepEqual(await readFile(join(folder,'guide.css')),await readFile('web/migrate/guide.css'));
+    for(const name of screens) {
+      const bytes=await readFile(join(folder,name));
+      assert.deepEqual(bytes,await readFile(join('docs/migration',name)));
+      assert.equal(bytes.toString('ascii',1,4),'PNG');
+      assert.ok(walkthrough.includes('src="'+name+'" width="'+bytes.readUInt32BE(16)+'" height="'+bytes.readUInt32BE(20)+'"'));
+    }
     assert.doesNotMatch(migration,/<(?:form|input|iframe)\b/i);
     assert.doesNotMatch(html,/<script|@@|https?:\/\/(?:www\.)?(?:gstatic|googleapis|googletagmanager)\./i);
     assert.equal((await readFile(join(out,'Browsy-arm64.dmg.sha256'),'utf8')),checksum);
     assert.deepEqual(await readFile(join(out,'Browsy-arm64.dmg')),file);
     assert.deepEqual((await readdir(out)).sort(),['Browsy-arm64.dmg','Browsy-arm64.dmg.sha256',
-      'credits.html','index.html','licenses.txt','performance.css','performance.html','style.css']);
+      'credits.html','index.html','licenses.txt','migrate','performance.css','performance.html','style.css']);
     const notice=await readFile(join(out,'licenses.txt'),'utf8');
     assert.match(notice,/Mozilla Public License/);
     assert.match(notice,/brave\/brave-core\/tree\/v\d+\./);

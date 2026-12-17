@@ -74,7 +74,14 @@ def stage(out, image, version, mode):
     }
     values.update(json.loads(subprocess.check_output(["node", "scripts/performance-site.mjs"])))
     (out / "licenses.txt").write_text(notices(engine), encoding="utf-8")
-    for filename in ("index.html", "credits.html", "performance.html"):
+    guide = out / "migrate"
+    guide.mkdir()
+    for filename in ("welcome.png", "backup-review.png", "success.png", "protected-arc.png"):
+        source = Path("docs/migration") / filename
+        check(source.is_file() and not source.is_symlink(), "Missing setup screenshot " + filename)
+        shutil.copyfile(source, guide / filename)
+    shutil.copyfile("web/migrate/guide.css", guide / "guide.css")
+    for filename in ("index.html", "credits.html", "performance.html", "migrate/index.html"):
         body = (Path("web") / filename).read_text(encoding="utf-8")
         for name, value in values.items():
             body = body.replace(f"@@{name}@@", str(value))

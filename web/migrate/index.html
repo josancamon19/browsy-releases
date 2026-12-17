@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Review Arc spaces, dated sidebars and Chrome profiles before importing saved pages into Browsy.">
+  <title>Move from Arc or Chrome · Browsy</title>
+  <link rel="icon" href="/browsy.png?v=@@VERSION@@" type="image/png">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/migrate/guide.css">
+</head>
+<body>
+  <header>
+    <a class="home" href="/"><img src="/browsy.png?v=@@VERSION@@" alt="" width="38" height="38">Browsy</a>
+    <a href="#passwords">Passwords &amp; cookies</a>
+  </header>
+  <main>
+    <section class="step">
+      <div>
+        <h1>Move from Arc or Chrome</h1>
+        <p>On first launch, Browsy looks for saved pages on this Mac. To return here, press <kbd aria-label="Control Command I">⌃⌘I</kbd> or choose <strong>Import Browser Data…</strong> from the Browsy menu.</p>
+        <p><strong>Arc</strong> brings over spaces, favorites, tabs and folders. Choose <strong>Review…</strong> beside Arc to see what’s available.</p>
+        <p><strong>Chrome</strong> brings over bookmarks. To include open tabs, press <kbd aria-label="Shift Command D">⇧⌘D</kbd> in each Chrome window first. In Browsy, refresh the list and choose <strong>Review…</strong> beside your profile.</p>
+      </div>
+      <img src="welcome.png" width="480" height="406" alt="Browsy finds Arc and Google Chrome. Each has its own Review button.">
+    </section>
+    <aside>
+      <h2>Still using Arc?</h2>
+      <p><a href="https://resources.arc.net/hc/en-us/articles/44412972248471-Arc-Sunset-Key-Dates-and-What-to-Expect">Arc says its Mac app stops working on December 22, 2026.</a> Save a copy of your spaces and tabs with <a href="https://resources.arc.net/hc/en-us/articles/25583851606039-How-Do-I-Export-My-Data-from-Arc">Arc → Settings → Advanced → Export Data</a>. Keep <strong>Arc Data Export.md</strong> and export passwords separately.</p>
+    </aside>
+    <section class="step">
+      <div>
+        <h2>Check the preview</h2>
+        <p>Review the folder name, page count and sample titles. If a page is missing, go <strong>Back</strong>. When Arc backups are available, you can choose an earlier date in the sidebar menu.</p>
+        <p>Choose <strong>Import</strong> to save the reviewed copy. Your originals stay untouched.</p>
+      </div>
+      <img src="backup-review.png" width="480" height="229" alt="Reviewing a dated Arc backup with one page. The destination is From Arc in the sidebar.">
+    </section>
+    <section class="step">
+      <div>
+        <h2>Find your pages</h2>
+        <p><strong>Show in Sidebar</strong> closes setup and reveals the new folder. Open a page to check it. The rest stay closed until you select them.</p>
+        <p>To add another profile, choose <strong>Import More…</strong> before closing or press <kbd aria-label="Control Command I">⌃⌘I</kbd> later. Browsy skips links already in the same folder.</p>
+      </div>
+      <img src="success.png" width="480" height="286" alt="Five Chrome pages added. Choose Show in Sidebar, Import More, or continue with sign-ins or history.">
+    </section>
+    <details id="exports">
+      <summary>Missing or encrypted bookmarks</summary>
+      <div class="step">
+        <div>
+          <p>If any <strong>Arc</strong> profile has encrypted bookmarks, Browsy skips all separate profile bookmarks. Review the sidebar first. If a profile changes during review, go back and retry or clear <strong>Include bookmarks from all profiles</strong> when available.</p>
+          <p>Use <strong>Choose File… → Arc sidebar, Markdown or HTML…</strong> for an Arc export. A dated backup contains just the sidebar.</p>
+          <p>In <strong>Chrome</strong>, match a numbered profile to the end of <strong>Profile Path</strong> at <code>chrome://version</code>. <a href="https://support.google.com/chrome/answer/96816?hl=en">Export its bookmarks</a>, then click <strong>Use HTML…</strong> beside the profile to keep its number.</p>
+          <p>If the profile is missing, <strong>Choose File… → Chrome bookmarks HTML…</strong> imports into <strong>From Chrome</strong>.</p>
+        </div>
+        <img src="protected-arc.png" width="480" height="481" alt="Arc sidebar review remains available. Chrome Profile 2 shows Use HTML for protected bookmarks.">
+      </div>
+    </details>
+    <section id="passwords" tabindex="-1">
+      <h2>Passwords &amp; cookies</h2>
+      <p>These imports are optional. Choose <strong>See How</strong> after importing or open <strong>File → Import Passwords and Cookies…</strong> at any time.</p>
+      <dl>
+        <dt>Passwords</dt>
+        <dd>Select Arc or Chrome for export instructions, or <a href="https://support.apple.com/guide/passwords/mchl35b12625/mac">export a CSV from Apple Passwords</a>. Choose <strong>Open password manager → Import passwords → Select file</strong>. Select the saved account on a matching login page. This is a one-time copy without iCloud sync.</dd>
+        <dt>Cookies</dt>
+        <dd>Close the sites you want to move. Click <strong>Choose cookie file…</strong> to open your JSON or Netscape <code>cookies.txt</code> export. Select the sites and click <strong>Import selected</strong>. Matching cookies are replaced. Reopen those sites. Some may still ask you to sign in.</dd>
+        <dt>Chrome history</dt>
+        <dd>Select <strong>Chrome → Open history importer</strong>, choose your profile if listed and select only <strong>Browsing history</strong>.</dd>
+      </dl>
+      <p><strong>Keep exports private.</strong> Password CSVs are readable files. Cookies can contain active sessions. Delete these exports after verifying the transfer.</p>
+    </section>
+  </main>
+  <footer>
+    <a href="/">Download Browsy for Mac</a>
+    <a href="https://github.com/josancamon19/browsy-releases/blob/main/docs/migration.md">Guide on GitHub</a>
+  </footer>
+</body>
+</html>
