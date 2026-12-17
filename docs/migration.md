@@ -2,6 +2,8 @@
 
 **Moving from Arc?** [Arc says its Mac app stops working on December 22, 2026](https://resources.arc.net/hc/en-us/articles/44412972248471-Arc-Sunset-Key-Dates-and-What-to-Expect). Save an extra copy while you can. In Arc, choose [**Arc → Settings → Advanced → Export Data**](https://resources.arc.net/hc/en-us/articles/25583851606039-How-Do-I-Export-My-Data-from-Arc) and keep `Arc Data Export.md`. Export passwords separately if you need them.
 
+If you created Easels, [save them as web pages](https://resources.arc.net/hc/en-us/articles/25583851606039-How-Do-I-Export-My-Data-from-Arc) in Arc for Mac 1.171.0 or later. Choose **Window → View Library → Easels → Export All Easels**, unzip the archive and open `index.html` in Browsy. Arc has no export for Boosts.
+
 ## 1. Choose a source
 
 Open [Browsy](https://getbrowsy.web.app/) from Applications. The first window offers to bring over saved pages it finds on your Mac. If you’ve upgraded, opened a link or skipped setup, press **⌃⌘I** (Control–Command–I) or choose **Browsy → Import Browser Data…**.
@@ -26,6 +28,12 @@ If a page is missing, go back and look for an earlier date in the Arc sidebar me
 
 - For Arc, review the sidebar first. If Browsy detects encrypted profile bookmarks, it leaves all separate profile bookmarks out. If a profile changes or a read fails during review, choose **Back** and retry, or clear **Include bookmarks from all profiles** to review just the sidebar. You can add bookmark HTML later with **Choose File… → Arc sidebar, Markdown or HTML…**.
 - For Chrome, [export bookmarks as HTML](https://support.google.com/chrome/answer/96816?hl=en) from the correct profile. Choose **Use HTML…** beside that profile in Browsy to keep the folder name, such as **From Chrome · Profile 2**.
+
+### If you see “The sidebar is full”
+
+The sidebar holds 10,000 entries, including saved pages, folders and pins. An import that would go over the limit stops before saving anything from that batch. Your earlier imports are still there.
+
+Choose **Back**. For Arc, clear **Include bookmarks from all profiles** if available to bring over the sidebar on its own. For either browser, you can also keep the original export, make a smaller copy with just the folders you need and select the copy under **Choose File…**. HTML and Markdown files can be up to 4 MiB each.
 
 ## 3. Choose what happens next
 
