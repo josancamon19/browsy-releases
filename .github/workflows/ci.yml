@@ -1,63 +1,97 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-    paths-ignore: ['**.md']
-  pull_request:
-    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: verify-public-source-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BROWSY_VERSION: '0.1.13'
+  BROWSY_RELEASE_CHANNEL: local
 
 jobs:
   verify:
-    name: Verify on Apple silicon
+    name: Build and verify the open source Mac app
+    if: github.repository == 'josancamon19/browsy-releases' && github.ref == 'refs/heads/verify/source-013'
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 35
+    outputs:
+      digest: ${{ steps.bundle.outputs.digest }}
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+          ref: 1692685727f56b1e4364a085d5f7b131d318a6ce
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           package-manager-cache: false
-
-      # Cache only source downloads. Cargo and scripts/engine.sh validate them
-      # against Cargo.lock and engine.json before building from scratch.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            .build/*/Brave-Browser-arm64.dmg
-          key: downloads-arm64-${{ hashFiles('engine.json', 'Cargo.lock') }}
-
-      - name: Run the background browser suite and installer checks
-        run: make verify
-      - name: Open and cancel the desktop camera, microphone and sharing prompts
-        run: ./scripts/call-test.sh
-      - name: Share a generated tab on this disposable Mac
-        run: ./scripts/share-test.sh
-      - name: Select saved Chrome and Apple Passwords logins in a disposable Mac session
-        run: ./scripts/migration-test.sh --check-selection
-      - name: Check packaging safeguards
-        run: ./tests/release.sh
-      - name: Exercise the download package without publishing
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          BROWSY_VERSION: '0.0.0'
-          BROWSY_RELEASE_CHANNEL: local
+      - name: Check the exact reviewed source and rebuild with empty caches
+        run: |
+          test "$(git rev-parse 'HEAD^{tree}')" = c755923e574d22898f642de02c8c3f1e8b1bde1d
+          test "$(plutil -extract version raw -expect string extension/manifest.json)" = "$BROWSY_VERSION"
+          make verify
+          ./tests/release.sh
+      - name: Check onboarding and selecting an imported login
+        run: |
+          ./scripts/welcome-test.sh
+          ./scripts/migration-test.sh --check-selection
+      - name: Check media prompts and share a generated tab
+        run: |
+          ./scripts/call-test.sh
+          ./scripts/share-test.sh
+      - name: Package and check the ad hoc disk image and website
+        id: bundle
         run: |
           ./scripts/package-release.sh --local
           ./scripts/stage-site.sh dist/Browsy-arm64.dmg
           node tests/site.mjs
-          cd .build/hosting
-          shasum -a 256 -c Browsy-arm64.dmg.sha256
+          cmp dist/Browsy-arm64.dmg .build/hosting/Browsy-arm64.dmg
+          cmp dist/Browsy-arm64.dmg.sha256 .build/hosting/Browsy-arm64.dmg.sha256
+          mv .build/hosting "$RUNNER_TEMP/hosting"
+          cd "$RUNNER_TEMP/hosting"
           grep -qi 'not notarized' index.html
+          shasum -a 256 -c Browsy-arm64.dmg.sha256
+          echo "digest=$(shasum -a 256 Browsy-arm64.dmg | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Keep the verified public build for one day
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: artifact
+        with:
+          name: public-apple-silicon-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hosting/
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  check:
+    needs: verify
+    name: Check the disk image on a second clean Mac
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 1692685727f56b1e4364a085d5f7b131d318a6ce
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          path: ${{ runner.temp }}/staged
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Copy, eject and exercise the unmodified app
+        env:
+          BROWSY_DIGEST: ${{ needs.verify.outputs.digest }}
+        run: |
+          mv "$RUNNER_TEMP/staged/Browsy-arm64.dmg" "$RUNNER_TEMP/Browsy-arm64.dmg"
+          node tests/package-install.mjs
