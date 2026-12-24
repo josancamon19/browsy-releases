@@ -117,4 +117,4 @@ See [the testing guide](docs/testing.md) for interactive import tests, live chec
 
 ## License
 
-Browsy’s source code is available under the [Mozilla Public License 2.0](LICENSE). The browser engine, third-party libraries and site icons have their own licenses and terms. See [source and notices](NOTICE.md).
+Browsy’s source code is available under the [MIT license](LICENSE). The browser engine, third-party libraries and site icons have their own licenses and terms. See [source and notices](NOTICE.md).

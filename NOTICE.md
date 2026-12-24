@@ -1,10 +1,12 @@
 # Browsy source and notices
 
-Browsy’s Rust core, native Mac interface, bundled browser extension, build scripts, tests, documentation and website are available under the [Mozilla Public License, version 2.0](LICENSE). This notice applies to the original Browsy work in this directory and its subdirectories.
-
-> This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+Browsy’s Rust core, native Mac interface, bundled browser extension, build scripts, tests, documentation and website are available under the [MIT license](LICENSE). This notice applies to the original Browsy work in this directory and its subdirectories.
 
 ## Browser engine
+
+The Brave Browser Framework and changes to files covered by the Mozilla Public License remain under MPL 2.0.
+
+> This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 The build downloads the Apple silicon release pinned in [engine.json](engine.json). The [Brave Browser Framework](https://github.com/brave/brave-core) supplies Chromium, V8, WebGL, DevTools and extension support. The current pin is [Brave v1.101.66](https://github.com/brave/brave-browser/releases/tag/v1.101.66). Its [corresponding Brave source](https://github.com/brave/brave-core/tree/v1.101.66) is available under MPL 2.0. Open `chrome://credits` in Browsy for the licenses and attribution for Chromium components.
 
