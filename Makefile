@@ -37,6 +37,7 @@ e2e: smoke ui-test startup-test
 	node tests/e2e/editor.mjs
 	node tests/e2e/privacy.mjs
 	node tests/e2e/notifications.mjs
+	node tests/e2e/passkeys.mjs
 	./scripts/media-test.sh
 	node tests/e2e/cookies.mjs
 	node tests/e2e/chrome-history.mjs
@@ -55,6 +56,7 @@ verify: test e2e
 	BROWSY_CHECK_TAB_LAYOUT=1 BROWSY_CHECK_SWITCHES=1 ./scripts/ui-test.sh --bench
 	python3 -I -B tests/branding.test.py
 	python3 -I -B tests/product-ui.test.py
+	python3 -I -B tests/passkeys.test.py
 	./scripts/check-bundle.sh
 	./tests/launcher.sh
 	./tests/install.sh

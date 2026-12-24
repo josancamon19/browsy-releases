@@ -35,18 +35,13 @@ check_bundle() {
     done
     check_value "$tools/manifest.json" name Browsy
     local strings="$bundle/Resources/en.lproj/InfoPlist.strings" key message
-    for key in NSCameraUsageDescription NSMicrophoneUsageDescription NSAudioCaptureUsageDescription; do
+    for key in NSCameraUsageDescription NSMicrophoneUsageDescription NSAudioCaptureUsageDescription \
+               NSWebBrowserPublicKeyCredentialUsageDescription NSBluetoothAlwaysUsageDescription; do
         message=$(plutil -extract "$key" raw -expect string "$plist")
         [[ "$message" == *Browsy* ]] || fail "Unexpected $key prompt in $1."
         check_value "$strings" "$key" "$message"
     done
-    codesign -d --xml --entitlements - "$1" 2>/dev/null | python3 -I -c '
-import plistlib, sys
-data = sys.stdin.buffer.read()
-expected = {"com.apple.security.device.camera": True, "com.apple.security.device.audio-input": True}
-if (plistlib.loads(data) if data else {}) != (expected if sys.argv[1] == "com.browsy.desktop" else {}):
-    sys.exit("Unexpected entitlements for " + sys.argv[1])
-' "$2"
+    python3 -IB scripts/passkeys.py check-build "$1" "$2"
     # Check only our executable. Chromium itself implements these flags,
     # but neither the browser nor debugging helper should pass them.
     python3 -I -c '
@@ -82,14 +77,20 @@ PYTHON
 }
 
 check_bundle dist/Browsy.app com.browsy.desktop Browsy
-agent=".build/Browsy Agent.app"
-check_bundle "$agent" com.browsy.desktop.agent "Browsy Agent"
-check_value "$agent/Contents/Info.plist" LSBackgroundOnly true bool
-for key in CFBundleDocumentTypes CFBundleURLTypes NSUserActivityTypes; do
-    if plutil -type "$key" "$agent/Contents/Info.plist" >/dev/null 2>&1; then
-        fail "The background helper must not register $key."
-    fi
-done
+check_agent() {
+    check_bundle "$1" "$2" "$3"
+    local key
+    for key in CFBundleDocumentTypes CFBundleURLTypes NSUserActivityTypes; do
+        if plutil -type "$key" "$1/Contents/Info.plist" >/dev/null 2>&1; then
+            fail "$3 must not register $key."
+        fi
+    done
+}
+check_agent ".build/Browsy Agent.app" com.browsy.desktop.agent "Browsy Agent"
+check_value ".build/Browsy Agent.app/Contents/Info.plist" LSBackgroundOnly true bool
+if [[ -f dist/Browsy.app/Contents/embedded.provisionprofile ]]; then
+    check_agent ".build/Browsy Preview.app" com.browsy.desktop.preview "Browsy Preview"
+fi
 [[ -x ./browsy ]] || fail "Missing executable ./browsy launcher."
 [[ -x "dist/Install Browsy.command" ]] || fail "Missing executable Browsy installer."
 cmp scripts/install.sh "dist/Install Browsy.command"

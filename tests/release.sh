@@ -12,4 +12,5 @@ if [[ -e scripts/publish-download.sh || -e scripts/transfer.py || -e tests/trans
     env -i PATH="$PATH" python3 -I -B scripts/public-source.py
     env -i PATH="$PATH" python3 -I -B tests/transfer.test.py
 fi
+env -i PATH="$PATH" python3 -I -B tests/passkeys.test.py
 exec env -i PATH="$PATH" python3 -I -B tests/release.py

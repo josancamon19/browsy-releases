@@ -102,12 +102,13 @@ function renderSites() {
 }
 
 byId('copy-address').onclick=async()=>{
-  const address=document.querySelector('.address code:not([hidden])');
+  const address=document.querySelector('.address code');
+  if (address.closest('[hidden]')) return;
   try {
     await navigator.clipboard.writeText(address.textContent);
-    if (!address.hidden) copyStatus.textContent='Copied.';
+    if (!address.closest('[hidden]')) copyStatus.textContent='Copied.';
   } catch {
-    if (address.hidden) return;
+    if (address.closest('[hidden]')) return;
     window.getSelection().selectAllChildren(address);
     copyStatus.textContent='Press ⌘C to copy.';
   }

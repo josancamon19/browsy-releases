@@ -16,33 +16,50 @@
     <h1>Browsy</h1>
     <p class="intro">A fast, minimal browser for Mac. Organize tabs in folders, use Chrome extensions and block trackers by default.</p>
     <a class="comparison" href="/performance.html">@@HIGHLIGHT@@ <span aria-hidden="true">→</span></a>
-    <a class="download" href="https://github.com/josancamon19/browsy-releases/releases/download/v@@VERSION@@/Browsy-arm64.dmg" download="Browsy-arm64.dmg">
+    <a class="download" aria-describedby="requirements signing" href="https://github.com/josancamon19/browsy-releases/releases/download/v@@VERSION@@/Browsy-arm64.dmg" download="Browsy-arm64.dmg">
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M10 2.5v10M6 9l4 4 4-4M3.25 13.5v2.25a1.5 1.5 0 0 0 1.5 1.5h10.5a1.5 1.5 0 0 0 1.5-1.5V13.5"/>
       </svg>
       Download for Mac
     </a>
-    <p class="compatibility">Apple silicon <span>·</span> macOS 15+ <span>·</span> @@SIZE@@</p>
-    <p class="status">@@STATUS@@</p>
-    <details>
-      <summary>How to install</summary>
+    <p class="compatibility" id="requirements">Apple silicon <span>·</span> macOS 15+ <span>·</span> @@SIZE@@</p>
+    <p class="status" id="signing">@@STATUS@@</p>
+    <section id="install" aria-label="How to install Browsy">
+      <div class="drag" aria-hidden="true">
+        <img src="/browsy.png?v=@@VERSION@@" width="56" height="56" alt="">
+        <svg class="arrow" viewBox="0 0 42 20" fill="currentColor">
+          <path d="M0 8h4v4H0zm8 0h4v4H8zm8 0h18l-6-6 2-2 10 10-10 10-2-2 6-6H16z"/>
+        </svg>
+        <svg class="folder" viewBox="0 0 64 56">
+          <path fill="#128bd0" d="M2 12a5 5 0 0 1 5-5h16c5 0 5 5 10 5h24a5 5 0 0 1 5 5v27a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5z"/>
+          <rect x="4" y="14" width="56" height="31" rx="4" fill="#e5f6ff"/>
+          <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#79d6ff"/><stop offset="1" stop-color="#42b3f5"/></linearGradient></defs>
+          <rect x="2" y="16" width="60" height="35" rx="5" fill="url(#sky)"/>
+          <path d="M34 24 23 43m7-19 11 19m-20-6h22" stroke="#2085c3" fill="none" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <ol>
+        <li>Open <strong>Browsy-arm64.dmg</strong>.</li>
+        <li>Drag <strong>Browsy</strong> into <strong>Applications</strong>.</li>
+        <li>Eject the disk image, then open Browsy from <strong>Applications</strong>.</li>
+      </ol>
+    </section>
+    @@GUIDANCE@@
+    <details id="setup">
+      <summary>Mac requirements, setup and updates</summary>
       <div class="help">
-        <ol>
-          <li>Open <strong>Browsy-arm64.dmg</strong>.</li>
-          <li>Drag Browsy to Applications and eject the disk image.</li>
-          <li>Open Browsy from Applications.</li>
-        </ol>
-        @@GUIDANCE@@
-        <p>To open links in Browsy by default, go to <strong>System Settings → Desktop &amp; Dock</strong>. Choose Browsy under <a href="https://support.apple.com/en-us/102362">Default web browser</a>.</p>
+        <p><strong>Check your Mac.</strong> Open the Apple menu → About This Mac. Look for an Apple M-series chip and macOS 15 or later. Intel Macs can’t run this build.</p>
+        <p><strong>Can’t find the download?</strong> In Finder, press <kbd aria-label="Option Command L">⌥⌘L</kbd> to open Downloads. If you double-clicked the app in the disk image and see <strong>Install and Open</strong>, choose it to copy Browsy and launch it.</p>
+        <p><strong>Updates are manual.</strong> Quit Browsy with ⌘Q and replace your existing copy in the same Applications folder. If you built Browsy from source, look in your home folder’s Applications folder. Reopen Browsy and check <strong>Browsy → About Browsy</strong> for version @@VERSION@@.</p>
+        <p><strong>Open links in Browsy.</strong> Choose <strong>Make Browsy the Default Browser…</strong> from the Browsy menu if available. You can also open <strong>System Settings → Desktop &amp; Dock</strong> and select Browsy under <a href="https://support.apple.com/en-us/102362">Default web browser</a>.</p>
         <p>Upgrading from JBrowse? Quit JBrowse before opening Browsy. Browsy moves your old profile if you don’t already have a Browsy profile. Replace any JBrowse shortcut in the Dock.</p>
-        <p>Browsy stores its encryption key in Keychain under its original name, <strong>JBrowse Encryption</strong>. If macOS asks for access again after an update, pages may pause until you respond.</p>
-        <p><strong>Updates are manual.</strong> Quit Browsy with ⌘Q and replace your existing copy in the same Applications folder. If you built Browsy from source, look in your home folder’s Applications folder. Reopen Browsy and check <strong>Browsy → About Browsy</strong> for the new version.</p>
+        <p>On first launch or after an update, macOS may ask whether Browsy can use <strong>JBrowse Encryption</strong>. This is the original name of its Keychain item. Some pages may pause until you respond.</p>
         <p><a href="/Browsy-arm64.dmg.sha256" download>Download SHA-256 checksum</a></p>
       </div>
     </details>
     <details id="migration">
       <summary>Move from Arc or Chrome</summary>
-      <div class="help">
+      <div class="help" id="move-tabs">
         <ol>
           <li>Open Browsy. On first launch, it looks for Arc sidebars and Chrome bookmarks on this Mac.</li>
           <li>Pick your Chrome profile or Arc sidebar, then choose <strong>Review…</strong>. To see older Arc backups, open <strong>Current sidebar</strong>.</li>
@@ -51,6 +68,14 @@
         <p>Your originals stay untouched. Pages open only when you click them. Passwords and cookies are separate, optional imports.</p>
         <a href="/migrate/">See the import screens</a>
         <p>Skipped setup or have an export? Press <strong>⌃⌘I</strong> or choose <strong>Browsy → Import Browser Data…</strong>. Use <strong>Choose File…</strong> for Arc backups, Markdown or bookmarks HTML. For encrypted Chrome bookmarks, select <strong>Use HTML…</strong> beside your profile.</p>
+      </div>
+    </details>
+    <details id="keychain">
+      <summary>Why does macOS ask for Keychain access?</summary>
+      <div class="help">
+        <p>Browsy was originally called JBrowse. It kept the name <strong>JBrowse Encryption</strong> for the key that protects your saved passwords and cookies. This lets you keep using them after an update.</p>
+        <p>Check that the macOS dialog names <strong>Browsy</strong> and that exact item. If you weren’t opening or updating Browsy, or the request looks unfamiliar, choose <strong>Deny</strong>. Never enter your Mac password on a web page.</p>
+        <p>A one-time approval expires. An update can also make macOS ask again, especially for a locally signed build. <a href="https://support.apple.com/guide/mac-help/allow-apps-to-access-your-keychain-kychn002/mac">Read Apple’s guide to Keychain access</a>.</p>
       </div>
     </details>
   </main>

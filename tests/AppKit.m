@@ -13,6 +13,7 @@ static NSMutableString *logText;
 static __weak NSButton *originalCode;
 static BrowsyRail *closingRail;
 extern BOOL BrowsyHasSnapshot(BrowsyRail *rail);
+extern NSString *BrowsyCheckPasskeys(void);
 extern NSString *BrowsyCheckMediaPanel(NSMenu *app,NSData *(^render)(NSView *));
 static int step, tries;
 static CGFloat expandedLeft;
@@ -280,6 +281,42 @@ static NSData *snapshot(NSView *view, NSInteger scale) {
     return [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
 }
 
+// Check painted pixels, including the tint applied by AppKit. Labels, hover
+// backgrounds and active indicators are neutral, and must not pass on their own.
+static BOOL hasIconColor(NSButton *row,NSInteger scale,BOOL orange) {
+    NSData *png=snapshot(row,scale);
+    if (!png) return NO;
+    NSBitmapImageRep *bitmap=[[NSBitmapImageRep alloc] initWithData:png];
+    NSInteger count=0;
+    for (NSInteger y=0;y<bitmap.pixelsHigh;y++) for (NSInteger x=0;x<bitmap.pixelsWide;x++) {
+        NSColor *pixel=[[bitmap colorAtX:x y:y] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+        if (pixel.alphaComponent<0.5) continue;
+        CGFloat r=pixel.redComponent,g=pixel.greenComponent,b=pixel.blueComponent;
+        if (orange ? r>g+0.24 && g>b+0.04 : MAX(MAX(r,g),b)-MIN(MIN(r,g),b)>0.20) {
+            if (++count>=12*scale*scale) return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL checkTabColors(void) {
+    BrowsyRail *rail=[[BrowsyRail alloc] initWithFrame:NSMakeRect(0,0,218,400)];
+    NSButton *(^navigate)(NSString *)=^NSButton *(NSString *address) {
+        NSDictionary *tab=@{@"name":@"Same title",@"url":address,@"tab":@1,@"active":@YES};
+        [rail update:@{@"tabs":@[tab],@"favorites":@[],@"saved_count":@0,@"selection":@1,
+                       @"selected_item":@0,@"selected_saved":NSNull.null,@"revision":@1} windows:@[]];
+        return button(rail,@"Same title");
+    };
+    NSButton *row=navigate(@"https://www.alpha.invalid/one");
+    if (!hasIconColor(row,1,NO)) return NO;
+    NSData *original=snapshot(row,2);
+    if (navigate(@"https://alpha.invalid/two")!=row || ![original isEqual:snapshot(row,2)]) return NO;
+    id old=[row valueForKey:@"favicon"];
+    if (navigate(@"https://bravo.invalid/")!=row || [original isEqual:snapshot(row,2)] ||
+        !old || old==[row valueForKey:@"favicon"] || !hasIconColor(row,2,NO)) return NO;
+    return navigate(@"chrome://settings/")==row && ![row valueForKey:@"favicon"];
+}
+
 static BOOL captureRail(BrowsyRail *rail, NSInteger scale) {
     NSString *output=NSProcessInfo.processInfo.environment[@"BROWSY_UI_IMAGES"];
     NSAppearance *old=rail.appearance;
@@ -289,6 +326,10 @@ static BOOL captureRail(BrowsyRail *rail, NSInteger scale) {
         [rail layoutSubtreeIfNeeded];
         NSData *image=snapshot(rail,scale);
         if (!image) break;
+        for (NSString *name in @[@"Gmail",@"Calendar",@"Claude",@"ChatGPT",@"GitHub",
+                                  @"localhost:3000",@"localhost:5173"]) {
+            if (!hasIconColor(button(rail,name),scale,NO)) return NO;
+        }
         [captures addObject:image];
         if (output.length && captures.count<=2) {
             NSString *name=scale==2 ? [style stringByAppendingString:@"@2x"] : style;
@@ -589,14 +630,23 @@ static void runStep(void) {
             if (![NSApp.mainMenu.itemArray.firstObject.title isEqual:@"Browsy"]) {
                 finish(@"Unexpected app menu name"); return;
             }
+            NSMenuItem *passkeys=[NSApp.helpMenu itemWithTitle:@"Passkeys…"];
+            if (!passkeys.target || ![passkeys.target respondsToSelector:passkeys.action] ||
+                ![passkeys.target respondsToSelector:@selector(validateMenuItem:)] ||
+                [(id<NSMenuItemValidation>)passkeys.target validateMenuItem:passkeys]) {
+                finish(@"Passkey help must exist and stay disabled in background sessions");return;
+            }
+            NSString *passkeyError=BrowsyCheckPasskeys();
+            if (passkeyError) { finish(passkeyError);return; }
+            [logText appendString:@"✓ Explain passkey availability and nearby-device sign-in without asking for access\n"];
             NSString *mediaError=BrowsyCheckMediaPanel(NSApp.mainMenu.itemArray.firstObject.submenu,
                 ^NSData *(NSView *panel) { return snapshot(panel,2); });
             if (mediaError) { finish(mediaError);return; }
             [logText appendString:@"✓ Check offscreen media controls, denied requests and missing inputs without touching devices\n"];
-            if (!captureRail(rail,1) || !captureRail(rail,2)) {
-                finish(@"Sidebar colors were stale after changing appearance");return;
+            if (!checkTabColors() || !captureRail(rail,1) || !captureRail(rail,2)) {
+                finish(@"Missing or stale site colors after navigation or an appearance change");return;
             }
-            [logText appendString:@"✓ Restore the light sidebar after a dark appearance change at 1× and 2×\n"];
+            [logText appendString:@"✓ Check site colors after navigation and light/dark switches at 1× and 2×\n"];
             NSSize size=rail.frame.size;
             [rail setFrameSize:NSMakeSize(111,size.height)];
             NSData *port3000=snapshot(button(rail,@"localhost:3000"),1);
@@ -1408,6 +1458,17 @@ static void runStep(void) {
             }
             NSButton *personal=button(rail,@"Personal");
             if (!personal || !button(rail,@"Local test") || !button(rail,@"Local QA") || win.tabs.count!=5) break;
+            // Only the home page served the orange icon. Its shortcut is
+            // closed, so displaying it here must use the disposable cache.
+            NSButton *home=button(rail,@"Local test");
+            if (![[home valueForKey:@"favicon"] image]) {
+                if (tries==90) {finish(@"Missing cached site icon after restart");return;}
+                break;
+            }
+            if (!hasIconColor(home,2,YES) || [[home valueForKey:@"item"][@"tab"] longLongValue]) {
+                finish(@"Lost the original icon color or opened the closed shortcut");return;
+            }
+            [logText appendString:@"✓ Draw the local site's cached icon in color without opening its closed bookmark\n"];
             if (![win.tabs.firstObject.URL isEqual:BrowsyImportURL] ||
                 ![firstTab(rail).title isEqual:@"Import into Browsy"]) {
                 finish(@"The dragged tab did not retain its first position across restart");return;

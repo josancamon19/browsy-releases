@@ -8,6 +8,10 @@ if [[ "$destination" == "$PWD/.build/Browsy Agent.app" ]]; then
     identifier=com.browsy.desktop.agent
     [[ "$(plutil -extract LSBackgroundOnly raw -expect bool "$staged/Contents/Info.plist")" == true ]] ||
         { echo 'Expected a background-only helper.' >&2; exit 1; }
+elif [[ "$destination" == "$PWD/.build/Browsy Preview.app" ]]; then
+    identifier=com.browsy.desktop.preview
+    [[ ! -e "$staged/Contents/embedded.provisionprofile" ]] ||
+        { echo 'Unexpected profile on visible agent.' >&2; exit 1; }
 else
     [[ "$destination" == "$PWD/dist/Browsy.app" || "$destination" == "$HOME/Applications/Browsy.app" ]] ||
         { echo 'Unexpected application destination.' >&2; exit 1; }

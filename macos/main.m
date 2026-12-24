@@ -1,4 +1,5 @@
 #import "Browser.h"
+#import "Favicons.h"
 #import "Welcome.h"
 #import <Cocoa/Cocoa.h>
 #import <objc/runtime.h>
@@ -160,7 +161,13 @@ static int enterBrowser(int count, const char **args, void *sidebar, bool agent)
     testArgs[count]=NULL;
     args=testArgs;
 #endif
-    @autoreleasepool { BrowsyInstall(sidebar,agent); openInitialWindow(count,args,agent); }
+    @autoreleasepool {
+        // The Rust launcher supplies this path for both normal and temporary sessions.
+        if (count>1 && !strncmp(args[1],"--user-data-dir=/",17))
+            [BrowsyFavicon useUserDataDirectory:@(args[1]+16)];
+        BrowsyInstall(sidebar,agent);
+        openInitialWindow(count,args,agent);
+    }
 #ifdef BROWSY_TEST_BUILD
     extern void BrowsyRunNativeTests(int, const char **);
     if (!agent) return 1;
@@ -232,7 +239,7 @@ static int enterBrowser(int count, const char **args, void *sidebar, bool agent)
     return ChromeMain(count, args);
 }
 
-#if defined(BROWSY_BACKGROUND) && !defined(BROWSY_VERIFY_STARTUP)
+#if (defined(BROWSY_BACKGROUND) || defined(BROWSY_VISIBLE_AGENT)) && !defined(BROWSY_VERIFY_STARTUP)
 int main(int argc,char **argv) {
     // Reject Finder launches before the Rust bootstrap can touch a profile.
     if (argc<3 || strcmp(argv[1],"--agent")) return 2;
@@ -253,7 +260,15 @@ int main(int argc,char **argv) {
     }
 #endif
 #else
-int main(void) {
+int main(int argc,char **argv) {
+#if !defined(BROWSY_BACKGROUND) && !defined(BROWSY_VISIBLE_AGENT)
+    // Leave ordinary launches, forwarded arguments and agent sessions alone.
+    // Don't initialize AppKit before Chromium on the normal startup path.
+    if (argc==1 && !strncmp(argv[0],"/Volumes/",9)) @autoreleasepool {
+        extern BOOL BrowsyOfferInstall(void);
+        if (BrowsyOfferInstall()) return 0;
+    }
+#endif
 #endif
 #ifdef BROWSY_BACKGROUND
     @autoreleasepool { requireBackground(); }

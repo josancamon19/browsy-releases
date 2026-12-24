@@ -7,6 +7,7 @@ import {click,fixture,focus,home,log,visit,withProfile} from './session.mjs';
 const legacyMedia=process.env.BROWSY_E2E_APP && /^0\.1\.(?:[4-9]|10)$/.test(process.env.BROWSY_VERSION);
 const legacyGuide=process.env.BROWSY_E2E_APP && /^0\.1\.(?:[4-9]|1[01])$/.test(process.env.BROWSY_VERSION);
 const legacyFileMenu=process.env.BROWSY_E2E_APP && /^0\.1\.(?:[4-9]|1[0-2])$/.test(process.env.BROWSY_VERSION);
+const legacyArcExport=process.env.BROWSY_E2E_APP && /^0\.1\.(?:[4-9]|1[0-3])$/.test(process.env.BROWSY_VERSION);
 
 async function checkSource(tab,browser) {
   const [choice,visible,version]=await tab.evaluate(`[
@@ -37,8 +38,13 @@ async function checkSource(tab,browser) {
   }
   assert.ok(text.includes('CSV from Apple Passwords') && text.includes('don’t sync with iCloud'));
   for (const [source,menu] of [['arc','Import Arc Tabs and Folders…'],['chrome','Import Chrome Bookmarks…']]) {
-    assert.equal(text.includes(source+'://password-manager/settings'),source===browser);
+    assert.equal(text.includes(source+'://password-manager/settings'),source===browser && (source==='chrome'||!!legacyArcExport));
     assert.equal(text.includes(menu),source===browser);
+  }
+  if (!legacyArcExport) {
+    assert.equal(text.includes('before Arc shut down'),browser==='arc');
+    assert.equal(text.includes('signed-out screen'),browser==='arc');
+    assert.ok(!text.includes('Settings → Advanced → Export Data'));
   }
   assert.ok(text.includes('Choose File…'));
   if (legacyFileMenu) {
@@ -79,12 +85,17 @@ async function checkGuideLink(tab) {
   await click(tab,'#sources input[value="arc"]');
   await checkSource(tab,'arc');
   assert.deepEqual(await tab.evaluate('[location.hash,history.length,'+feedback+']'),['#arc',length,'']);
-  await copy('arc');
+  if (legacyArcExport) await copy('arc');
+  else {
+    assert.equal(await tab.evaluate('document.querySelector("#copy-address").checkVisibility()'),false);
+    await click(tab,'#sources input[value="chrome"]');
+    await checkSource(tab,'chrome');
+  }
   await tab.evaluate('navigator.clipboard.writeText=async()=>{throw Error("Denied")};void 0');
   await click(tab,'#copy-address');
   assert.deepEqual(await tab.evaluate('[getSelection().toString(),'+feedback+']'),
-    ['arc://password-manager/settings','Press ⌘C to copy.']);
-  log('The welcome link and Copy address followed the selected browser, including manual copy on denial');
+    [(legacyArcExport?'arc':'chrome')+'://password-manager/settings','Press ⌘C to copy.']);
+  log('Verified source-specific password guidance and manual copy on clipboard denial');
 }
 
 async function switchSource(tab) {

@@ -1,4 +1,5 @@
 #import "Browser.h"
+#import "Favicons.h"
 #import "Welcome.h"
 
 static NSColor *rgb(unsigned value) {
@@ -60,48 +61,101 @@ static void symbol(NSString *name, NSPoint center, CGFloat size, NSColor *color)
     [image drawInRect:rect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
 }
 
-static void favicon(NSString *url,NSPoint center,CGFloat size) {
-    static NSDictionary *sites;
-    static NSMutableDictionary *images;
-    if (!images) {
-        sites = @{@"github.com":@"github.svg",@"chatgpt.com":@"chatgpt.svg",
-                  @"claude.ai":@"claude.ico"};
-        images = [NSMutableDictionary dictionary];
+// Keep a site's color stable across launches, paths and title changes.
+static NSColor *siteColor(NSString *host) {
+    static const unsigned colors[][2]={
+        {0x2666c5,0x83b8ff},{0xb83d50,0xff92a1},{0x167752,0x6edca8},
+        {0x7546b5,0xc6a0ff},{0x9c5213,0xffbb72},{0x08718c,0x70d3ed},
+        {0x4555bd,0x9eaeff},{0x04776f,0x62dbce},{0xaa3679,0xff94d2},
+        {0x54722a,0xb2d37d},{0xb84129,0xff9b7b},{0x8c429e,0xe6a0fa}
+    };
+    uint32_t hash=2166136261u;
+    for (NSUInteger i=0;i<host.length;i++) hash=(hash^[host characterAtIndex:i])*16777619u;
+    const unsigned *pair=colors[hash%(sizeof(colors)/sizeof(colors[0]))];
+    return tone(pair[0],pair[1]);
+}
+
+static void monogram(NSString *host,NSRect rect) {
+    CGFloat size=NSWidth(rect);
+    rounded(rect,round(size*0.25),siteColor(host));
+    NSColor *foreground=tone(0xffffff,0x17191f);
+    NSString *letter=[[host substringWithRange:[host rangeOfComposedCharacterSequenceAtIndex:0]] uppercaseString];
+    NSDictionary *attributes=@{NSFontAttributeName:[NSFont systemFontOfSize:round(size*0.68) weight:NSFontWeightBold],
+                               NSForegroundColorAttributeName:foreground};
+    NSSize text=[letter sizeWithAttributes:attributes];
+    if (text.width>size-1) {
+        symbol(@"globe",NSMakePoint(NSMidX(rect),NSMidY(rect)),size*0.61,foreground);
+        return;
     }
-    NSString *host = [NSURL URLWithString:url].host.lowercaseString ?: @"";
-    NSString *file = sites[host];
-    if (file) {
-        NSImage *image = images[file];
-        if (!image) {
-            NSURL *dir = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"sites"];
-            image = [[NSImage alloc] initWithContentsOfURL:[dir URLByAppendingPathComponent:file]];
-            if (image) images[file] = image;
+    [letter drawAtPoint:NSMakePoint(round(NSMidX(rect)-text.width/2),round(NSMidY(rect)-text.height/2))
+         withAttributes:attributes];
+}
+
+static void favicon(NSString *address,NSImage *cached,NSPoint center,CGFloat size) {
+    NSURL *url=[NSURL URLWithString:address];
+    NSString *host=url.host.lowercaseString ?: @"";
+    BOOL web=[url.scheme isEqual:@"https"] || [url.scheme isEqual:@"http"];
+    NSRect rect=NSMakeRect(round(center.x-size/2),round(center.y-size/2),size,size);
+    if (web && host.length) {
+        if ([host hasPrefix:@"www."] && host.length>4) host=[host substringFromIndex:4];
+        // The two bundled vector marks are masks. Give each a distinct
+        // contrast-aware ink, leaving full-color site artwork untouched.
+        NSColor *tint=cached.isTemplate ? siteColor(host) : nil;
+        NSString *file=nil;
+        if ((!cached || tint) && [host isEqual:@"github.com"]) {
+            file=@"github.svg"; tint=tone(0x6542b4,0xc0a5ff);
+        } else if ((!cached || tint) && [host isEqual:@"chatgpt.com"]) {
+            file=@"chatgpt.svg"; tint=tone(0x00836a,0x45d6ac);
+        } else if (!cached && [host isEqual:@"claude.ai"]) file=@"claude.ico";
+        NSImage *image=cached;
+        if (file) {
+            static NSMutableDictionary *images;
+            if (!images) images=[NSMutableDictionary dictionary];
+            if (!images[file]) {
+                NSURL *sites=[NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"sites"];
+                images[file]=[[NSImage alloc] initWithContentsOfURL:[sites URLByAppendingPathComponent:file]];
+            }
+            if (images[file]) image=images[file];
+            else tint=nil;
         }
         if (image) {
-            NSRect rect=NSMakeRect(round(center.x-size/2),round(center.y-size/2),size,size);
-            {
-                // Respect the alpha channel of single-color site marks in both appearances.
-                NSGraphicsContext *ctx = NSGraphicsContext.currentContext;
-                CGContextRef cg = ctx.CGContext;
-                CGContextBeginTransparencyLayerWithRect(cg,rect,NULL);
-                [image drawInRect:rect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
-                [ink() setFill];
+            CGContextRef cg=NSGraphicsContext.currentContext.CGContext;
+            if (tint) CGContextBeginTransparencyLayerWithRect(cg,rect,NULL);
+            [image drawInRect:rect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+                     fraction:1 respectFlipped:YES hints:nil];
+            if (tint) {
+                [tint setFill];
                 NSRectFillUsingOperation(rect,NSCompositingOperationSourceAtop);
                 CGContextEndTransparencyLayer(cg);
             }
             return;
         }
+        if ([host isEqual:@"mail.google.com"]) {
+            symbol(@"envelope.fill",center,size*0.78,tone(0xd03933,0xff796e));
+        } else if ([host isEqual:@"calendar.google.com"]) {
+            symbol(@"calendar",center,size*0.82,tone(0x1765d3,0x78b5ff));
+        } else if ([host isEqual:@"localhost"] || [host isEqual:@"127.0.0.1"] || [host isEqual:@"::1"]) {
+            NSColor *colors[]={tone(0x1366c5,0x82baff),tone(0x117453,0x56d5ad),
+                               tone(0x8640ac,0xd7a1ff),tone(0xa45110,0xffb56d)};
+            symbol(@"terminal.fill",center,size*0.8,colors[url.port.unsignedIntegerValue%4]);
+        } else if ([host isEqual:@"chromewebstore.google.com"]) {
+            symbol(@"puzzlepiece.extension.fill",center,size*0.78,tone(0x16805f,0x57deb3));
+        } else monogram(host,rect);
+        return;
     }
-    NSString *glyph = @"globe";
-    if ([host isEqual:@"localhost"]||[host isEqual:@"127.0.0.1"]||[host isEqual:@"::1"]) glyph = @"terminal";
-    else if ([host isEqual:@"mail.google.com"]) glyph = @"envelope.fill";
-    else if ([host isEqual:@"calendar.google.com"]) glyph = @"calendar";
-    else if ([host isEqual:@"newtab"]||!url.length) glyph = @"square.on.square";
-    else if ([host isEqual:@"extensions"]||[host isEqual:@"chromewebstore.google.com"]) glyph = @"puzzlepiece.extension";
-    else if ([url hasPrefix:@"chrome-extension:"]) glyph = @"square.grid.2x2";
-    else if ([url hasPrefix:@"file:"]) glyph = @"doc";
-    else if ([host isEqual:@"settings"]) glyph = @"gearshape";
-    symbol(glyph,center,size*0.78,size>16 ? ink() : muted());
+
+    NSString *glyph=@"globe";
+    NSColor *color=tone(0x3f68b9,0x8cbbff);
+    if ([host isEqual:@"newtab"] || !address.length) glyph=@"square.on.square";
+    else if ([host isEqual:@"extensions"] || [address hasPrefix:@"chrome-extension:"]) {
+        glyph=[host isEqual:@"extensions"] ? @"puzzlepiece.extension" : @"square.grid.2x2";
+        color=tone(0x7b4ab9,0xc7a1ff);
+    } else if ([address hasPrefix:@"file:"]) glyph=@"doc.fill";
+    else if ([host isEqual:@"history"]) glyph=@"clock.arrow.circlepath";
+    else if ([host isEqual:@"downloads"]) {
+        glyph=@"arrow.down.circle"; color=tone(0x04776f,0x55d5b0);
+    } else if ([host isEqual:@"settings"]) glyph=@"gearshape.fill";
+    symbol(glyph,center,size*0.78,color);
 }
 
 @interface BrowsyFlippedView : NSView
@@ -159,6 +213,7 @@ typedef NS_ENUM(NSInteger,BrowsyDropMark) {BrowsyDropNone,BrowsyDropBefore,Brows
 @property(nonatomic,copy) NSString *kind;
 @property(nonatomic,copy) NSString *icon;
 @property(nonatomic,copy) NSString *compactTitle;
+@property(nonatomic) BrowsyFavicon *favicon;
 @property(nonatomic) NSDictionary *item;
 @property(nonatomic) BOOL over;
 @property(nonatomic) BOOL overClose;
@@ -352,7 +407,7 @@ typedef NS_ENUM(NSInteger,BrowsyDropMark) {BrowsyDropNone,BrowsyDropBefore,Brows
         rounded(line,1,accent());
     }
     if (tile) {
-        favicon(_item[@"url"],NSMakePoint(round(w/2),y),20);
+        favicon(_item[@"url"],_favicon.image,NSMakePoint(round(w/2),y),20);
         if ([_item[@"tab"] longLongValue]) rounded(NSMakeRect(round(w/2)-2,h-6,4,2),1,accent());
         return;
     }
@@ -392,7 +447,7 @@ typedef NS_ENUM(NSInteger,BrowsyDropMark) {BrowsyDropNone,BrowsyDropBefore,Brows
         symbol(@"folder",NSMakePoint(indent+31,y),14,accent());
         label(self.title,NSMakeRect(indent+47,0,w-indent-58,h),13,NSFontWeightMedium,ink());
     } else {
-        favicon(_item[@"url"],NSMakePoint(indent+17,y),16);
+        favicon(_item[@"url"],_favicon.image,NSMakePoint(indent+17,y),16);
         BOOL close=_over && [_item[@"tab"] longLongValue];
         CGFloat space=w-indent-(close?64:48);
         NSString *title=space<100 && _compactTitle ? _compactTitle : self.title;
@@ -527,6 +582,11 @@ static void configureRow(BrowsyRow *button,NSString *kind,NSString *name,NSStrin
                 [name isEqual:[NSString stringWithFormat:@"localhost:%@",url.port]])
                 button.compactTitle=[name substringFromIndex:@"localhost".length];
         }
+        NSString *address=item[@"url"];
+        if (button.item[@"url"]!=address && ![button.item[@"url"] isEqual:address])
+            button.favicon=[[BrowsyFavicon alloc] initWithURL:address view:button];
+        else if (button.favicon && [button.item[@"loading"] boolValue] && ![item[@"loading"] boolValue])
+            [BrowsyFavicon refresh];
         button.kind=kind;button.item=item;button.icon=icon;
         button.needsDisplay=YES;
     }
@@ -534,6 +594,10 @@ static void configureRow(BrowsyRow *button,NSString *kind,NSString *name,NSStrin
 
 @implementation BrowsyRail
 - (BOOL)isFlipped {return YES;}
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    [BrowsyFavicon refresh];
+}
 - (BOOL)isOpaque {return YES;}
 - (BOOL)isAccessibilityElement {return YES;}
 - (NSString *)accessibilityRole {return NSAccessibilityGroupRole;}

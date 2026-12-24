@@ -60,13 +60,19 @@ def stage(out, image, version, mode):
     engine = json.loads(Path("engine.json").read_bytes())["release"]
     check(re.fullmatch(r"v[0-9]+(?:\.[0-9]+){2,3}", engine), "Unexpected engine version")
     local = mode == "local"
-    guidance = (
-        '<p>If macOS can’t verify the developer, read '
-        '<a href="https://support.apple.com/en-us/102445">Apple’s safety guidance</a>. '
-        'Only if you trust this download, go to <strong>System Settings → Privacy &amp; Security</strong> '
-        'and choose <strong>Open Anyway</strong> for Browsy. Stop if macOS reports damage or malware.</p>'
-        if local else ""
-    )
+    guidance = """<details id="opening">
+      <summary>Mac can’t verify Browsy?</summary>
+      <div class="help" id="first-open">
+        <p>This test build hasn’t been notarized by Apple. <strong>Stop if macOS reports damage or malware.</strong> If you’re unsure where the file came from or whether it was changed, don’t open it.</p>
+        <p>For an unverified developer warning, read <a href="https://support.apple.com/en-us/102445">Apple’s safety guidance</a>. Only continue if you trust this download.</p>
+        <ol>
+          <li>Try opening <strong>Browsy</strong> from Applications once, then dismiss the warning.</li>
+          <li>Open <strong>System Settings → Privacy &amp; Security</strong>. Scroll down to Security.</li>
+          <li>Look for <strong>Browsy</strong>. If macOS offers <strong>Open Anyway</strong> for that app, select it and confirm the prompt.</li>
+        </ol>
+        <p>On a managed Mac, ask your administrator if this option is unavailable.</p>
+      </div>
+    </details>""" if local else ""
     values = {
         "SIZE": f"{length / 1_000_000:.1f} MB", "VERSION": version, "ENGINE": engine,
         "STATUS": "Test build, not notarized by Apple." if local else "Notarized by Apple.",

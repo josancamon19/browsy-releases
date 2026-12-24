@@ -15,7 +15,7 @@ else
         -o "$work/ImportSources"
     "$work/ImportSources"
     ./scripts/link.sh "$app" --background -DBROWSY_TEST_BUILD=1 -DBROWSY_ARC_FIXTURE=1 \
-        -DBROWSY_MEDIA_PANEL_TEST=1 -Imacos tests/AppKit.m tests/MediaPermissions.m
+        -DBROWSY_MEDIA_PANEL_TEST=1 -Imacos tests/AppKit.m tests/MediaPermissions.m tests/Passkeys.m
     node tests/native.mjs "$app/Contents/MacOS/Browsy"
     ./scripts/link.sh "$app" --background -DBROWSY_TEST_BUILD=1 -DBROWSY_ARC_FIXTURE=1 \
         -Imacos tests/Welcome.m

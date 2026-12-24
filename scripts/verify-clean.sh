@@ -14,7 +14,7 @@ echo "Verifying commit $revision with empty caches"
 # location to the one a normal build on this Mac would have used.
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$scratch/cargo=${CARGO_HOME:-$HOME/.cargo}"
 export CARGO_HOME="$scratch/cargo"
-unset CARGO_TARGET_DIR BROWSY_SIGN_IDENTITY BROWSY_CANDIDATE BROWSY_E2E_APP
+unset CARGO_TARGET_DIR BROWSY_SIGN_IDENTITY BROWSY_DEV_PASSKEY_PROFILE BROWSY_CANDIDATE BROWSY_E2E_APP
 make -C "$scratch/source" verify
 binary=Browsy.app/Contents/MacOS/Browsy
 fresh="$scratch/source/dist/$binary"

@@ -49,13 +49,19 @@ NSDictionary *BrowsyRequest(NSDictionary *command) {
     return readReply(browsy_request(model,bytes.bytes,bytes.length));
 }
 
+BOOL BrowsyIsDesktopSession(void) {
+#if defined(BROWSY_BACKGROUND) || defined(BROWSY_VISIBLE_AGENT)
+    return NO;
+#else
+    return !quitting && !isAgent;
+#endif
+}
+
 BOOL BrowsyCanReadLocalSources(void) {
 #ifdef BROWSY_ARC_FIXTURE
     return model && !quitting;  // The test binary substitutes generated files.
-#elif defined(BROWSY_BACKGROUND)
-    return NO;
 #else
-    return model && !quitting && !isAgent;
+    return model && BrowsyIsDesktopSession();
 #endif
 }
 

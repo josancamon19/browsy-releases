@@ -73,7 +73,7 @@ if [[ "$mode" == --notarized ]]; then
     xcrun stapler staple "$image"
 fi
 (cd "$work" && shasum -a 256 "$name" > "$name.sha256")
-./scripts/verify-release.sh "$mode" "$image"
+BROWSY_VERIFY_INSTALLER_LAYOUT=1 ./scripts/verify-release.sh "$mode" "$image"
 for file in "$name" "$name.sha256"; do
     [[ ! -L "dist/$file" && ! -d "dist/$file" ]] || fail "Unexpected destination dist/$file"
 done

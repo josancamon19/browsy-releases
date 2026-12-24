@@ -101,6 +101,31 @@ exit 9
   } finally {await rm(directory,{recursive:true,force:true});}
 });
 
+test('visible debugging never launches the passkey-enabled desktop build',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'browsy-preview.'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const scripts=join(root,'scripts');
+  await mkdir(scripts);
+  for(const name of ['agent.mjs','cdp.mjs']) {
+    await copyFile(new URL('../scripts/'+name,import.meta.url),join(scripts,name));
+  }
+  const session=await import(join(scripts,'agent.mjs'));
+  const preview=join(root,'.build/Browsy Preview.app/Contents/MacOS/Browsy');
+  const stub=async (path,which)=>{
+    await mkdir(dirname(path),{recursive:true});
+    await writeFile(path,'#!/bin/sh\necho "' + which + '" >&2\nexit 1\n',{mode:0o700});
+  };
+  const profile=path=>join(dirname(path),'..','embedded.provisionprofile');
+  await stub(session.desktop,'unprovisioned desktop');
+  await assert.rejects(session.launch({show:true}),/unprovisioned desktop/);
+  await writeFile(profile(session.desktop),'test profile');
+  await assert.rejects(session.launch({show:true}),/Browsy Preview/);
+  await stub(preview,'isolated preview');
+  await assert.rejects(session.launch({show:true}),/isolated preview/);
+  await writeFile(profile(preview),'unexpected profile');
+  await assert.rejects(session.launch({show:true}),/provisioning profile/);
+});
+
 test('a failed debug launch reaps its helper even when it inherited the diagnostic pipe',async()=>{
   const temp=await mkdtemp(join(tmpdir(),'browsy-test.'));
   const binary=join(temp,'failed-launch');

@@ -7,8 +7,13 @@ import {until} from '../scripts/cdp.mjs';
 import assert from 'node:assert/strict';
 
 const binary=process.argv[2],directory=await temporaryProfile();
+const localIcon=await readFile(new URL('../Resources/sites/claude.ico',import.meta.url));
 let journalRequests=0,chromeRequests=0,arcRequests=0;
 const fixture=createServer((req,res)=>{
+  if (req.url==='/test-icon.ico') {
+    res.writeHead(200,{'Content-Type':'image/x-icon'}).end(localIcon);
+    return;
+  }
   const journal=req.url==='/journal';
   if (journal) journalRequests++;
   if (req.url.startsWith('/chrome-')) chromeRequests++;
@@ -34,7 +39,8 @@ const fixture=createServer((req,res)=>{
     return;
   }
   res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'})
-    .end(journal?'<title>Opened after restart</title>Journal':
+    .end(req.url==='/'?'<title>Local QA</title><link rel="icon" href="/test-icon.ico">Local QA':
+      journal?'<title>Opened after restart</title>Journal':
       req.url==='/research'?'<title>Research fixture</title>Research':
       req.url==='/reopen'?'<title>Reopen fixture</title>Reopen':'<title>Local QA</title>Local QA');
 });

@@ -44,8 +44,20 @@ function debugAddress(input) {
   return url.href;
 }
 
+// A mock Chromium key store does not remove a Mac capability from a signed
+// process. Visible agents need a separate executable on provisioned builds.
+async function hasProfile(binary) {
+  const path=join(dirname(binary),'..','embedded.provisionprofile');
+  try {await lstat(path);return true;}
+  catch(error) {if(error.code==='ENOENT')return false;throw error;}
+}
+
 export async function launch({url, show=false, binary=show?desktop:executable, directory, extension, devtools=false, signal} = {}) {
   signal?.throwIfAborted();
+  if(binary===desktop && await hasProfile(desktop)) {
+    binary=fileURLToPath(new URL('../.build/Browsy Preview.app/Contents/MacOS/Browsy',import.meta.url));
+    if(await hasProfile(binary))throw Error('Unexpected provisioning profile on Browsy Preview. Rebuild Browsy.');
+  }
   await access(binary);
   if (url) url=debugAddress(url);
   if (extension) {

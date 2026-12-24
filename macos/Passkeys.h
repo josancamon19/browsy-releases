@@ -1,0 +1,5 @@
+#import <AuthenticationServices/ASAuthorizationWebBrowserPublicKeyCredentialManager.h>
+
+typedef ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationState BrowsyPasskeyAuthorization;
+NSString *BrowsyPasskeyHelp(BOOL entitled,BrowsyPasskeyAuthorization (^readState)(void));
+void BrowsyShowPasskeys(void);

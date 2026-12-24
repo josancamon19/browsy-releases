@@ -1,4 +1,5 @@
 """Signing and bundle checks shared by the macOS release scripts."""
+import importlib.util
 import os
 import plistlib
 import re
@@ -8,7 +9,13 @@ import tempfile
 import time
 from pathlib import Path
 
+spec = importlib.util.spec_from_file_location("passkeys", Path(__file__).with_name("passkeys.py"))
+passkeys = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(passkeys)
+
 APP_ID = "com.browsy.desktop"
+INSTALLER_WINDOW = Path(__file__).resolve().parents[1] / "Resources" / "InstallerWindow.bin"
+VOLUME_NAME = "Drag Browsy to Applications"
 MEDIA_ENTITLEMENTS = {
     "com.apple.security.device.camera": True,
     "com.apple.security.device.audio-input": True,
@@ -75,7 +82,7 @@ def binary(item):
     return item
 
 
-def check_layout(app):
+def check_layout(app, *, provisioned=False):
     require(app.is_dir() and not app.is_symlink(), "Expected a real Browsy.app directory.")
     contents = app / "Contents"
     # Fail closed when the pinned engine gains new code. Never sign an
@@ -83,7 +90,14 @@ def check_layout(app):
     base = app.resolve()
     actual = set()
     magic = {bytes.fromhex(m) for m in ("cffaedfe", "cefaedfe", "cafebabe", "cafebabf")}
+    files = {"Info.plist", "Frameworks", "MacOS", "Resources", "_CodeSignature"}
+    if provisioned:
+        files.add("embedded.provisionprofile")
     for path in app.rglob("*"):
+        if path.suffix.lower() in (".provisionprofile", ".mobileprovision"):
+            require(provisioned and path == app / passkeys.PROFILE and path.is_file() and
+                    not path.is_symlink(), "Unexpected provisioning profile in app.")
+            continue
         if path.is_symlink():
             require(not os.path.isabs(os.readlink(path)) and
                     path.resolve(strict=True).is_relative_to(base), "Unexpected app link.")
@@ -92,14 +106,14 @@ def check_layout(app):
             continue
         require(path.is_file() and not path.name.startswith(".") and
                 path.suffix.lower() not in (".p8", ".pem", ".p12", ".pfx", ".key", ".keychain",
-                                            ".keychain-db", ".provisionprofile", ".sqlite", ".log"),
+                                            ".keychain-db", ".sqlite", ".log"),
                 "Unexpected private file in app.")
         with path.open("rb") as source:
             if source.read(4) in magic:
                 actual.add(path.resolve())
     for directory, names in (
         (app, {"Contents"}),
-        (contents, {"Info.plist", "Frameworks", "MacOS", "Resources", "_CodeSignature"}),
+        (contents, files),
         (contents / "MacOS", {"Browsy"}),
         (contents / "Frameworks", {"Brave Browser Framework.framework"}),
         (contents / "Resources/Browsy", EXTENSION_FILES),
@@ -125,10 +139,14 @@ def create_image(image):
     # A hosted Mac can temporarily keep hdiutil's source volume busy. Never
     # publish a partial file or change indexing settings on the host Mac.
     content = image.parent / "content"
+    # Package a known, path-free Finder layout, never the build Mac's own
+    # .DS_Store. Use exclusive creation even inside the private staging area.
+    with (content / ".DS_Store").open("xb") as window:
+        window.write(INSTALLER_WINDOW.read_bytes())
     for attempt in range(3):
         with tempfile.TemporaryDirectory(dir=image.parent) as scratch:
             output = Path(scratch) / image.name
-            command = ["hdiutil", "create", "-nospotlight", "-fs", "HFS+", "-volname", "Browsy",
+            command = ["hdiutil", "create", "-nospotlight", "-fs", "HFS+", "-volname", VOLUME_NAME,
                        "-format", "UDZO", "-imagekey", "zlib-level=9", "-srcfolder", content, output]
             result = subprocess.run(command, text=True, capture_output=True, env={**os.environ, "LC_ALL": "C"})
             if result.returncode == 0:
@@ -141,13 +159,22 @@ def create_image(image):
         time.sleep(3 * (attempt + 1))
 
 
-def check_volume(root):
+def check_volume(root, *, require_layout=False):
     # hdiutil may create filesystem bookkeeping directories.
     entries = {p.name for p in root.iterdir() if not (
         p.name in (".fseventsd", ".Trashes", ".Spotlight-V100", ".TemporaryItems")
         and p.is_dir() and not p.is_symlink())}
+    # Previous public images shipped without a layout. Never accept arbitrary
+    # Finder records or follow a link in their place.
+    if require_layout or ".DS_Store" in entries:
+        layout = root / ".DS_Store"
+        expected = INSTALLER_WINDOW.read_bytes()
+        require(not layout.is_symlink() and layout.is_file() and
+                layout.stat().st_size == len(expected) and layout.read_bytes() == expected,
+                "Missing or unexpected Finder layout on the disk image.")
+        entries.remove(".DS_Store")
     require(entries == {"Browsy.app", "Applications"} and
-            os.readlink(root / "Applications") == "/Applications",
+            (root / "Applications").is_symlink() and os.readlink(root / "Applications") == "/Applications",
             "Expected only Browsy.app and the Applications shortcut on the disk image.")
 
 
@@ -161,9 +188,13 @@ def signing_command():
 
 
 def sign_app(app):
+    entitlements = APP_ENTITLEMENTS.copy()
+    profile = os.getenv("BROWSY_PASSKEY_PROFILE")
+    if profile:
+        entitlements.update(passkeys.embed(app, profile, os.getenv("BROWSY_SIGN_IDENTITY", "")))
     with tempfile.TemporaryDirectory() as scratch:
         plist = Path(scratch) / "entitlements.plist"
-        plist.write_bytes(plistlib.dumps(APP_ENTITLEMENTS))
+        plist.write_bytes(plistlib.dumps(entitlements))
         for item in signing_order(app):
             args = signing_command()
             # Chromium's CS_RUNTIME, CS_KILL, CS_RESTRICT and CS_REQUIRE_LV.
@@ -206,7 +237,13 @@ def signature(item):
 
 
 def check_app(app, signed, team=None, *, published=False):
-    info = check_layout(app)
+    provisioned = signed and (app / passkeys.PROFILE).is_file()
+    if signed and os.getenv("BROWSY_PASSKEY_PROFILE"):
+        require(provisioned, "Requested browser passkey profile is absent from the signed app.")
+    info = check_layout(app, provisioned=provisioned)
+    if provisioned:
+        for key in ("NSBluetoothAlwaysUsageDescription", "NSWebBrowserPublicKeyCredentialUsageDescription"):
+            require(isinstance(info.get(key), str) and "Browsy" in info[key], f"Missing or invalid {key}.")
     # The upgrade verifier checks the original public disk as well. Only
     # older ad hoc downloads can have an empty desktop entitlement set.
     legacy = published and re.fullmatch(
@@ -228,7 +265,10 @@ def check_app(app, signed, team=None, *, published=False):
             if legacy and not signed and entitlements == {}:
                 continue
             expected = APP_ENTITLEMENTS if signed else MEDIA_ENTITLEMENTS
-        require(entitlements == expected, f"Unexpected entitlements on {item.name}.")
+            if provisioned:
+                expected = {**expected, **passkeys.verify(app, team)}
+        require(entitlements == expected and all(entitlements[k] is True for k in expected if expected[k] is True),
+                f"Unexpected entitlements on {item.name}.")
     return info
 
 
@@ -237,6 +277,8 @@ def main(action, mode, path, team=None):
     signed = mode != "--local"
     item = Path(path)
     if action == "prepare":
+        require(signed or not os.getenv("BROWSY_PASSKEY_PROFILE"),
+                "Browser passkey profiles require a Developer ID release.")
         version = release_version(os.getenv("BROWSY_VERSION"))
         info = check_app(item, False)
         if not signed:
@@ -260,7 +302,7 @@ def main(action, mode, path, team=None):
         details, _ = signature(item)
         print(verify_code(item, details, APP_ID + ".dmg", image=True))
     elif action == "verify-content":
-        check_volume(item)
+        check_volume(item, require_layout=os.getenv("BROWSY_VERIFY_INSTALLER_LAYOUT") == "1")
         info = check_app(item / "Browsy.app", signed, team, published=True)
         version = release_version(info.get("BrowsyReleaseVersion"))
         require(version == os.getenv("BROWSY_VERSION", version),

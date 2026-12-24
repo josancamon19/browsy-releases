@@ -26,6 +26,23 @@ The default ad-hoc signature changes when the app changes. macOS may ask for app
 
 If you already have a code-signing identity, you can use it for the release app. Run `security find-identity -v -p codesigning` and set `BROWSY_SIGN_IDENTITY` to its 40-character fingerprint for every `make install` or `make update`. The build does not pick an identity for you. The temporary test apps remain ad-hoc signed. Changing from an ad-hoc signature can still need one approval. The installer checks the existing certificate-signed app’s [designated requirement](https://developer.apple.com/library/archive/technotes/tn2206/_index.html) before replacing it. If a build drops that identity, the existing app stays installed.
 
+### Apple passkeys
+
+The password CSV importer and **JBrowse Encryption** Keychain item do not give Browsy access to Apple passkeys. [Chromium checks the running browser’s entitlement](https://github.com/chromium/chromium/blob/159.0.8154.59/device/fido/mac/icloud_keychain_sys.mm#L206-L218) before it offers Apple Passwords. Changing the default browser or installing a certificate alone cannot enable this.
+
+The Account Holder of an Apple Developer organization needs to [request the macOS browser passkey capability](https://developer.apple.com/contact/request/macos-browsers-passkeys/) for `com.browsy.desktop`. [Apple’s criteria](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential) include support for HTTP and HTTPS and a way to enter web addresses. Browsy registers both schemes and opens web links in regular Chromium windows with an address bar.
+
+Once approved, create a **Mac App Development** profile for this App ID, this Mac and your Apple Development certificate. Keep the profile outside the checkout. Choose your certificate’s fingerprint with `security find-identity -v -p codesigning`. Supply the two values just for this build.
+
+```sh
+BROWSY_SIGN_IDENTITY="YOUR_40_CHARACTER_FINGERPRINT" \
+BROWSY_DEV_PASSKEY_PROFILE="/absolute/path/Browsy.provisionprofile" make verify
+```
+
+Only the desktop app gets the profile. The background agent and test executables remain ad hoc. An invalid profile stops the build. Open **Help → Passkeys…** in a regular desktop window to check the [macOS authorization state](https://developer.apple.com/documentation/authenticationservices/authenticating-people-by-using-passkeys-in-browser-apps). Then [test a sign-in](testing.md#apple-passkeys). The help command never requests permission or lists credentials.
+
+For distribution, start with a fresh ordinary `make verify` without a development profile. Supply a separate **Developer ID** profile with `BROWSY_PASSKEY_PROFILE` and the corresponding `BROWSY_SIGN_IDENTITY` to `./scripts/package-release.sh --signed` or `--notarized`. The release checks reject development profiles, another app’s approval and unexpected privileges. Apple’s [provisioning guide](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles) explains how a profile authorizes the signed app.
+
 ### Make a local disk image
 
 After `make verify` succeeds, run the packaging and verification scripts from the repository root.
@@ -37,6 +54,10 @@ After `make verify` succeeds, run the packaging and verification scripts from th
 ```
 
 This creates a locally signed build and a checksum. Developer ID signing and notarization require separate Apple credentials. The public download page states the signing status of the published build.
+
+The image contains Browsy, an Applications shortcut and a [fixed Finder layout](../Resources/README.md#disk-image-window). You can drag the app into Applications. Double-clicking the app directly on the mounted, read-only installer can also offer **Install and Open** before the browser starts. If the shared Applications folder isn’t writable, the offer names your own Applications folder.
+
+With your approval, [the installer](../macos/Install.m) copies the app into a private staging directory, validates the signed bundle against the running app and checks that download metadata is present when required. It uses an exclusive rename to avoid replacing anything. Launch Services opens the installed copy through the usual macOS checks. If a copy already exists, you can reveal it in Finder and decide whether to update it. A build signature alone doesn’t establish who published an app.
 
 ## First launch and import
 
@@ -50,7 +71,7 @@ On first desktop launch Browsy looks for a closed `~/Library/Application Support
 
 Earlier debug launchers could create a Browsy folder containing only `Crashpad` even before the first desktop launch. If you still have the JBrowse profile, first quit both browsers and all debug sessions. Back up both folders. Only if the Browsy folder contains nothing except `Crashpad`, move the Browsy folder aside under a different name before starting Browsy. Leave any existing browser profile intact.
 
-Quit JBrowse before starting Browsy and use Browsy from then on. Relaunching the old app after migration can create a separate empty profile. Replace any old JBrowse Dock shortcut with Browsy. If JBrowse was your default browser, select Browsy in **System Settings → Desktop & Dock → Default web browser**. The installer leaves both preferences alone.
+Quit JBrowse before starting Browsy and use Browsy from then on. Relaunching the old app after migration can create a separate empty profile. Replace any old JBrowse Dock shortcut with Browsy. If JBrowse was your default browser, choose **Browsy → Make Browsy the Default Browser…** or select Browsy in **System Settings → Desktop & Dock → Default web browser**. The installer leaves both preferences alone.
 
 The extension ID and Keychain service remain the same so an upgrade can reuse existing settings and encrypted data. There is no password export or Keychain copy during an upgrade.
 

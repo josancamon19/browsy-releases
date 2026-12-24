@@ -22,6 +22,8 @@ For a console that the agent can inspect, add `--devtools`. This still runs offs
 
 The visible window can take focus. With `--devtools` the JSON also includes `targetId` for the site and `devToolsTargetId` for the inspector. A client reading `/json/list` can use `targetId` to pick the site. JavaScript callers can opt in to a desktop window with `launch({show:true})`.
 
+A development build provisioned for [Apple passkeys](build.md#apple-passkeys) also builds an unprovisioned **Browsy Preview** for `--show`. The default background helper has no browser passkey entitlement either. To exercise WebAuthn with generated credentials, run `node tests/e2e/passkeys.mjs` after `make build`. Use a regular window without a debugger for [attended Apple checks](testing.md#apple-passkeys).
+
 With `launch({url, devtools:true})`, `session.page()` follows the inspected tab even if a popup takes its place at the front of the tab list. To inspect the popup, pass a filter such as `session.page(tab => tab.id === popupId)`. Once the inspected tab closes, the default is the first remaining page. Inspector windows are always excluded.
 
 For a cancellable job, pass an `AbortSignal` to `launch({url, signal})`. Aborting the signal stops the browser even during startup. Pending tab searches reject when the session ends. If you already have a session, await `session.stop()` to finish cleanup.

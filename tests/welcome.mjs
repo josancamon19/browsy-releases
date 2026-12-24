@@ -160,11 +160,12 @@ for(const source of ['arc','chrome']) {
       assert.deepEqual(await guide.evaluate(`[
         document.querySelector('#sources input:checked')?.value,
         document.querySelector('section')?.id,
-        document.querySelector('.address code:not([hidden])')?.textContent,
+        document.getElementById('copy-address').checkVisibility(),
+        document.getElementById('credentials').innerText.includes('before Arc shut down'),
         document.getElementById('choose')?.checkVisibility(),
         document.getElementById('history')?.checkVisibility(),
         document.getElementById('file')?.files.length
-      ]`),[source,'credentials',source+'://password-manager/settings',true,source==='chrome',0]);
+      ]`),[source,'credentials',source==='chrome',source==='arc',true,source==='chrome',0]);
       const pages=await app.pages();
       assert.equal(pages.length,2);
       assert.ok(pages.some(t=>t.url.includes('://newtab')));

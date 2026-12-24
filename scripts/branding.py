@@ -209,7 +209,9 @@ def brand_locales(resources):
             path.write_bytes(updated)
 
 
-MEDIA_PROMPTS = {
+PERMISSION_PROMPTS = {
+    "NSWebBrowserPublicKeyCredentialUsageDescription": "Browsy lets you create and use passkeys to sign in to websites.",
+    "NSBluetoothAlwaysUsageDescription": "Browsy uses Bluetooth to confirm your phone is nearby for passkey sign-in and to connect to devices you choose.",
     "NSCameraUsageDescription": "Browsy lets sites you approve use your camera for video calls.",
     "NSMicrophoneUsageDescription": "Browsy lets sites you approve use your microphone for calls and voice messages.",
     "NSAudioCaptureUsageDescription": "Browsy can include system audio when you choose to share your screen with a site.",
@@ -219,8 +221,8 @@ MEDIA_PROMPTS = {
 def brand(line, english=False):
     if english:
         key = line.partition(" = ")[0].strip('"')
-        if key in MEDIA_PROMPTS:
-            return f'{key} = "{MEDIA_PROMPTS[key]}";\n'
+        if key in PERMISSION_PROMPTS:
+            return f'{key} = "{PERMISSION_PROMPTS[key]}";\n'
     if line.startswith('CFBundleGetInfoString = '):
         return line.replace("Brave Browser", "Browsy", 1)
     if "UsageDescription = " in line or line.startswith('"Chromium Shortcut"'):
@@ -233,7 +235,7 @@ def brand_prompts(contents):
     path = contents / "Info.plist"
     data = path.read_bytes()
     info = plistlib.loads(data)
-    info.update(MEDIA_PROMPTS)
+    info.update(PERMISSION_PROMPTS)
     fmt = plistlib.FMT_BINARY if data.startswith(b"bplist") else plistlib.FMT_XML
     path.write_bytes(plistlib.dumps(info, fmt=fmt, sort_keys=False))
     for strings in (contents / "Resources").glob("*.lproj/InfoPlist.strings"):

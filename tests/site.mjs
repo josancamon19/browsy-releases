@@ -678,11 +678,47 @@ await fixture(server,local=>withProfile(async({directory,start})=>{
         await click(page,'#migration summary');
         assert.equal(await page.evaluate('document.getElementById("migration").open'),false);
       }
-      await click(page,'summary');
-      const help=await page.evaluate('[document.querySelector("details").open,document.documentElement.scrollWidth,document.documentElement.clientWidth]');
-      assert.deepEqual(help,[true,help[2],help[2]]);
-      await click(page,'summary');
-      assert.equal(await page.evaluate('document.querySelector("details").open'),false);
+      // Older public downloads have just one collapsed installation guide.
+      const legacy=publicSite && /^0\.1\.(?:[0-9]|1[0-3])$/.test(version) &&
+        !await page.evaluate('!!document.getElementById("install")');
+      const guides=legacy ? ['details'] : ['#setup'];
+      if(!legacy) {
+        const steps=await page.evaluate(`(() => {
+          const install=document.getElementById('install');
+          const local=document.getElementById('signing').innerText.includes('not notarized');
+          return [install.querySelectorAll('ol li').length,install.checkVisibility(),
+            install.querySelector('img').naturalWidth,install.closest('details')===null,
+            !!document.getElementById('opening')===local,local];
+        })()`);
+        assert.deepEqual(steps.slice(0,5),[3,true,256,true,true]);
+        if(steps[5])guides.push('#opening');
+      }
+      for(const selector of guides) {
+        await click(page,selector+' summary');
+        const help=await page.evaluate(`(() => {
+          const guide=document.querySelector('${selector}');
+          const content=guide.querySelector('.help');
+          return [guide.open,content.checkVisibility(),
+            document.documentElement.scrollWidth-document.documentElement.clientWidth,
+            guide.querySelector('summary').getBoundingClientRect().height];
+        })()`);
+        assert.deepEqual(help.slice(0,3),[true,true,0]);
+        if(!legacy)assert.ok(help[3]>=44);
+        if(preview && !legacy)await screenshot(page,'site-'+selector.slice(1)+'-'+width,selector);
+        await click(page,selector+' summary');
+        assert.equal(await page.evaluate(`document.querySelector('${selector}').open`),false);
+      }
+      await click(page,'#keychain summary');
+      const keychain=await page.evaluate(`(() => {
+        const guide=document.getElementById('keychain');
+        return [guide.open,guide.innerText.includes('JBrowse Encryption'),
+          guide.querySelectorAll('input,form,iframe').length,
+          document.documentElement.scrollWidth-document.documentElement.clientWidth];
+      })()`);
+      assert.deepEqual(keychain,[true,true,0,0]);
+      if(preview)await screenshot(page,'site-keychain-'+width,'#keychain');
+      await click(page,'#keychain summary');
+      assert.equal(await page.evaluate('document.getElementById("keychain").open'),false);
     }
     console.log('✓ Download above the fold in both color schemes and at four sizes. No external assets.');
     if(!publicSite || !/^0\.1\.(?:[0-9]|1[012])$/.test(releaseVersion))await migrationGuide(page,base);

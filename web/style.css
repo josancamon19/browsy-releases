@@ -24,7 +24,7 @@
   }
 }
 body { margin: 0; min-height: 100vh; min-height: 100svh; display: grid; grid-template-rows: 1fr auto; text-align: center }
-main { align-self: center; width: min(100% - 40px, 28rem); margin: 0 auto; padding: clamp(2rem, 7vh, 5rem) 0 2rem }
+main { align-self: center; width: min(100% - 40px, 28rem); margin: 0 auto; padding: clamp(1.5rem, 4vh, 4rem) 0 1.75rem }
 .icon { display: block; margin: 0 auto; width: clamp(88px, 14vh, 112px); height: auto }
 h1 { margin: 12px 0 18px; font-size: clamp(3.1rem, 10vw, 4.4rem); line-height: 1.05; font-weight: 660; letter-spacing: -.048em; padding-right: .05em }
 p { margin: 0 }
@@ -46,15 +46,36 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--ink); outline-
 .compatibility, .status, summary, footer { font-size: .85rem; color: var(--subtle) }
 span { margin-inline: .22em }
 .status { margin-top: .3rem }
-summary { display: inline-block; padding: 9px 8px; list-style: none; color: var(--description); cursor: pointer; border-radius: 4px }
+#install { margin: 1.45rem 0 .65rem; padding: 1.2rem 0; display: grid; grid-template-columns: auto 1fr;
+  gap: 1.5rem; align-items: center; border-block: 1px solid var(--line); color: var(--description) }
+.drag { display: flex; align-items: center; justify-content: center; gap: 4px; user-select: none; pointer-events: none }
+.drag img { width: 53px; height: auto }
+.drag .arrow { width: 32px; color: var(--subtle) }
+.drag .folder { width: 51px }
+#install ol { padding-left: 1.2rem; text-align: left; font-size: .89rem; line-height: 1.4; letter-spacing: -.012em }
+#install li { padding-left: .16rem }
+#install strong { color: var(--ink); font-weight: 570 }
+#install li::marker { color: var(--subtle); font-variant-numeric: tabular-nums }
+#opening summary { font-weight: 590; color: var(--ink) }
+.help ol { margin-top: 1rem }
+.help kbd { font: inherit; white-space: nowrap }
+@media (max-width: 480px) {
+  #install { grid-template-columns: 1fr; gap: .68rem; margin-top: 1.1rem; padding: .85rem 0 1rem }
+  #install ol { max-width: 19rem; margin: auto }
+  .drag img, .drag .folder { width: 43px }
+}
+summary { display: inline-block; min-height: 44px; padding: 12px 8px; list-style: none; color: var(--description); cursor: pointer; border-radius: 4px }
 summary::-webkit-details-marker { display: none }
 summary::after { content: ""; display: inline-block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; margin: 0 3px .19em .62em; transform: rotate(45deg) }
 details[open] > summary::after { transform: rotate(225deg); vertical-align: -.17em }
 summary:hover, footer a:hover, .help a:hover { color: var(--ink) }
 .help { text-align: left; margin: 12px auto 0; border-top: 1px solid var(--line); padding-top: 18px; color: var(--description); font-size: .94rem; overflow-wrap: anywhere }
+.help[id] { scroll-margin-top: 76px }
 ol { padding-left: 1.45rem; margin: 0 }
 li + li { margin-top: 4px }
 .help p, .notices p { margin-top: 1rem }
+.help p:first-child { margin-top: 0 }
+details[open] + details { margin-top: 1rem }
 footer { padding: 0 20px max(24px, env(safe-area-inset-bottom)); font-size: .78rem }
 footer a { text-decoration: none }
 footer .source { color: var(--description); font-weight: 550; white-space: nowrap }

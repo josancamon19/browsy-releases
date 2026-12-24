@@ -60,6 +60,8 @@ class ReleaseTests(unittest.TestCase):
             def create(command, **kwargs):
                 self.assertEqual(command[:2], ["hdiutil", "create"])
                 self.assertIn("-nospotlight", command)
+                self.assertEqual(command[command.index("-volname") + 1], "Drag Browsy to Applications")
+                self.assertEqual((self.root / "content/.DS_Store").read_bytes(), release.INSTALLER_WINDOW.read_bytes())
                 output = Path(command[-1])
                 self.assertNotIn(output, paths)
                 self.assertFalse(output.exists())
@@ -79,6 +81,28 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(len(paths), expected)
                 self.assertEqual(delay.call_count, expected - 1)
                 self.assertFalse(any(output.exists() for output in paths))
+            (self.root / "content/.DS_Store").unlink()
+
+    def test_dmg_layout_is_exact_and_cannot_be_redirected(self):
+        (self.root / "Browsy.app").mkdir()
+        (self.root / "Applications").symlink_to("/Applications")
+        release.check_volume(self.root)  # Older public downloads have no layout.
+        layout = self.root / ".DS_Store"
+        with self.assertRaisesRegex(SystemExit, "Finder layout"):
+            release.check_volume(self.root, require_layout=True)
+        template = release.INSTALLER_WINDOW.read_bytes()
+        self.assertEqual(template[4:8], b"Bud1")
+        for name in ["Browsy.app", "Applications"]:
+            self.assertIn(name.encode("utf-16be") + b"Iloc", template)
+        layout.write_bytes(template)
+        release.check_volume(self.root, require_layout=True)
+        layout.write_bytes(template[:-1] + bytes([template[-1] ^ 1]))
+        with self.assertRaisesRegex(SystemExit, "Finder layout"):
+            release.check_volume(self.root)
+        layout.unlink()
+        layout.symlink_to(release.INSTALLER_WINDOW)
+        with self.assertRaisesRegex(SystemExit, "Finder layout"):
+            release.check_volume(self.root)
 
     def test_missing_or_partial_credentials_fail_before_packaging(self):
         for flags, values, error in [
@@ -142,6 +166,16 @@ class ReleaseTests(unittest.TestCase):
             for name in names:
                 (resources / directory / name).touch()
         release.check_layout(app)
+        profile = contents / "embedded.provisionprofile"
+        profile.write_bytes(b"temporary")
+        with self.assertRaises(SystemExit):
+            release.check_layout(app)
+        release.check_layout(app, provisioned=True)
+        profile.unlink()
+        profile.symlink_to("Info.plist")
+        with self.assertRaises(SystemExit):
+            release.check_layout(app, provisioned=True)
+        profile.unlink()
         exe = release.binary(app)
         exe.chmod(0o644)
         with self.assertRaises(SystemExit):
@@ -152,6 +186,7 @@ class ReleaseTests(unittest.TestCase):
             release.check_layout(app)
         _lipo.return_value = b"arm64"
         for name, data in (("extra", magic), ("signing.p12", b""), (".env", b""),
+                           ("another.provisionprofile", b""), ("phone.mobileprovision", b""),
                            ("Browsy/token.json", b"")):
             with self.subTest(name=name):
                 path = resources / name
@@ -247,6 +282,63 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn("isolated.keychain-db", args)
             self.assertTrue(int(args[args.index("--options") + 1], 0) & 0x10000)
             self.assertFalse(any(parent in order[:i] for parent in args[-1].parents))
+
+    def test_local_images_refuse_a_requested_apple_capability(self):
+        with patch.dict(os.environ, BROWSY_VERSION="1.2.3", BROWSY_PASSKEY_PROFILE="restricted.provisionprofile"), \
+                self.assertRaisesRegex(SystemExit, "Developer ID"):
+            release.main("prepare", "--local", self.root / "Browsy.app")
+
+    def test_packaging_binds_the_browser_grant_to_its_embedded_profile(self):
+        app = self.root / "Browsy.app"
+        (app / "Contents").mkdir(parents=True)
+        identity = "1" * 40
+        capability = "com.apple.developer.web-browser.public-key-credential"
+        grant = {capability: True, "com.apple.application-identifier": "TESTTEAM01.com.browsy.desktop",
+                 "com.apple.developer.team-identifier": "TESTTEAM01"}
+        info = {key: "Browsy purpose" for key in ("NSCameraUsageDescription", "NSMicrophoneUsageDescription",
+                "NSAudioCaptureUsageDescription", "NSBluetoothAlwaysUsageDescription",
+                "NSWebBrowserPublicKeyCredentialUsageDescription")}
+        info["NSCameraUseContinuityCameraDeviceType"] = True
+        source = self.root / "browser.provisionprofile"
+        source.write_bytes(b"profile")
+        profile = app / "Contents/embedded.provisionprofile"
+        helper = release.signing_order(app)[0]
+        signed = {}
+
+        def simulate_codesign(command, check):
+            if "--sign" not in command:
+                return
+            if command[-1] == app:
+                self.assertEqual(profile.read_bytes(), source.read_bytes())
+                signed[app] = plistlib.loads(command[command.index("--entitlements") + 1].read_bytes())
+            else:
+                self.assertNotIn("--entitlements", command)
+                signed[helper] = {}
+
+        with patch.dict(os.environ, BROWSY_SIGN_IDENTITY=identity, BROWSY_PASSKEY_PROFILE=str(source)), \
+                patch.object(release, "signing_order", return_value=[helper, app]), \
+                patch.object(release, "check_layout", return_value=info), \
+                patch.object(release, "verify_code", return_value="TESTTEAM01"), \
+                patch.object(release, "signature", side_effect=lambda item: ("", signed[item])), \
+                patch.object(release.subprocess, "run", simulate_codesign), \
+                patch.object(release.passkeys, "decode", return_value={}), \
+                patch.object(release.passkeys, "claims", return_value=grant), \
+                patch.object(release.passkeys, "certificate", return_value=identity):
+            release.sign_app(app)
+            self.assertEqual(signed[app], {**release.APP_ENTITLEMENTS, **grant})
+            self.assertNotIn(capability, release.APP_ENTITLEMENTS)
+            release.check_app(app, True)
+            signed[helper] = grant
+            with self.assertRaisesRegex(SystemExit, "Unexpected entitlements"):
+                release.check_app(app, True)
+            signed[helper] = {}
+            del signed[app][capability]
+            with self.assertRaisesRegex(SystemExit, "Unexpected entitlements"):
+                release.check_app(app, True)
+            signed[app] = release.APP_ENTITLEMENTS
+            profile.unlink()
+            with self.assertRaisesRegex(SystemExit, "profile"):
+                release.check_app(app, True)
 
     def test_signed_mode_verifies_team_timestamp_and_hardened_runtime(self):
         sample = "CodeDirectory v=20500 flags=0x10000(runtime)\nTeamIdentifier=A123456789\nTimestamp=now"

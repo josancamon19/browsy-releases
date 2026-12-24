@@ -137,20 +137,22 @@ class BrandingTests(unittest.TestCase):
         copyright_line = 'NSHumanReadableCopyright = "' + notice + '";'
         self.assertEqual(branding.brand(copyright_line), copyright_line)
 
-    def test_mac_media_prompts_have_base_and_english_strings_and_keep_translations(self):
+    def test_mac_permission_prompts_have_base_and_english_strings_and_keep_translations(self):
         uses = {"NSCameraUsageDescription": "camera", "NSMicrophoneUsageDescription": "microphone",
-                "NSAudioCaptureUsageDescription": "system audio"}
+                "NSAudioCaptureUsageDescription": "system audio",
+                "NSWebBrowserPublicKeyCredentialUsageDescription": "passkey",
+                "NSBluetoothAlwaysUsageDescription": "nearby"}
         with tempfile.TemporaryDirectory() as directory:
             contents = Path(directory)
             plist = contents / "Info.plist"
-            original = {"CFBundleName": "Browsy", "NSBluetoothAlwaysUsageDescription": "Bluetooth"}
+            original = {"CFBundleName": "Browsy", "NSBluetoothPeripheralUsageDescription": "Bluetooth"}
             plist.write_bytes(plistlib.dumps(dict(original, NSCameraUsageDescription="Old")))
             for lang in ("en", "en_GB", "es"):
                 path = contents / "Resources" / (lang + ".lproj") / "InfoPlist.strings"
                 path.parent.mkdir(parents=True)
                 value = "Permitir a Brave" if lang == "es" else "Allow Brave"
                 path.write_text("".join(f'{key} = "{value}";\n' for key in uses) +
-                                'NSBluetoothAlwaysUsageDescription = "Bluetooth";\n')
+                                'NSBluetoothPeripheralUsageDescription = "Bluetooth";\n')
             branding.brand_prompts(contents)
             info = plistlib.loads(plist.read_bytes())
             self.assertEqual(set(info), set(original) | set(uses))
@@ -165,7 +167,7 @@ class BrandingTests(unittest.TestCase):
                 for key in uses:
                     expected = "Permitir a Browsy" if path.parent.name == "es.lproj" else info[key]
                     self.assertIn(f'{key} = "{expected}";', lines)
-                self.assertIn('NSBluetoothAlwaysUsageDescription = "Bluetooth";', lines)
+                self.assertIn('NSBluetoothPeripheralUsageDescription = "Bluetooth";', lines)
 
     def test_pinned_english(self):
         if not PINNED.is_file():

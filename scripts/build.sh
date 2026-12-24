@@ -59,14 +59,20 @@ codesign --force --sign - "$fm"
 
 # Keep the helper out of Applications. APFS shares the engine and resources
 # with the desktop build. Only the entry point and bundle metadata differ.
-agent="$stage/Browsy Agent.app"
-cp -cR "$out" "$agent"
-plutil -replace CFBundleIdentifier -string com.browsy.desktop.agent "$agent/Contents/Info.plist"
-for key in CFBundleDisplayName CFBundleName; do
-    plutil -replace "$key" -string 'Browsy Agent' "$agent/Contents/Info.plist"
-done
-./scripts/link.sh "$agent" --background
-./scripts/publish.sh "$agent" "$PWD/.build/Browsy Agent.app"
+build_agent() {
+    local helper="$stage/$1.app"
+    cp -cR "$out" "$helper"
+    plutil -replace CFBundleIdentifier -string "$2" "$helper/Contents/Info.plist"
+    for key in CFBundleDisplayName CFBundleName; do
+        plutil -replace "$key" -string "$1" "$helper/Contents/Info.plist"
+    done
+    ./scripts/link.sh "$helper" "$3"
+    ./scripts/publish.sh "$helper" "$PWD/.build/$1.app"
+}
+build_agent 'Browsy Agent' com.browsy.desktop.agent --background
+if [[ -f "$out/Contents/embedded.provisionprofile" ]]; then
+    build_agent 'Browsy Preview' com.browsy.desktop.preview --preview
+fi
 
 # Both scripts/ and dist/ are directly below the checkout. The same guarded
 # installer can therefore be opened in Finder after quitting the old build.

@@ -37,6 +37,7 @@
 @end
 
 void BrowsyInstall(void *model, BOOL agent);
+BOOL BrowsyIsDesktopSession(void);
 NSDictionary *BrowsyRequest(NSDictionary *command);
 void BrowsyRefresh(void);
 void BrowsyEdit(NSDictionary *command);

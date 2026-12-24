@@ -25,11 +25,10 @@
     </div>
     <section id="credentials">
       <h2>Passwords</h2>
-      <p><strong data-source="arc">In Arc</strong><strong data-source="chrome" hidden>In Chrome</strong>,
-        open this address and export your passwords as a CSV.
+      <p data-source="arc">Use a password CSV you saved before Arc shut down. If you only have a sidebar backup or a list of links, you can skip this step. Those files don’t contain passwords.</p>
+      <p data-source="chrome" hidden><strong>In Chrome</strong>, open this address and export your passwords as a CSV.
         <span class="address">
-          <code data-source="arc">arc://password-manager/settings</code>
-          <code data-source="chrome" hidden>chrome://password-manager/settings</code>
+          <code>chrome://password-manager/settings</code>
           <button id="copy-address">Copy address</button>
           <span id="copy-status" role="status"></span>
         </span>
@@ -84,9 +83,10 @@
             clear <strong>Include bookmarks</strong> to copy just the sidebar.</p>
           <p>To review an earlier sidebar, open <strong>Current sidebar</strong> and choose a date.
             The latest backup appears first if the current sidebar is missing.</p>
-          <p>Use <strong>Choose File…</strong> for a <code>StorableSidebar</code> JSON backup,
-            a Markdown export from Arc’s <strong>Settings → Advanced → Export Data</strong>
-            or a bookmarks HTML file. Each file imports on its own.</p>
+          <p>Arc doesn’t need to open for Browsy to read a local sidebar or backup.
+            Use <strong>Choose File…</strong> for a <code>StorableSidebar</code> JSON backup,
+            a Markdown export or a bookmarks HTML file. Each file imports on its own.</p>
+          <p>If Arc is still installed, its signed-out screen also offers an export of your links.</p>
           <p>If any profile has encrypted bookmarks, Browsy skips all separate bookmark files.
             You can still import the sidebar. A bookmarks HTML file goes in <strong>From Arc › Bookmarks</strong>.</p>
         </div>

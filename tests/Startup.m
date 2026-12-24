@@ -13,6 +13,10 @@ static BOOL checkedSettings;
 @interface BrowsyMenu : NSObject
 - (void)configureApplicationMenu:(NSMenu *)menu;
 - (void)about:(id)sender;
+- (void)makeDefault:(id)sender;
+- (BOOL)validateMenuItem:(NSMenuItem *)item;
++ (void)requestWebLinks:(void (^)(NSString *,void (^)(NSError *)))request
+             completion:(void (^)(NSError *))done;
 @end
 
 static BOOL checkApplicationMenu(NSMenu *application) {
@@ -23,6 +27,22 @@ static BOOL checkApplicationMenu(NSMenu *application) {
         ![[application itemWithTag:44003].title containsString:@"Browsy"] ||
         ![[application itemWithTag:34031].title containsString:@"Browsy"]) return NO;
 
+    NSMenuItem *preferred=[application itemWithTitle:@"Make Browsy the Default Browser…"];
+    if (!preferred.hidden || preferred.action!=@selector(makeDefault:) || preferred.target!=handler ||
+        [handler validateMenuItem:preferred] || BrowsyIsDesktopSession()) return NO;
+    // A fake responder is the only path this background build can exercise.
+    for (NSInteger fail=0;fail<=2;fail++) {
+        NSMutableArray *requests=[NSMutableArray array];
+        NSError *denied=[NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil];
+        __block NSInteger completions=0;
+        __block NSError *result=nil;
+        [BrowsyMenu requestWebLinks:^(NSString *scheme,void (^reply)(NSError *)) {
+            [requests addObject:scheme];
+            reply((NSInteger)requests.count==fail ? denied : nil);
+        } completion:^(NSError *error) { completions++; result=error; }];
+        NSArray *expected=fail==1 ? @[@"http"] : @[@"http",@"https"];
+        if (completions!=1 || result!=(fail ? denied : nil) || ![requests isEqual:expected]) return NO;
+    }
     // Exercise translated labels in a detached menu without invoking any action.
     NSMenu *menu=[NSMenu new];
     NSMenuItem *info=[menu addItemWithTitle:@"Información de Brave" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];

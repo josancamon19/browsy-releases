@@ -1,8 +1,8 @@
 # Move from Arc or Chrome to Browsy
 
-**Moving from Arc?** [Arc says its Mac app stops working on December 22, 2026](https://resources.arc.net/hc/en-us/articles/44412972248471-Arc-Sunset-Key-Dates-and-What-to-Expect). Save an extra copy while you can. In Arc, choose [**Arc → Settings → Advanced → Export Data**](https://resources.arc.net/hc/en-us/articles/25583851606039-How-Do-I-Export-My-Data-from-Arc) and keep `Arc Data Export.md`. Export passwords separately if you need them.
+**Moving from Arc after shutdown?** Keep your local Arc data until you’ve checked the import. Browsy can read the current sidebar and dated backups without opening Arc. If Arc is still installed, [its signed-out screen can also export a list of links](https://resources.arc.net/hc/en-us/articles/44413577819159-Arc-Sunset-Frequently-Asked-Questions).
 
-If you created Easels, [save them as web pages](https://resources.arc.net/hc/en-us/articles/25583851606039-How-Do-I-Export-My-Data-from-Arc) in Arc for Mac 1.171.0 or later. Choose **Window → View Library → Easels → Export All Easels**, unzip the archive and open `index.html` in Browsy. Arc has no export for Boosts.
+If you already exported Easels as web pages, unzip that archive and open `index.html` in Browsy. The sidebar import doesn’t include Easels or Boosts.
 
 ## 1. Choose a source
 
@@ -48,7 +48,7 @@ Choose **Back**. For Arc, clear **Include bookmarks from all profiles** if avail
 You can also start from **File → Import Passwords and Cookies…** at any time.
 
 - **Chrome history** — Select **Chrome → Open history importer**. Choose your Chrome profile if listed, and select only **Browsing history**.
-- **Passwords** — Choose **Arc** or **Chrome** for CSV export instructions, or [export a CSV from Apple Passwords](https://support.apple.com/guide/passwords/mchl35b12625/mac). In Browsy choose **Open password manager → Import passwords → Select file**. Select the saved account on a matching login page to fill it. This is a one-time copy. Browsy does not sync with iCloud Passwords.
+- **Passwords** — Use a password CSV you saved from Arc, choose **Chrome** for export instructions, or [export a CSV from Apple Passwords](https://support.apple.com/guide/passwords/mchl35b12625/mac). In Browsy choose **Open password manager → Import passwords → Select file**. Select the saved account on a matching login page to fill it. This is a one-time copy. Browsy does not sync with iCloud Passwords.
 - **Cookies** — Close the sites you want to move. Select **Choose cookie file…**, open your own JSON or Netscape `cookies.txt` export, select the sites and click **Import selected**. Matching cookies are replaced. Reopen the sites. Some may still ask you to sign in.
 
 [Password exports are readable by anyone with the file](https://support.apple.com/guide/passwords/mchl35b12625/mac). Keep login and cookie files private, confirm the transfer and delete those exports. Never send them to support.

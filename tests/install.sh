@@ -17,6 +17,14 @@ trap 'stop_holder; rm -r "$scratch"' EXIT
 export HOME="$scratch"
 dest="$HOME/Applications/Browsy.app"
 installer="$PWD/dist/Install Browsy.command"
+# Exercise the same disk image copy routine as a Finder double-click, but
+# with only temporary paths, no user interface and no application launch.
+mkdir "$scratch/Installer"
+ln -s /Applications "$scratch/Installer/Applications"
+cp -cR dist/Browsy.app "$scratch/Installer/Browsy.app"
+xcrun clang -arch arm64 -O2 -fobjc-arc -Wall -Wextra -framework Cocoa -framework Security \
+    tests/InstallImage.m -o "$scratch/image-check"
+CFFIXED_USER_HOME="$scratch" "$scratch/image-check" "$scratch/Installer/Browsy.app" "$scratch"
 # Capture desktop requests without handing any of them to Launch Services.
 mkdir "$scratch/shims"
 cat > "$scratch/shims/open" <<'EOF'

@@ -8,7 +8,15 @@ The Rust core owns launch configuration, saved pages, window state and bookmark 
 
 ## Download for Mac
 
-[Download Browsy](https://browsy.web.app) for Apple silicon on macOS 15 or later. The download page shows the current signing status. macOS may block a locally signed build. See [Apple’s guidance](https://support.apple.com/en-us/102445). Open the disk image, drag Browsy to Applications, eject the image and open the copy in Applications.
+[Download Browsy](https://browsy.web.app) for Apple silicon on macOS 15 or later. Check **Apple menu → About This Mac** for your chip and macOS version.
+
+1. Open **Browsy-arm64.dmg** in Downloads.
+2. Drag **Browsy** onto **Applications** in the window that opens. If you double-clicked the app and see **Install and Open**, that works too.
+3. After copying finishes, eject the disk image and open **Browsy** from Applications.
+
+**Mac can’t verify Browsy?** Check the signing status on the download page. macOS may block a locally signed test build. Review [Apple’s safety guidance](https://support.apple.com/en-us/102445). Only consider opening an unverified build if you trust the source. Stop if macOS reports damage or malware.
+
+**Want links to open in Browsy?** Choose **Browsy → Make Browsy the Default Browser…** and confirm in macOS. You can also change this in **System Settings → Desktop & Dock → Default web browser**.
 
 **Updates are manual.** Download the new disk image, quit Browsy with ⌘Q and replace your copy in the same Applications folder. If you used `make install`, your copy is in `~/Applications`. Eject the image, open the updated app and check **Browsy → About Browsy** for the version.
 
@@ -48,6 +56,7 @@ The launcher looks first in `~/Applications`, then in `/Applications` and finall
 - **Extensions** — Use Web Store on the start page or the sidebar’s puzzle button to manage extensions. The Browsy extension provides the start page, local settings, imports and an extra tracker list. Keep it enabled. Third-party extensions can replace the start page or need Chrome-specific services.
 - **Settings** — Press ⌘, to control the extra tracker list. Click the site controls to the left of an address to manage protection for one site. Google is the initial regular and private search provider.
 - **Calls and screen sharing** — Open **Browsy → Camera, Mic & Screen Sharing…** to review Mac access. After you allow a camera or microphone, the panel shows how many inputs macOS detects. **Site Settings…** opens device selection and permissions for individual sites. Start sharing from the website. Choose a tab in Browsy or use the Mac picker for a window or screen. The permissions panel doesn’t ask for global screen recording access. [Check your setup](docs/testing.md#camera-microphone-and-screen-sharing).
+- **Passkeys** — Open **Help → Passkeys…** to check this copy’s access to Apple Passwords. Local ad hoc builds can’t use Apple Passwords directly. If the site offers another device, turn on Bluetooth on your Mac and iPhone, then [scan the QR code with the iPhone that has your passkey](https://support.apple.com/guide/iphone/iphf538ea8d0/ios). [How Apple access works](docs/build.md#apple-passkeys)
 - **Notifications** — Browsy blocks site notifications and requests to send them by default. Open **Settings → Site notifications** to let sites ask or to allow individual sites.
 
 ## Move from Arc or Chrome
@@ -67,14 +76,14 @@ On your first launch, Browsy looks for Arc’s current sidebar, dated backups an
 | Arc spaces, favorites, folders and tabs | Review the current sidebar. To leave out separate bookmark files from Arc profiles, turn off **Include bookmarks from all profiles**. |
 | An earlier Arc sidebar | Open **Current sidebar** and choose a date. If only backups remain, the most recent appears first. Browsy checks the selected file again before previewing it. |
 | Arc profile bookmarks | If any profile is encrypted or unavailable, Browsy offers the sidebar alone. To add a bookmarks HTML file separately, use **Choose File… → Arc sidebar, Markdown or HTML…**. The pages go in **From Arc › Bookmarks**. |
-| An Arc export or a backup stored elsewhere | Use **Choose File… → Arc sidebar, Markdown or HTML…** and select a dated `StorableSidebar.*.json` from `~/Library/Application Support/Arc` or [Arc’s Markdown export](https://resources.arc.net/hc/en-us/articles/25583851606039-How-Do-I-Export-My-Data-from-Arc). Browsy reads only the selected file. |
+| An Arc export or a backup stored elsewhere | Use **Choose File… → Arc sidebar, Markdown or HTML…** and select a dated `StorableSidebar.*.json` from `~/Library/Application Support/Arc`, an Arc Markdown export or a bookmarks HTML file. Browsy reads only the selected file. |
 | Chrome bookmarks | Profiles appear by folder name. To identify yours, look at the end of **Profile Path** in `chrome://version`. Browsy checks local and account bookmarks on this Mac. If bookmarks are encrypted or the preview fails, choose **Use HTML…** with [Chrome’s bookmarks export](https://support.google.com/chrome/answer/96816?hl=en). You can also use **Choose File…** if a browser is missing. |
 | Open Chrome tabs | Before you review the profile, [press ⇧⌘D in each Chrome window](https://support.google.com/chrome/answer/157179?co=GENIE.Platform%3DDesktop&hl=en) to save its tabs in a bookmark folder. If the profile is missing, click the refresh arrow in Browsy to check again. |
 | Chrome history | After importing bookmarks, choose **Browsing history → Choose…**. If your profile appears, select it and check only **Browsing history**. You can also open the history importer from the Chrome guide. |
-| Passwords | Choose **Passwords & Cookies…** or **See How**. Export a CSV from `arc://password-manager/settings`, `chrome://password-manager/settings` or [Apple Passwords](https://support.apple.com/guide/passwords/mchl35b12625/mac). In Browsy choose **Open password manager → Import passwords → Select file**. Select a saved account on the matching sign-in page to fill the form. This is a one-time copy. There’s no built-in iCloud password sync. |
+| Passwords | Choose **Passwords & Cookies…** or **See How**. Use a previously saved Arc password CSV or export one from `chrome://password-manager/settings` or [Apple Passwords](https://support.apple.com/guide/passwords/mchl35b12625/mac). In Browsy choose **Open password manager → Import passwords → Select file**. Select a saved account on the matching sign-in page to fill the form. This is a one-time copy. There’s no built-in iCloud password sync. |
 | Cookies | Choose your own JSON or Netscape cookies.txt file on the same import page. Filter by domain and select the sites to import. Matching cookies are replaced. Some sites require a fresh sign-in. |
 
-[Arc says the Mac app will stop opening on December 22, 2026](https://resources.arc.net/hc/en-us/articles/44412972248471-Arc-Sunset-Key-Dates-and-What-to-Expect). Make any exports you need before then. Keep password and cookie exports private and delete them after verifying the transfer.
+**Didn’t export before Arc shut down?** Keep Arc’s local files on your Mac until you’ve checked the import. Browsy can read a local sidebar or dated backup without launching Arc. If you still have Arc, [its signed-out screen can export a list of links](https://resources.arc.net/hc/en-us/articles/44413577819159-Arc-Sunset-Frequently-Asked-Questions). Keep password and cookie exports private and delete them after verifying the transfer.
 
 Browsy saves HTTP and HTTPS links, merges duplicates in the same folder and leaves out unsupported addresses, empty folders and archived items. Local bookmarks for History or New Tab become shortcuts to those controls. Only the separate history importer copies Chrome visits. The limits are 16 MiB for a sidebar or JSON backup, 16 MiB total for local bookmarks, 4 MiB for HTML or Markdown, and 8 MiB for cookies. Arc history, passkeys, verification codes, cards, live tab state and installed extensions don’t transfer.
 

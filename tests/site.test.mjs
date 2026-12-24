@@ -134,7 +134,24 @@ test('the landing page has a single direct download and shows the actual release
     assert.equal(/not notarized/i.test(html),channel==='local');
     assert.equal(/Privacy &amp; Security/.test(html),channel==='local');
     assert.equal(/damage or malware/.test(html),channel==='local');
-    const guide=html.match(/<details>\s*<summary>How to install<\/summary>[\s\S]*?<\/details>/)?.[0];
+    const steps=html.match(/<section id="install"[\s\S]*?<\/section>/)?.[0];
+    assert.match(steps,/Open <strong>Browsy-arm64\.dmg[\s\S]+Drag <strong>Browsy[\s\S]+Eject the disk image[\s\S]+open Browsy from <strong>Applications/);
+    assert.ok(html.indexOf(steps)<html.indexOf('<details'));
+    assert.match(html,/aria-describedby="requirements signing"/);
+    const firstOpen=html.match(/<details id="opening">[\s\S]*?<\/details>/)?.[0];
+    if(channel==='local') {
+      assert.match(firstOpen,/Apple’s safety guidance[\s\S]*trust this download[\s\S]*Try opening[\s\S]*Privacy &amp; Security[\s\S]*Open Anyway/);
+      assert.match(firstOpen,/damage or malware/);
+      assert.doesNotMatch(firstOpen,/<(?:form|input|iframe)\b/i);
+    } else {
+      assert.equal(firstOpen,undefined);
+      assert.doesNotMatch(html,/Open Anyway/);
+    }
+    const guide=html.match(/<details id="setup">[\s\S]*?<\/details>/)?.[0];
+    assert.match(guide,/About This Mac[\s\S]+Intel Macs/);
+    assert.match(guide,/Install and Open/);
+    assert.match(guide,/Make Browsy the Default Browser…/);
+    assert.match(guide,/About Browsy<\/strong> for version 1\.2\.3/);
     assert.match(guide,/Quit JBrowse before opening Browsy/);
     assert.match(guide,/moves your old profile if you don’t already have a Browsy profile/);
     assert.match(guide,/JBrowse shortcut in the Dock/);
@@ -145,7 +162,13 @@ test('the landing page has a single direct download and shows the actual release
     assert.match(guide,/Updates are manual/);
     assert.match(guide,/quit Browsy with ⌘Q/i);
     assert.match(guide,/About Browsy/);
-    assert.doesNotMatch(html.replace(guide,''),/JBrowse/);
+    const keychain=html.match(/<details id="keychain">[\s\S]*?<\/details>/)?.[0];
+    assert.match(keychain,/Why does macOS ask for Keychain access/);
+    assert.match(keychain,/JBrowse Encryption/);
+    assert.match(keychain,/Never enter your Mac password on a web page/);
+    assert.match(keychain,/support\.apple\.com\/guide\/mac-help\/allow-apps-to-access-your-keychain/);
+    assert.doesNotMatch(keychain,/<(?:form|input|iframe)\b/i);
+    assert.doesNotMatch(html.replace(guide,'').replace(keychain,''),/JBrowse/);
     assert.match(html,/replace your existing copy/);
     const migration=html.match(/<details id="migration">[\s\S]*?<\/details>/)?.[0];
     assert.match(migration,/<summary>Move from Arc or Chrome<\/summary>/);
@@ -160,6 +183,8 @@ test('the landing page has a single direct download and shows the actual release
     assert.deepEqual((await readdir(folder)).sort(),[...screens,'guide.css','index.html'].sort());
     const walkthrough=await readFile(join(folder,'index.html'),'utf8');
     assert.match(walkthrough,/<h1>Move from Arc or Chrome<\/h1>/);
+    assert.match(walkthrough,/dated backup[\s\S]*signed-out screen/);
+    assert.doesNotMatch(walkthrough,/Arc → Settings|stops working on December/);
     assert.match(walkthrough,/⌃⌘I[\s\S]+Review…[\s\S]+Import More…[\s\S]+Use HTML…/);
     assert.match(walkthrough,/Import Passwords and Cookies…[\s\S]+Import selected[\s\S]+Open history importer/);
     assert.match(walkthrough,/\/browsy\.png\?v=1\.2\.3/);

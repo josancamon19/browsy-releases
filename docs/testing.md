@@ -14,10 +14,13 @@ These targets run in the background. The [agent helper](build.md#local-build) an
 
 For an independent rebuild, use `make verify-clean`. This extracts the current **Git commit** to a temporary directory. Commit any changes you want included first. It downloads dependencies and the pinned engine again, builds with an ad-hoc signature and runs `make verify`. Allow a few gigabytes of free space. The command reports SHA-256 hashes for both the desktop executable and background helper, then compares them with the local builds if present. It maps temporary Cargo source paths to the normal cache location for the comparison. The test directory is removed on exit. A different toolchain or signing identity can change the output.
 
+[The disk image test](../tests/InstallImage.m) runs the app’s copy routine on a real signed bundle inside a temporary home. It checks missing download metadata on empty test files, existing destinations, directory links, signature mismatches, modified files and cleanup. The startup test simulates the default-browser response for both web schemes. It must stop on cancellation and stay disabled in agent sessions. Neither test changes the Mac’s default browser.
+
 ## What the tests exercise
 
 | Area | Evidence |
 | --- | --- |
+| Passkeys | A loopback site registers a generated discoverable credential, rejects duplicate registration and signs a fresh challenge with both virtual platform and phone authenticators. Node verifies the signature, origin, site ID, challenge and user verification. The native test checks Help for each authorization state without asking macOS for access. |
 | Chrome history | An isolated Mac home contains a generated Chrome profile with one loopback visit and one bookmark. Browsy opens Chromium’s importer from the Chrome guide. The test checks the randomly generated profile name before selecting just history, verifies the entry on the History page after restart and confirms the original page was never reloaded. |
 | First launch and restore | A separate normal-mode build checks Google in regular and private settings, a fresh JavaScript response, Grid layout, a WebGL 2 pixel and a persistent HTTP-only cookie across launches. It also checks the content boundary after a collapsed restart and a restart with a 540-point sidebar and the absence of a debugging port. |
 | Updates | The browser replaces stale copies of the bundled import page and script while keeping the open tabs, session draft, site storage, HTTP-only cookie and tracker setting. The test checks the served page, the files on disk and the absence of a cookie access grant. |
@@ -108,6 +111,17 @@ On a disposable Mac, the installer creates a copy of the earlier release in a te
 
 ## Checks that require someone at the Mac
 
+### Install from a download
+
+Use a disposable Mac for the Finder and macOS confirmation checks. Start with a fresh download from a trusted release and keep its download metadata. Stop on a damage or malware alert.
+
+1. Open the image. Look for Browsy on the left and the Applications shortcut on the right. Drag it over, eject the image and open the copy in Applications.
+2. On another clean account or test machine with no installed copy, double-click Browsy directly on the mounted installer. When macOS runs it there, check **Show in Finder** and **Quit** leave the profile and both Applications folders alone. Then choose **Install and Open**. Verify the destination, eject the disk image and reopen the installed app. A standard account without write access to the shared folder should be offered its home folder.
+3. With a copy already installed, check that the image offers to reveal it and never replaces it. If macOS relocates the app for launch, use the normal Finder drag instead.
+4. On the test Mac, choose **Browsy → Make Browsy the Default Browser…**. Decline the first request and check there is no follow-up request. Repeat and confirm. Check HTTP and HTTPS links, leave file associations alone and restore the original default.
+
+### Desktop commands
+
 These commands open desktop windows and can take keyboard focus. They are separate from the unattended targets.
 
 | Command | What to expect |
@@ -131,6 +145,15 @@ To check the installed binary against the development fixtures without touching 
 ```
 
 For a final manual check, use the installed app on an unlocked desktop. Try ⌘L, ⌘T, ⌘W and ⇧⌘T, collapse and expand the sidebar, drag a tab into a folder, and quit and reopen. Sign in to your own sites directly in the ordinary app. Use personal exports only when you intend to migrate them. Keep them out of debug windows, logs and version control.
+
+### Apple passkeys
+
+The background `node tests/e2e/passkeys.mjs` check uses virtual authenticators. It cannot establish Apple Passwords access or test a physical phone. A site's general WebAuthn support or its nearby-device option alone also cannot establish Mac authorization.
+
+1. On a test Mac, use an [approved desktop build](build.md#apple-passkeys) in a regular window with no debugger. Open **Help → Passkeys…**. An ad hoc build should explain that direct Apple Passwords access is unavailable.
+2. Use a test account on a trusted HTTPS site that supports passkeys. Choose to create a new passkey and select Apple Passwords on the Mac. Confirm the site and account in the system prompt. If you previously denied access, check [System Settings → Privacy & Security → Passkeys Access for Web Browsers](https://support.apple.com/guide/mac-help/mchl211c911f/mac).
+3. Sign out and quit. Reopen the same build, start signing in and cancel the prompt. Verify the site stays signed out. Then retry with the saved passkey and confirm the site recognizes the test account. Remove the test passkey from the site and Apple Passwords when finished.
+4. Test the [nearby-device flow](https://support.apple.com/guide/iphone/iphf538ea8d0/ios) separately on a site that offers it. Use a phone with the test account’s passkey. Turn on Bluetooth on both devices and scan only the QR code from the sign-in you started. The site should finish signing in on the Mac.
 
 ### Camera, microphone and screen sharing
 

@@ -2,6 +2,8 @@
 #import "Import.h"
 #import "Welcome.h"
 #import "Media.h"
+#import "Passkeys.h"
+#import <CoreServices/CoreServices.h>
 #import <Security/SecCode.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -61,6 +63,7 @@ NSString *BrowsyBuildID(void) {
 }
 
 @interface BrowsyMenu : NSObject
+@property(nonatomic) BOOL choosingDefault;
 - (void)configureApplicationMenu:(NSMenu *)menu;
 @end
 
@@ -83,6 +86,51 @@ NSString *BrowsyBuildID(void) {
     BrowsyShowMediaPermissions(^(NSString *page) { [self showPage:page]; });
 #endif
 }
+
+// Only request web links. Stop at the first declined system prompt so the
+// user doesn't get asked again for the other scheme. Never claim HTML files.
++ (void)requestWebLinks:(void (^)(NSString *,void (^)(NSError *)))request
+             completion:(void (^)(NSError *))done {
+    request(@"http",^(NSError *error) {
+        if (error) done(error);
+        else request(@"https",done);
+    });
+}
+
+#if !defined(BROWSY_BACKGROUND) && !defined(BROWSY_VISIBLE_AGENT)
+static BOOL handlesLinks(NSString *scheme) {
+    NSURL *sample=[NSURL URLWithString:[scheme stringByAppendingString:@"://example.invalid/"]];
+    NSURL *current=[NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:sample];
+    return [current.URLByResolvingSymlinksInPath.path isEqual:NSBundle.mainBundle.bundleURL.URLByResolvingSymlinksInPath.path];
+}
+#endif
+
+- (void)makeDefault:(id)sender {
+#if !defined(BROWSY_BACKGROUND) && !defined(BROWSY_VISIBLE_AGENT)
+    if (!BrowsyIsDesktopSession() || self.choosingDefault) return;
+    NSURL *app=NSBundle.mainBundle.bundleURL;
+    NSNumber *readOnly=nil;
+    if (![app getResourceValue:&readOnly forKey:NSURLVolumeIsReadOnlyKey error:nil] || readOnly.boolValue) {
+        BrowsyAlert(@"Open Browsy from Applications before making it your default browser.");
+        return;
+    }
+    self.choosingDefault=YES;
+    [BrowsyMenu requestWebLinks:^(NSString *scheme,void (^reply)(NSError *)) {
+        if (handlesLinks(scheme)) { reply(nil); return; }
+        [NSWorkspace.sharedWorkspace setDefaultApplicationAtURL:app toOpenURLsWithScheme:scheme
+            completionHandler:^(NSError *error) {
+                dispatch_async(dispatch_get_main_queue(),^{ reply(error); });
+            }];
+    } completion:^(NSError *error) {
+        self.choosingDefault=NO;
+        if (!error || !BrowsyIsDesktopSession() ||
+            ([error.domain isEqual:NSCocoaErrorDomain] && error.code==NSUserCancelledError) ||
+            ([error.domain isEqual:NSOSStatusErrorDomain] && error.code==userCanceledErr)) return;
+        BrowsyAlert(@"To choose a default browser manually, open System Settings → Desktop & Dock → Default web browser.");
+    }];
+#endif
+}
+
 - (void)folder:(id)sender { BrowsyNewFolder(@0); }
 - (void)importFolders:(id)sender { BrowsyImportFromBrowser(BrowsyCurrentWindowID(),NO); }
 - (void)importChrome:(id)sender { BrowsyImportFromBrowser(BrowsyCurrentWindowID(),YES); }
@@ -104,6 +152,7 @@ NSString *BrowsyBuildID(void) {
     if (!BrowsyShowImport(BrowsyCurrentWindowID())) [self importData:sender];
 }
 - (void)settings:(id)sender { [self showPage:BrowsySettingsURL]; }
+- (void)passkeys:(id)sender { BrowsyShowPasskeys(); }
 - (void)help:(id)sender { [self showPage:[BrowsySettingsURL stringByAppendingString:@"#shortcuts"]]; }
 - (void)toggleTabSidebar:(id)sender { BrowsyToggleSidebar(BrowsyCurrentWindowID()); }
 - (void)configureApplicationMenu:(NSMenu *)menu {
@@ -135,14 +184,28 @@ NSString *BrowsyBuildID(void) {
     NSMenuItem *media=[menu insertItemWithTitle:@"Camera, Mic & Screen Sharing…"
         action:@selector(mediaPermissions:) keyEquivalent:@"" atIndex:settings<0 ? 0 : settings+1];
     media.target=self;
+    NSMenuItem *preferred=[menu insertItemWithTitle:@"Make Browsy the Default Browser…"
+        action:@selector(makeDefault:) keyEquivalent:@"" atIndex:[menu indexOfItem:media]+1];
+    preferred.target=self;
+    preferred.hidden=!BrowsyIsDesktopSession();
 }
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action==@selector(makeDefault:)) {
+#if !defined(BROWSY_BACKGROUND) && !defined(BROWSY_VISIBLE_AGENT)
+        if (!BrowsyIsDesktopSession() || self.choosingDefault) return NO;
+        BOOL current=handlesLinks(@"http") && handlesLinks(@"https");
+        item.title=current ? @"Browsy Is the Default Browser" : @"Make Browsy the Default Browser…";
+        return !current;
+#else
+        return NO;
+#endif
+    }
     if (item.action==@selector(importFolders:) || item.action==@selector(importChrome:))
         return BrowsyCanReadLocalSources();
 #ifdef BROWSY_BACKGROUND
     if (item.action==@selector(about:)) return NO;
     // No background fixture can issue a macOS privacy request.
-    if (item.action==@selector(mediaPermissions:)) return NO;
+    if (item.action==@selector(mediaPermissions:) || item.action==@selector(passkeys:)) return NO;
 #endif
     if (item.action==@selector(folder:) || item.action==@selector(toggleTabSidebar:))
         return BrowsyCurrentWindowID()!=nil;
@@ -162,6 +225,9 @@ void BrowsySetupMenu(void) {
             item.title=@"Browsy Help";item.action=@selector(help:);item.target=handler;
         }
     }
+    NSMenuItem *passkeys=[NSApp.helpMenu addItemWithTitle:@"Passkeys…"
+        action:@selector(passkeys:) keyEquivalent:@""];
+    passkeys.target=handler;
     // Chromium's View menu targets its own vertical tabs. Keep the existing
     // ⇧⌘L shortcut and route it to the panel supplied by this framework.
     for (NSMenuItem *group in NSApp.mainMenu.itemArray) {
