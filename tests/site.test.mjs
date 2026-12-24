@@ -195,6 +195,7 @@ test('the landing page has a single direct download and shows the actual release
 
 test('Firebase serves only staged files with a revalidating download and strict privacy headers',async()=>{
   const {hosting}=JSON.parse(await readFile('firebase.json','utf8'));
+  assert.equal(hosting.target,'browsy');
   assert.equal(hosting.public,'.build/hosting');
   const rules=source=>Object.fromEntries(hosting.headers.find(r=>r.source===source).headers.map(h=>[h.key,h.value]));
   assert.match(rules('**')['Content-Security-Policy'],/default-src 'none'/);

@@ -178,7 +178,7 @@ try {
     const link=document.querySelector('footer a');
     return [document.getElementById('version')?.textContent===chrome.runtime.getManifest().version,
       link?.href,link?.relList.contains('noreferrer'),link?.target];
-  })()`),[true,'https://getbrowsy.web.app/',true,'_blank']);
+  })()`),[true,'https://browsy.web.app/',true,'_blank']);
   assert.equal(await first.evaluate('getComputedStyle(document.body).fontSize'),'14px');
   const toggleProtection=async (tab,expected)=>{
     await tab.evaluate('document.querySelector("#trackers").click()');
@@ -302,9 +302,9 @@ try {
     const tree=await first.send('Accessibility.getFullAXTree');
     const links=tree.nodes.filter(n=>n.role.value==='link').map(n=>[
       n.name?.value,n.properties?.find(p=>p.name==='url')?.value.value]);
-    return links.some(([text,url])=>text==='Browsy '+release && url==='https://getbrowsy.web.app/') && links;
+    return links.some(([text,url])=>text==='Browsy '+release && url==='https://browsy.web.app/') && links;
   },'About link with the current Browsy release');
-  assert.equal(about.filter(([,url])=>url==='https://getbrowsy.web.app/').length,1);
+  assert.equal(about.filter(([,url])=>url==='https://browsy.web.app/').length,1);
   assert.ok(about.some(([text,url])=>text==='Browsy source code' && url==='https://github.com/josancamon19/browsy-releases'));
   assert.ok(await first.evaluate(`(()=>{
     function credits(root) {

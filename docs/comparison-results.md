@@ -10,7 +10,7 @@ These results cover [Browsy 0.1.10](https://github.com/josancamon19/browsy-relea
 - We used Browsy’s framework 159.1.101.63, Chrome 159.0.8154.59, Chrome 144.0.7559.97 and ArcCore 159.0.8154.59. ArcCore is Arc’s signed rendering engine in a separate test host. Its numbers exclude Arc’s desktop interface, account and sync. The full Arc and Dia Mac apps use [accounts during setup](https://resources.arc.net/hc/en-us/articles/44413577819159-Arc-Sunset-Frequently-Asked-Questions). [Compare both signed engines](comparison.md#arc-and-dia-engines) in a separate set of 32 runs.
 - CPU time includes user and kernel work for the browser and its child processes. Memory is the process tree’s physical footprint. Other activity on the Mac, component updates, network conditions and tracing can affect the measurements. Small gaps can change with another run.
 
-[Explore the results by round](https://getbrowsy.web.app/trials/) or [download summaries of all 160 trials](comparison-trials.json). The verifier checked 19,743 samples. A separate calculation checked every published metric against the original readings. All recorded samples showed normal memory pressure. macOS reported no additional swap-outs. Other work continued on this Mac, including an app update during the Rust Playground series. We retained those trials. See the [method and commands](comparison.md) and the [earlier 0.1.2 results](history/0.1.2/comparison-results.md).
+[Explore the results by round](https://browsy.web.app/trials/) or [download summaries of all 160 trials](comparison-trials.json). The verifier checked 19,743 samples. A separate calculation checked every published metric against the original readings. All recorded samples showed normal memory pressure. macOS reported no additional swap-outs. Other work continued on this Mac, including an app update during the Rust Playground series. We retained those trials. See the [method and commands](comparison.md) and the [earlier 0.1.2 results](history/0.1.2/comparison-results.md).
 
 ## Working with reference tabs open
 
@@ -32,7 +32,7 @@ We opened five coding pages in sequence, then a CodeMirror editor. A local contr
 
 With one page open, Browsy used **13% to 22% less memory than Chrome 159** and 8% to 11% less than ArcCore, depending on the site. It used less memory than all three alternatives in every round on each page.
 
-Browsy used less CPU time than Chrome 159 on React Learn, GitHub and Rust Playground. Chrome 159 used less on the Rust documentation and MDN. It reached first contentful paint sooner on four of the five pages. The [GitHub medians](https://getbrowsy.web.app/trials/#GitHub%20source/paintMs) were only 6 ms apart.
+Browsy used less CPU time than Chrome 159 on React Learn, GitHub and Rust Playground. Chrome 159 used less on the Rust documentation and MDN. It reached first contentful paint sooner on four of the five pages. The [GitHub medians](https://browsy.web.app/trials/#GitHub%20source/paintMs) were only 6 ms apart.
 
 Each trial measured CPU and memory for ten seconds from the signal to navigate. First contentful paint measures time from the start of navigation. We checked the requested document. Each browser started one round per site. Browsy made the first visit to each site. Changes in site content, the network and caching may affect the timings.
 
@@ -64,15 +64,15 @@ Each pair shows **Browsy / Chrome 159**. The values are medians of four runs per
 
 | Site | First visitor | Memory (MiB) | CPU time (s) | First contentful paint (ms) |
 | --- | --- | ---: | ---: | ---: |
-| [Rust Vec](https://getbrowsy.web.app/trials/sites/#Rust%20Vec/medianMiB) | Browsy | 289.0 / 363.6 | 0.96 / 0.91 | 532 / 474 |
-| [React Learn](https://getbrowsy.web.app/trials/sites/#React%20Learn/medianMiB) | Chrome 144 | 441.9 / 511.7 | 1.58 / 1.68 | 373 / 337 |
-| [GitHub source](https://getbrowsy.web.app/trials/sites/#GitHub%20source/medianMiB) | Chrome 159 | 375.6 / 429.9 | 1.56 / 1.69 | 611 / 642 |
-| [Rust Playground](https://getbrowsy.web.app/trials/sites/#Rust%20Playground/medianMiB) | ArcCore | 253.2 / 311.0 | 0.92 / 0.95 | 437 / 427 |
-| [MDN Array.map](https://getbrowsy.web.app/trials/sites/#MDN%20Array.map/medianMiB) | Browsy | 310.9 / 375.0 | 1.19 / 1.24 | 337 / 383 |
+| [Rust Vec](https://browsy.web.app/trials/sites/#Rust%20Vec/medianMiB) | Browsy | 289.0 / 363.6 | 0.96 / 0.91 | 532 / 474 |
+| [React Learn](https://browsy.web.app/trials/sites/#React%20Learn/medianMiB) | Chrome 144 | 441.9 / 511.7 | 1.58 / 1.68 | 373 / 337 |
+| [GitHub source](https://browsy.web.app/trials/sites/#GitHub%20source/medianMiB) | Chrome 159 | 375.6 / 429.9 | 1.56 / 1.69 | 611 / 642 |
+| [Rust Playground](https://browsy.web.app/trials/sites/#Rust%20Playground/medianMiB) | ArcCore | 253.2 / 311.0 | 0.92 / 0.95 | 437 / 427 |
+| [MDN Array.map](https://browsy.web.app/trials/sites/#MDN%20Array.map/medianMiB) | Browsy | 310.9 / 375.0 | 1.19 / 1.24 | 337 / 383 |
 
 Browsy used less memory than Chrome 159 in all 20 paired visits, used less CPU time in 13 and showed the first content sooner in 10. These counts compare individual rounds before rounding. The table shows per-site medians.
 
-[Explore all four configurations](https://getbrowsy.web.app/trials/sites/) or [download the 80 trial summaries](comparison-repeat.json). The two verifiers checked 3,279 process samples and all 640 values in this export. All samples showed normal memory pressure.
+[Explore all four configurations](https://browsy.web.app/trials/sites/) or [download the 80 trial summaries](comparison-repeat.json). The two verifiers checked 3,279 process samples and all 640 values in this export. All samples showed normal memory pressure.
 
 ## Four local apps
 
@@ -114,7 +114,7 @@ Compared with Chrome 159, Browsy used 9% more CPU time during the opening action
 
 ## Compiler work and responsiveness
 
-Browsy used less memory than Chrome 159 and ArcCore on all four passes of 180 TypeScript edits. Median memory was 13% lower than Chrome 159’s and 8% lower than ArcCore’s. Browsy took about 50 ms longer than Chrome 159 across the 180 edits and used 2% more CPU time. See the [separate eight-round comparison](https://getbrowsy.web.app/trials/engines/) for the Dia engine. The TypeScript worker transpiles one file and emits its source map. It excludes project-wide type checking.
+Browsy used less memory than Chrome 159 and ArcCore on all four passes of 180 TypeScript edits. Median memory was 13% lower than Chrome 159’s and 8% lower than ArcCore’s. Browsy took about 50 ms longer than Chrome 159 across the 180 edits and used 2% more CPU time. See the [separate eight-round comparison](https://browsy.web.app/trials/engines/) for the Dia engine. The TypeScript worker transpiles one file and emits its source map. It excludes project-wide type checking.
 
 ### TypeScript
 

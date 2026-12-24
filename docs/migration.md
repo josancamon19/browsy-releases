@@ -6,7 +6,7 @@ If you created Easels, [save them as web pages](https://resources.arc.net/hc/en-
 
 ## 1. Choose a source
 
-Open [Browsy](https://getbrowsy.web.app/) from Applications. The first window offers to bring over saved pages it finds on your Mac. If you’ve upgraded, opened a link or skipped setup, press **⌃⌘I** (Control–Command–I) or choose **Browsy → Import Browser Data…**.
+Open [Browsy](https://browsy.web.app/) from Applications. The first window offers to bring over saved pages it finds on your Mac. If you’ve upgraded, opened a link or skipped setup, press **⌃⌘I** (Control–Command–I) or choose **Browsy → Import Browser Data…**.
 
 ![Welcome to Browsy showing an Arc sidebar, optional bookmarks, and Google Chrome](migration/welcome.png)
 

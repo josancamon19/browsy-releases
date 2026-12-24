@@ -57,7 +57,7 @@ def about_page(data, version):
          'wrapper.setAttribute("href","https://brave.com/latest/");const parent=version.parentNode;',
          'const wrapper=document.createElement("div");const parent=version.parentNode;'),
         ('wrapper.setAttribute("href","https://brave.com/latest/")',
-         'wrapper.setAttribute("href","https://getbrowsy.web.app/")'),
+         'wrapper.setAttribute("href","https://browsy.web.app/")'),
         ('wrapper.textContent=`Brave ${braveVersion} ${build}`', f'wrapper.textContent="Browsy {version}"'),
         ('v $i18n{braveProductVersion}</span>', f'v {version}</span>'),
         ('this.aboutBrowserProxy_.refreshUpdateStatus()', ''),

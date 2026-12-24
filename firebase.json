@@ -1,5 +1,6 @@
 {
   "hosting": {
+    "target": "browsy",
     "public": ".build/hosting",
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "**/*.dmg"],
     "headers": [

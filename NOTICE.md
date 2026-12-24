@@ -12,6 +12,6 @@ The build downloads the Apple silicon release pinned in [engine.json](engine.jso
 
 ## Other materials
 
-Rust dependencies keep their original licenses. See [Cargo.lock](Cargo.lock) for the pinned versions and [the published notices](https://getbrowsy.web.app/licenses.txt) for license texts and attribution. Benchmark packages are fetched separately and keep their respective licenses.
+Rust dependencies keep their original licenses. See [Cargo.lock](Cargo.lock) for the pinned versions and [the published notices](https://browsy.web.app/licenses.txt) for license texts and attribution. Benchmark packages are fetched separately and keep their respective licenses.
 
 [The site icons](Resources/README.md) identify the corresponding websites and belong to their owners. This project does not grant rights to those brands or to third-party trademarks. Browsy is independent of Brave, Google, Apple, The Browser Company and the services linked in the sidebar.

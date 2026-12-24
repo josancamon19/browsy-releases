@@ -53,7 +53,7 @@ jobs:
           if previous=$(gh release view "$TAG" --json isDraft,body 2>/dev/null); then
             jq -e --arg marker "$marker" '.isDraft and (.body | contains($marker))' <<< "$previous" >/dev/null
           else
-            printf 'For Apple silicon Macs running macOS 15 or later.\n\n%s\n\n[Installation instructions](https://getbrowsy.web.app)\n\nSHA-256  `%s`\n\n%s\n' "$status" "$digest" "$marker" > "$RUNNER_TEMP/notes.md"
+            printf 'For Apple silicon Macs running macOS 15 or later.\n\n%s\n\n[Installation instructions](https://browsy.web.app)\n\nSHA-256  `%s`\n\n%s\n' "$status" "$digest" "$marker" > "$RUNNER_TEMP/notes.md"
             gh release create "$TAG" --draft --target "$(git rev-parse origin/main)" \
               --title "Browsy $TAG for Mac" --notes-file "$RUNNER_TEMP/notes.md"
           fi

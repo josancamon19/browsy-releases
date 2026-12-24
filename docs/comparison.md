@@ -1,8 +1,8 @@
 # Comparing Browsy with Chrome, Safari and the Arc and Dia engines
 
-[Compare desktop memory and CPU](https://getbrowsy.web.app/performance.html) for the published download or [explore the Arc and Dia engine trials](https://getbrowsy.web.app/trials/engines/). For setup and limitations, see [180 TypeScript edits](#foreground-comparison-with-safari), [four tabs on the desktop](#four-tabs-in-the-desktop-apps) and [a local code page](#first-content-on-a-local-code-page).
+[Compare desktop memory and CPU](https://browsy.web.app/performance.html) for the published download or [explore the Arc and Dia engine trials](https://browsy.web.app/trials/engines/). For setup and limitations, see [180 TypeScript edits](#foreground-comparison-with-safari), [four tabs on the desktop](#four-tabs-in-the-desktop-apps) and [a local code page](#first-content-on-a-local-code-page).
 
-The [M1 Max results](comparison-results.md) cover 160 trials of Browsy 0.1.10, two Chrome builds and ArcCore. [Explore those charts](https://getbrowsy.web.app/trials/) or [read the 0.1.2 measurements](history/0.1.2/comparison-results.md).
+The [M1 Max results](comparison-results.md) cover 160 trials of Browsy 0.1.10, two Chrome builds and ArcCore. [Explore those charts](https://browsy.web.app/trials/) or [read the 0.1.2 measurements](history/0.1.2/comparison-results.md).
 
 ## Run on an Apple silicon Mac
 
@@ -68,7 +68,7 @@ Network latency, changing subresources and tracing overhead affect this test. Th
 
 ### Five reference pages and web apps in 0.1.13
 
-[Explore the 112 trials](https://getbrowsy.web.app/trials/coding/) or [inspect the measurements](comparison-coding.json). Three separate GitHub-hosted Apple silicon Macs ran the same [0.1.13 source](https://github.com/josancamon19/browsy-releases/tree/v0.1.13) with matching versions on macOS 15.8.3. The runners identified the chip as Apple M1 (Virtual).
+[Explore the 112 trials](https://browsy.web.app/trials/coding/) or [inspect the measurements](comparison-coding.json). Three separate GitHub-hosted Apple silicon Macs ran the same [0.1.13 source](https://github.com/josancamon19/browsy-releases/tree/v0.1.13) with matching versions on macOS 15.8.3. The runners identified the chip as Apple M1 (Virtual).
 
 We tested the Browsy background helper with its native sidebar, the signed Chrome 159.0.8154.108 download, the runner’s Chrome 158.0.8127.108 and the signed Chromium 159.0.8154.59 framework from Arc 1.177.0. ArcCore runs without Arc’s interface and account services. All four ran signed out, offscreen, one at a time. We used the stable download as the Chrome reference throughout and included both Chrome builds in the charts.
 
@@ -95,11 +95,11 @@ Each pair shows **Browsy / Chrome 159**. A negative percentage means Browsy used
 
 | Page | Memory (MiB) | CPU time (ms) | FCP (ms) |
 | --- | ---: | ---: | ---: |
-| [Rust Vec](https://getbrowsy.web.app/trials/coding/#Rust%20Vec/medianMiB) | 286.4 / 356.3 (−20%) | 1907 / 1475 (+29%) | 861 / 693 (+24%) |
-| [React Learn](https://getbrowsy.web.app/trials/coding/#React%20Learn/medianMiB) | 418.1 / 483.3 (−13%) | 2322 / 2385 (−3%) | 481 / 396 (+21%) |
-| [GitHub source](https://getbrowsy.web.app/trials/coding/#GitHub%20source/medianMiB) | 359.5 / 429.2 (−16%) | 1635 / 1675 (−2%) | 494 / 370 (+34%) |
-| [Rust Playground](https://getbrowsy.web.app/trials/coding/#Rust%20Playground/medianMiB) | 247.8 / 308.9 (−20%) | 928 / 933 (−1%) | 495 / 416 (+19%) |
-| [MDN Array.map](https://getbrowsy.web.app/trials/coding/#MDN%20Array.map/medianMiB) | 298.3 / 364.9 (−18%) | 1633 / 1510 (+8%) | 494 / 430 (+15%) |
+| [Rust Vec](https://browsy.web.app/trials/coding/#Rust%20Vec/medianMiB) | 286.4 / 356.3 (−20%) | 1907 / 1475 (+29%) | 861 / 693 (+24%) |
+| [React Learn](https://browsy.web.app/trials/coding/#React%20Learn/medianMiB) | 418.1 / 483.3 (−13%) | 2322 / 2385 (−3%) | 481 / 396 (+21%) |
+| [GitHub source](https://browsy.web.app/trials/coding/#GitHub%20source/medianMiB) | 359.5 / 429.2 (−16%) | 1635 / 1675 (−2%) | 494 / 370 (+34%) |
+| [Rust Playground](https://browsy.web.app/trials/coding/#Rust%20Playground/medianMiB) | 247.8 / 308.9 (−20%) | 928 / 933 (−1%) | 495 / 416 (+19%) |
+| [MDN Array.map](https://browsy.web.app/trials/coding/#MDN%20Array.map/medianMiB) | 298.3 / 364.9 (−18%) | 1633 / 1510 (+8%) | 494 / 430 (+15%) |
 
 Browsy used **13% to 20% less memory** than Chrome 159 on each page. It used slightly less CPU time on React, GitHub and Rust Playground. It used 8% more CPU time on MDN and 29% more on Rust Vec. **Chrome 159 reached first contentful paint sooner on every page.** Browsy’s median time to first content was 15% to 34% longer. These results describe fresh visits under tracing. The experiment does not isolate network, rendering and browser overhead.
 
@@ -116,7 +116,7 @@ In the [Speedometer 3.1 run](https://github.com/josancamon19/browsy-releases/act
 | Chrome 158 | 20.36 | 653.8 MiB | 725.7 MiB | 46.14 s |
 | Arc engine | 19.93 | 689.1 MiB | 743.1 MiB | 40.95 s |
 
-**Memory** is the median of each run’s median footprint. **Peak memory** is the median of the four highest readings, one per run. [See all 16 scores](https://getbrowsy.web.app/trials/coding/#Speedometer%203.1/score) or [read the method](#application-responsiveness). Four trials per configuration are too few to establish a reliable difference between such close scores.
+**Memory** is the median of each run’s median footprint. **Peak memory** is the median of the four highest readings, one per run. [See all 16 scores](https://browsy.web.app/trials/coding/#Speedometer%203.1/score) or [read the method](#application-responsiveness). Four trials per configuration are too few to establish a reliable difference between such close scores.
 
 ### Coding with reference tabs open
 
@@ -230,7 +230,7 @@ Omit `BROWSY_COMPARE_CHROME` to use installed Chrome, or pass an absolute path t
 
 Use the path printed after `Output in` with the [offline report tools](#recheck-the-results-offline) and `--subset`. Keep these 32 trials separate from the 160-trial report, which includes two Chrome builds.
 
-[Explore the 32 engine trials](https://getbrowsy.web.app/trials/engines/) or [download the measurements](comparison-engines.json). On December 17, 2026, we [ran eight rounds](https://github.com/josancamon19/browsy-releases/actions/runs/49952192519) on a GitHub-hosted virtual Apple M1 with macOS 15.8.3. We built Browsy from [the 0.1.13 source](https://github.com/josancamon19/browsy-releases/tree/v0.1.13). Each trial used a fresh profile, a 1,195 × 859 offscreen viewport and the same TypeScript 5.9.3 worker. Each browser ran twice in every position. The table shows medians of eight trials per browser.
+[Explore the 32 engine trials](https://browsy.web.app/trials/engines/) or [download the measurements](comparison-engines.json). On December 17, 2026, we [ran eight rounds](https://github.com/josancamon19/browsy-releases/actions/runs/49952192519) on a GitHub-hosted virtual Apple M1 with macOS 15.8.3. We built Browsy from [the 0.1.13 source](https://github.com/josancamon19/browsy-releases/tree/v0.1.13). Each trial used a fresh profile, a 1,195 × 859 offscreen viewport and the same TypeScript 5.9.3 worker. Each browser ran twice in every position. The table shows medians of eight trials per browser.
 
 | Test | Memory | CPU time | Elapsed |
 | --- | ---: | ---: | ---: |

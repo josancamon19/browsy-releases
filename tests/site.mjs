@@ -18,7 +18,7 @@ assert.equal(trials.revision,measuredRelease.revision);
 assert.deepEqual(trials.engines[0],{name:'Browsy '+measuredRelease.version,version:'Engine '+measuredRelease.engine});
 const staged=config.public;
 const filename='Browsy-arm64.dmg';
-const address='https://getbrowsy.web.app';
+const address='https://browsy.web.app';
 const repository='https://github.com/josancamon19/browsy-releases';
 async function publicProof() {
   const response=await fetch(address+'/'+filename+'.sha256',{redirect:'error',signal:AbortSignal.timeout(30000)});

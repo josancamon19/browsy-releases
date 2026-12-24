@@ -8,13 +8,13 @@ The Rust core owns launch configuration, saved pages, window state and bookmark 
 
 ## Download for Mac
 
-[Download Browsy](https://getbrowsy.web.app) for Apple silicon on macOS 15 or later. The download page shows the current signing status. macOS may block a locally signed build. See [Apple’s guidance](https://support.apple.com/en-us/102445). Open the disk image, drag Browsy to Applications, eject the image and open the copy in Applications.
+[Download Browsy](https://browsy.web.app) for Apple silicon on macOS 15 or later. The download page shows the current signing status. macOS may block a locally signed build. See [Apple’s guidance](https://support.apple.com/en-us/102445). Open the disk image, drag Browsy to Applications, eject the image and open the copy in Applications.
 
 **Updates are manual.** Download the new disk image, quit Browsy with ⌘Q and replace your copy in the same Applications folder. If you used `make install`, your copy is in `~/Applications`. Eject the image, open the updated app and check **Browsy → About Browsy** for the version.
 
 If pages pause after an update, look for a Keychain prompt. Check that Browsy is requesting its own **JBrowse Encryption** item. The original name keeps your encrypted data accessible across updates. [How Keychain access works](docs/build.md#signing-across-upgrades).
 
-[Compare memory, CPU time and speed](https://getbrowsy.web.app/performance.html) on the desktop and [explore the M1 Max results](docs/comparison-results.md) for five coding sites, an editor, mail, calendar and chat.
+[Compare memory, CPU time and speed](https://browsy.web.app/performance.html) on the desktop and [explore the M1 Max results](docs/comparison-results.md) for five coding sites, an editor, mail, calendar and chat.
 
 ## Build on this Mac
 

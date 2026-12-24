@@ -139,7 +139,7 @@ class ProductIcons(unittest.TestCase):
         source = gzip.decompress(updated).decode()
         self.assertIn('wrapper.textContent="Browsy 1.2.3"', source)
         self.assertIn("v 1.2.3</span>", source)
-        self.assertEqual(source.count('wrapper.setAttribute("href","https://getbrowsy.web.app/")'), 1)
+        self.assertEqual(source.count('wrapper.setAttribute("href","https://browsy.web.app/")'), 1)
         self.assertIn('<details id="engineCredits">', source)
         self.assertIn('>Browsy source code</a>', source)
         credits = source.split('<details id="engineCredits">', 1)[1].split('</details>', 1)[0]
